@@ -2017,23 +2017,16 @@ namespace MacDock
             Action<string> section = name => side.All.Add(new SetSide.Item { Kind = 3, Name = name });
             section("MacDock");
             page("general", "General", "", Color.FromArgb(142, 142, 147));
-            page("appearance", "Appearance", "", Color.FromArgb(99, 99, 106));
-            page("icons", "Icons", "", Color.FromArgb(255, 149, 0));
             section("Desktop & Dock");
             page("dock", "Dock", "", Color.FromArgb(90, 90, 96));
             page("windows", "Windows & Previews", "\uE737", Color.FromArgb(10, 132, 255));
-            page("launchpad", "Launchpad", "", Color.FromArgb(94, 92, 230));
             page("widgets", "Widgets", "\uE8A1", Color.FromArgb(48, 209, 88));
             section("Wallpaper & Screensaver");
             page("wallpaper", "Wallpaper", "\uEB9F", Color.FromArgb(255, 95, 150));
             page("screensaver", "Screensaver", "\uE7F4", Color.FromArgb(94, 92, 230));
             section("Menu Bar & Island");
             page("menubar", "Menu Bar", "", Color.FromArgb(120, 120, 128));
-            page("controlcenter", "Control Center", "\uE9E9", Color.FromArgb(120, 120, 128));
             page("island", "Dynamic Island", "\uEA8F", Color.FromArgb(90, 90, 96));
-            page("island-nowplaying", "Now Playing", "", Color.FromArgb(255, 45, 85));
-            page("island-siri", "Siri","", Color.FromArgb(94, 92, 230));
-            page("phone", "Phone notifications", "E8EA", Color.FromArgb(48, 209, 88));
             section("Tools");
             page("capture", "Screenshots & Recording", "\uE722", Color.FromArgb(10, 132, 255));
             page("dictation", "Dictation", "\uE720", Color.FromArgb(10, 132, 255));
@@ -2043,11 +2036,7 @@ namespace MacDock
             page("about", "About MacDock", "\uE946", Color.FromArgb(10, 132, 255));
             side.All.Add(new SetSide.Item { Kind = 1 });
             side.All.Add(new SetSide.Item { Kind = 3, Name = "System" });
-            Color[] colors = { Color.FromArgb(10, 132, 255), Color.FromArgb(10, 132, 255), Color.FromArgb(48, 209, 88), Color.FromArgb(0, 122, 255), Color.FromArgb(255, 69, 58), Color.FromArgb(142, 142, 147), Color.FromArgb(10, 132, 255), Color.FromArgb(142, 142, 147), Color.FromArgb(255, 159, 10), Color.FromArgb(142, 142, 147) };
-            for (int i = 0; i < SystemPages.Length; i++)
-                page(SystemPages[i][0], SystemPages[i][1], SystemPages[i][2], colors[i % colors.Length]);
-            page("sys-files", "File Explorer", "", Color.FromArgb(10, 132, 255));
-            page("sys-about", "About This PC", "", Color.FromArgb(142, 142, 147));
+            page("windows-settings", "Windows Settings", "\uE713", Color.FromArgb(142, 142, 147));
             side.Filter(null);
         }
 
@@ -2171,9 +2160,13 @@ namespace MacDock
         }
 
         // Pages reached from a row on another page. The sidebar keeps the parent selected; Back returns to it.
-        static readonly string[][] SubPages =
+        // Pages that used to sit in the sidebar and now open from a row on a broader page (about 14 sidebar entries instead of 36).
+        static readonly string[][] SubPages = MoreSubPages(new[]
         {
             // key, parent, title, row symbol
+            new[] { "appearance", "general", "Appearance" }, new[] { "icons", "general", "Icons" },
+            new[] { "launchpad", "dock", "Launchpad" }, new[] { "controlcenter", "menubar", "Control Center", "\uE9E9" },
+            new[] { "island-nowplaying", "island", "Now Playing" }, new[] { "island-siri", "island", "Siri" }, new[] { "phone", "island", "Phone Notifications" },
             new[] { "island-widgets", "island", "Widgets", "\uE8A9" },
             new[] { "island-alerts", "island", "Alerts", "\uE7E7" }, new[] { "island-popups", "island", "Pop-ups", "\uE8BD" },
             new[] { "island-gestures", "island", "Gestures", "\uE7C9" },
@@ -2193,15 +2186,40 @@ namespace MacDock
             new[] { "sys-apps-startup", "sys-apps", "Start with Windows" }, new[] { "sys-apps-installed", "sys-apps", "Installed Apps" },
             new[] { "wallpaper-online", "wallpaper", "Online Gallery" }, new[] { "wallpaper-aerial", "wallpaper", "Aerial Videos" },
             new[] { "wallpaper-credits", "wallpaper", "Credits" }, new[] { "wallpaper-auto", "wallpaper", "Auto Change" }, new[] { "wallpaper-location", "wallpaper", "Download Location" }
-        };
+        });
 
-        static string ParentOf(string key)
+        // The shortcut pages into Windows Settings all live under one "Windows Settings" page.
+        static readonly string[] WindowsPages = SystemPages.Select(p => p[0]).Concat(new[] { "sys-files", "sys-about" }).ToArray();
+
+        static string[][] MoreSubPages(string[][] own)
+        {
+            var all = new List<string[]>(own);
+            foreach (string[] p in SystemPages) all.Add(new[] { p[0], "windows-settings", p[1] });
+            all.Add(new[] { "sys-files", "windows-settings", "File Explorer" });
+            all.Add(new[] { "sys-about", "windows-settings", "About This PC" });
+            return all.ToArray();
+        }
+
+        // The page one level up (Back, breadcrumbs).
+        static string Up(string key)
         {
             foreach (string[] p in SubPages) if (p[0] == key) return p[1];
             return key;
         }
 
-        static int Depth(string key) { return ParentOf(key) == key ? 0 : 1; }
+        // The sidebar page a page belongs to (its top-level ancestor).
+        static string ParentOf(string key)
+        {
+            for (int guard = 0; guard < 8; guard++) { string up = Up(key); if (up == key) return key; key = up; }
+            return key;
+        }
+
+        static int Depth(string key)
+        {
+            int d = 0;
+            for (string up = Up(key); up != key && d < 8; key = up, up = Up(key)) d++;
+            return d;
+        }
 
         // A card of rows that each open a sub-page, with that page's sidebar symbol.
         void SubPageCard(params string[] keys)
@@ -3348,6 +3366,8 @@ namespace MacDock
             switch (key)
             {
                 case "general":
+                    Head("Look");
+                    SubPageCard("appearance", "icons");
                     Head("Startup");
                     c = NewCard();
                     Toggle(c, "Open MacDock at login", SetUi.GetAutostart(), SetUi.SetAutostart);
@@ -3470,6 +3490,8 @@ namespace MacDock
                 case "wallpaper-location": WallpaperLocationPage(); break;
 
                 case "dock":
+                    Head("Launchpad");
+                    SubPageCard("launchpad");
                     Head("Size and magnification");
                     {
                         var prev = new SetDockPreview();
@@ -3618,6 +3640,8 @@ namespace MacDock
                     PickerRow(c, "Clicking the time opens", new[] { "Clock", "Same as the date", "Clock and calendar" }, Math.Max(0, Array.IndexOf(timeKeys, ClockCities.TimeOpens)), i => { SetCfg.Set("bar-time-opens", timeKeys[i], false); return true; }, "Couldn't change what the time opens.");
                     Head("Readouts and order");
                     SubPageCard("menubar-readouts", "menubar-order");
+                    Head("Control Center");
+                    SubPageCard("controlcenter");
 
                     Head("Display and spacing");
                     c = NewCard();
@@ -3721,6 +3745,11 @@ namespace MacDock
 
                 case "island":
                     IslandPage();
+                    break;
+                case "windows-settings":
+                    Head("Windows settings");
+                    Note("Each page opens the matching part of Windows Settings, or shows a few live controls.");
+                    SubPageCard(WindowsPages);
                     break;
                 case "island-widgets": IslandWidgetsPage(); break;
                 case "island-nowplaying": IslandNowPlayingPage(); break;
@@ -4045,7 +4074,7 @@ namespace MacDock
             else
                 foreach (var group in hits.Take(Max).GroupBy(h => h.Page))
                 {
-                    Head(ParentOf(group.Key) == group.Key ? group.First().PageName : TitleOf(ParentOf(group.Key)) + "  \u203a  " + group.First().PageName);
+                    Head(ParentOf(group.Key) == group.Key ? group.First().PageName : TitleOf(Up(group.Key)) + "  \u203a  " + group.First().PageName);
                     SetCard c = NewCard();
                     foreach (Hit h in group)
                     {

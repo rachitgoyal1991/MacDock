@@ -57,12 +57,12 @@ namespace MacDock
             new[] { "maps", "Maps", "Saved places and searches." },
             new[] { "books", "Books", "Your epub and pdf folder, with progress." },
             new[] { "tv", "TV", "A watchlist." },
-            new[] { "findmy", "Find My", "This PC and its battery." },
+            new[] { "findmy", "This PC", "This PC and its battery." },
             new[] { "home", "Home", "Links to smart-home pages." },
             new[] { "mail", "Mail", "Opens your mail app." },
             new[] { "phone", "Phone", "Opens Phone Link for calls and messages." },
-            new[] { "games", "Game Center", "Opens Xbox or Steam." },
-            new[] { "applemusic", "Apple Music", "Album art, progress and controls for what is playing." },
+            new[] { "games", "Games", "Opens Xbox or Steam." },
+            new[] { "applemusic", "Now Playing", "Album art, progress and controls for what is playing." },
             new[] { "stocks", "Stocks", "Prices from the internet. Off until you turn it on." },
             new[] { "gold", "Gold Rate", "24K and 22K per 10 g. Off until you turn it on." },
             new[] { "cricket", "Cricket", "Live and recent scores. Off until you turn it on." },
@@ -70,6 +70,14 @@ namespace MacDock
         };
 
         public static bool Known(string type) { return Array.Exists(Types, t => t[0] == type); }
+
+        // Gallery search: widgets whose name or description contains every typed word.
+        public static string[][] Matching(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return Types;
+            string[] words = query.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            return Array.FindAll(Types, t => Array.TrueForAll(words, w => (t[1] + " " + t[2]).ToLowerInvariant().Contains(w)));
+        }
 
         static readonly Color Red = Color.FromArgb(255, 69, 58), Orange = Color.FromArgb(255, 159, 10), Green = Color.FromArgb(48, 209, 88),
             Blue = Color.FromArgb(10, 132, 255), Yellow = Color.FromArgb(255, 214, 10), Purple = Color.FromArgb(191, 90, 242);

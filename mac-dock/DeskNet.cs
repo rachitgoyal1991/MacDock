@@ -678,7 +678,7 @@ namespace MacDock
         static void AppleMusicView(Graphics g, List<KeyValuePair<RectangleF, Action>> hits)
         {
             MediaInfo m = MacDock.Feed.Media;
-            T(g, "Apple Music", 13, true, MusicRed, 420, 24, 80, 18, StringAlignment.Far);
+            T(g, "Now Playing", 13, true, MusicRed, 420, 24, 80, 18, StringAlignment.Far);
             AlbumArt(g, m, new RectangleF(100, 56, 320, 320), 20);
             if (m != null) OpenOn(hits, new RectangleF(100, 56, 320, 320), new RectangleF(40, 386, 440, 52));
             T(g, m == null ? "Not Playing" : m.Title, 21, true, Ink, 40, 386, 440, 28, StringAlignment.Center);

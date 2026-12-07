@@ -42,6 +42,7 @@ namespace MacDock
         readonly List<KeyValuePair<RectangleF, Action>> hits = new List<KeyValuePair<RectangleF, Action>>();
         double shown; bool closing;
         string picked = "clock";
+        string query = ""; // type to filter the list
 
         protected override CreateParams CreateParams
         {
@@ -138,9 +139,12 @@ namespace MacDock
                 using (GraphicsPath p = Layered.RoundedRect(all, DeskArt.PanelRadius)) DeskArt.Glass(g, p, all, false, true);
                 DeskArt.Rim(g, all, DeskArt.PanelRadius);
 
-                WxArt.Text(g, "Widgets", 20, true, ink, 24, 18, 180, 28);
-                int half = (DeskArt.Types.Length + 2) / 3, n = 0;
-                foreach (string[] row in DeskArt.Types)
+                WxArt.Text(g, "Widgets", 20, true, ink, 24, 18, 120, 28);
+                string[][] shownTypes = DeskArt.Matching(query);
+                WxArt.Text(g, query.Length == 0 ? "Type to search" : "Search: " + query, 12.5f, false, dim, 130, 24, Side - 150, 20);
+                if (shownTypes.Length == 0) WxArt.Text(g, "No widgets match. Press Esc to clear.", 13.5f, false, dim, 24, 60, Side - 48, 24);
+                int half = Math.Max(1, (DeskArt.Types.Length + 2) / 3), n = 0;
+                foreach (string[] row in shownTypes)
                 {
                     string type = row[0];
                     var r = new RectangleF(10 + (n / half) * 171, 56 + (n % half) * 41, 168, 37);
@@ -207,7 +211,25 @@ namespace MacDock
                 }
         }
 
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Dismiss(); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { if (query.Length > 0) Search(""); else Dismiss(); }
+            else if (e.KeyCode == Keys.Back && query.Length > 0) Search(query.Substring(0, query.Length - 1));
+        }
+
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            if (!char.IsControl(e.KeyChar) && query.Length < 30) Search(query + e.KeyChar);
+            base.OnKeyPress(e);
+        }
+
+        void Search(string q)
+        {
+            query = q;
+            string[][] found = DeskArt.Matching(q);
+            if (found.Length > 0 && !Array.Exists(found, t => t[0] == picked)) picked = found[0][0];
+            Render(); Push();
+        }
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (shown >= 1) Dismiss(); }
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
