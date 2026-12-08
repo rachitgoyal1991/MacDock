@@ -759,6 +759,7 @@ namespace MacDock
                 {
                     float volume = Audio.Volume;
                     volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
+                    mutedNow = volume >= 0 && Audio.Muted; // read here, not on every tick: each read is a call into the audio service
                 }
             }
             if (tick % 50 == 1) { PollBluetooth(); PollLinks(); }
@@ -797,6 +798,8 @@ namespace MacDock
                 Redraw();
             }
         }
+
+        static bool mutedNow;
 
         // Bluetooth status icon: 0 off (or no radio), 1 on, 2 a device is connected.
         internal static volatile int BtState = 1;
