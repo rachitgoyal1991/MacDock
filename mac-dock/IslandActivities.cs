@@ -61,6 +61,7 @@ namespace MacDock
 
         static void Loop()
         {
+            Perf.NameThread("IslandActivities");
             string dir = DownloadsDir();
             while (true)
             {

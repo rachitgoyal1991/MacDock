@@ -346,7 +346,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                         catch (Exception ex) { Program.Log(ex); }
                     };
                     watchdog.Start();
-                    StartStallWatch(dock);
+                    StartStallWatch(dock); Perf.Start();
                     // WinForms' Control.DefaultFont looks "Microsoft Sans Serif" up by name: ~5 s on this PC's ~3,600 fonts. The first
                     // TextBox (Settings search) would pay that on the UI thread and freeze the bar, so resolve it once in the background.
                     // (DefaultFont warm-up now starts at main-enter so it overlaps startup work, esp. cold after wake/boot)
@@ -426,6 +426,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             var uiThread = System.Threading.Thread.CurrentThread; long lastDump = 0, dumpedStall = -1;
             var t = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("StallWatch");
                 long lastPong = Environment.TickCount, lastLoop = Environment.TickCount; bool logged = false; long stallStart = 0;
                 var seen = new Dictionary<string, int>(); // breadcrumbs sampled every 500 ms while the UI thread is stuck
                 while (true)
@@ -448,7 +449,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                             // Frozen for a full minute: restart cleanly instead of leaving a dead dock and bar on screen.
                             if (sent - pong > 60000 && !QuitRequested) { Log("UI HUNG 60 s at mark=" + mk + ": restarting"); Relaunch(); try { TaskbarControl.Restore(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } DockLog.Flush(); Process.GetCurrentProcess().Kill(); } if (c == 0 && seen.Count > 1) Log("UI STALL still stuck, now at mark=" + mk);
                         }
-                        else if (logged) { logged = false; Log("UI STALL end after ~" + (sent - stallStart) + " ms; page faults " + unchecked(PageFaults() - faults0) + "; cpu: " + ThreadDelta(cpu0, uiId) + "; where: " + string.Join(", ", seen.OrderByDescending(k => k.Value).Take(4).Select(k => k.Key + " x" + k.Value).ToArray())); }
+                        else if (logged) { logged = false; Perf.Stall(sent - stallStart); Log("UI STALL end after ~" + (sent - stallStart) + " ms; page faults " + unchecked(PageFaults() - faults0) + "; cpu: " + ThreadDelta(cpu0, uiId) + "; where: " + string.Join(", ", seen.OrderByDescending(k => k.Value).Take(4).Select(k => k.Key + " x" + k.Value).ToArray())); }
                         ui.BeginInvoke((Action)(() => { long now = Environment.TickCount; if (logged && now - lastPong > 0) { } lastPong = now; }));
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
@@ -459,6 +460,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             // Watchdog: any UI-thread operation over 200 ms is logged with its breadcrumb; past 500 ms also its stack (at most once a minute).
             var w = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("UiWatchdog");
                 var answered = new System.Threading.ManualResetEventSlim(false); int dumpedAt = 0; bool dumped = false;
                 while (true)
                 {
@@ -467,13 +469,13 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     {
                         if (ui.IsDisposed) return;
                         if (!ui.IsHandleCreated) continue;
-                        answered.Reset(); var sw = Stopwatch.StartNew();
+                        answered.Reset(); var sw = Stopwatch.StartNew(); int gcA = GC.CollectionCount(2), gcB = GC.CollectionCount(0);
                         ui.BeginInvoke((Action)(() => answered.Set()));
                         if (answered.Wait(200)) continue;
                         string mark = Mark;
                         if (!answered.Wait(300) && (!dumped || unchecked(Environment.TickCount - dumpedAt) > 10000)) { dumped = true; dumpedAt = Environment.TickCount; DumpUiStack(uiThread); }
                         answered.Wait(60000);
-                        if (sw.ElapsedMilliseconds < 55000) Log("UI SLOW " + sw.ElapsedMilliseconds + " ms mark=" + mark);
+                        if (sw.ElapsedMilliseconds < 55000) { Perf.Slow(sw.ElapsedMilliseconds); int g2 = GC.CollectionCount(2) - gcA, g0 = GC.CollectionCount(0) - gcB; Log("UI SLOW " + sw.ElapsedMilliseconds + " ms mark=" + mark + (g0 > 0 || g2 > 0 ? " (GC: " + g0 + " gen0, " + g2 + " gen2)" : "")); }
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
@@ -861,6 +863,8 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
         readonly Timer animTimer = new Timer();
         readonly Timer refreshTimer = new Timer();
+        bool quietRefresh;                                 // set while the 2 s refresh timer runs a rebuild
+        DateTime lastFullRebuild = DateTime.MinValue;      // the quiet refresh still lays out and repaints at least this often
         MenuPopup popup; // the open right-click menu, if any
         Item previewItem;
         DateTime lastPreviewClose = DateTime.MinValue;
@@ -1111,12 +1115,12 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
             // Polls the cursor; idles at 50 ms and speeds up to ~60 fps only while animating.
             animTimer.Interval = 50;
-            animTimer.Tick += (s, e) => Step();
+            animTimer.Tick += Perf.Tick("dock.step", Step);
             vsync = new VsyncDriver(this, Step); Program.T("vsync");
 
             refreshTimer.Interval = 2000;
-            refreshTimer.Tick += (s, e) => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else RebuildItems(); }; // never mid-animation: it takes ~40 ms
-            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += (s, e) => { try { if (Widgets.AnyOn && Widgets.Tick(items)) Redraw(); } catch (Exception ex) { Program.Log(ex); } }; wtick.Start(); } // live widget tiles
+            refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
+            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (!Widgets.AnyOn) return; bool changed = false; Perf.Run("dock.widgets:tiles", () => changed = Widgets.Tick(items)); if (changed) Perf.Run("dock.widgets:redraw", Redraw); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
             { var warm = new Timer { Interval = 4000 }; warm.Tick += (s, e) => { warm.Stop(); warm.Dispose(); Item fo = items.FirstOrDefault(x => x.Kind == Kind.Folder); if (fo != null) DownloadsFan.Warm(Environment.ExpandEnvironmentVariables(fo.Target)); }; warm.Start(); } // first folder click opens without a cold start
             CaptureCleanup.Start(); // auto delete of old captures
             Saver.Start(); // screensaver idle check
@@ -1307,6 +1311,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         void Redraw()
         {
             if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
+            Perf.Count("dock.redraw");
             if (surface == null || surface.Width != Width || surface.Height != Height)
             {
                 if (surface != null) surface.Dispose();
@@ -2099,8 +2104,10 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             // For the first two minutes the dock is up many icons are still loading: it shows placeholders and swaps them in, never waits.
             iconWaitMs = Visible && (DateTime.Now - startedAt).TotalSeconds < 120 ? 0 : items.Count == 0 ? 600 : 150;
             DockScan.Snap snap = DockScan.Latest;
+            bool reloaded = false;
             if (snap != null && snap.ConfigStamp != DateTime.MinValue && snap.ConfigStamp != configStamp)
             {
+                reloaded = true;
                 LoadConfig();
                 ApplyTaskbarSetting();
                 ApplyDockMode();
@@ -2202,6 +2209,19 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             if (!list.Any(x => x.Kind == Kind.Trash))
                 list.Add(NewItem(Kind.Trash, RecycleBin.Target, null, null, 3, running));
 
+            // The 2 s refresh used to lay out and repaint the whole dock every time (463 slow rebuilds a day, up to 3.2 s).
+            // When the rebuilt list shows exactly what is on screen, keep the items on screen and skip the layout and repaint.
+            // Scans, new icons and settings changes rebuild in full as before; so does this refresh at least every 30 s.
+            if (quietRefresh && !reloaded && (DateTime.UtcNow - lastFullRebuild).TotalSeconds < 30 && SameAsShown(list))
+            {
+                refreshTimer.Interval = items.Any(i => i.LaunchStart != DateTime.MinValue || i.FocusUntil != DateTime.MinValue) ? 500 : 2000;
+                Perf.Count("dock.rebuild-unchanged");
+                Program.Mark = "idle (after RebuildItems, unchanged)";
+                return;
+            }
+            lastFullRebuild = DateTime.UtcNow;
+            Perf.Count("dock.rebuild-full");
+
             for (int i = 0; i < list.Count; i++)
             {
                 Item it = list[i];
@@ -2255,6 +2275,26 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             if (slid) { LayoutItems(); animTimer.Interval = 16; if (!animTimer.Enabled) animTimer.Start(); }
             Program.Mark = "RebuildItems:redraw"; Redraw();
             Program.Mark = "idle (after RebuildItems)";
+        }
+
+        // True when a freshly built list would draw the same dock as the items on screen: same items in the same order, the
+        // same icons, labels, windows and dividers. Tiles that are re-made on every build (split groups, minimized windows,
+        // widgets, app folders) are compared by what they show, not by bitmap; widgets update themselves every second.
+        bool SameAsShown(List<Item> list)
+        {
+            if (list.Count != items.Count) return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                Item a = list[i], b = items[i];
+                if (a.Kind != b.Kind || a.Section != b.Section || !string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase)
+                    || a.Label != b.Label || a.Aumid != b.Aumid || (a.WinIcon == null) != (b.WinIcon == null)) return false;
+                bool div = a.Entry != null && a.Entry.SepBefore;
+                if (div != b.Div) return false;
+                bool remade = a.Kind == Kind.Split || a.Kind == Kind.Minimized || a.Kind == Kind.Widget || a.Kind == Kind.AppFolder;
+                if (!remade && !ReferenceEquals(a.Icon, b.Icon)) return false;
+                if (!a.Handles.SequenceEqual(b.Handles)) return false;
+            }
+            return true;
         }
 
         void AddEntryItem(List<Item> list, Entry e, Dictionary<string, List<IntPtr>> running, HashSet<string> pinnedApps)

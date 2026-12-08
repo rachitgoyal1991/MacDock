@@ -300,7 +300,7 @@ namespace MacDock
             return new Rectangle(x, y, w, Math.Min(h, area.Bottom - y));
         }
 
-        static System.Diagnostics.Stopwatch openWatch; static double capturedAt, blurredAt; bool openLogged;
+        static System.Diagnostics.Stopwatch openWatch; static double capturedAt, blurredAt; double renderMs; bool openLogged;
 
         // Captures and blurs the screen under "rect".
         static Bitmap CaptureBlur(Rectangle rect)
@@ -544,12 +544,7 @@ namespace MacDock
                 // Blurred wallpaper through an anti-aliased texture fill (a clip region would leave jagged edges).
                 if (backdrop != null)
                 {
-                    if (GpuSurface.Wanted) g.FillPath(CcShadow.Backdrop(backdrop, backdropOrigin), path);
-                    else using (var tex = new TextureBrush(backdrop, WrapMode.Clamp))
-                    {
-                        tex.TranslateTransform(backdropOrigin.X, backdropOrigin.Y);
-                        g.FillPath(tex, path);
-                    }
+                    FillBackdrop(g, rc, rf, radius, path, backdrop, backdropOrigin);
                 }
                 bool blurred = backdrop != null || LiveBlur.On;
                 Color fill = !dark ? TileTint(blurred, boost) : blurred ? Color.FromArgb(Math.Min(255, LaunchpadTint.A + boost), LaunchpadTint) : Color.FromArgb(235, 30, 32, 40);
@@ -561,6 +556,27 @@ namespace MacDock
                 if (GlassRim.On) GlassRim.Draw(g, rf, radius, PanelRow.Scale, true);
                 else using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255), 1f))
                     g.DrawPath(rim, path);
+            }
+        }
+
+        // An anti-aliased texture fill in GDI+ costs ~20 ms per Control Center tile (over half of the first frame). The inside
+        // is copied as a plain clipped blit, and only a thin ring at the edge goes through the brush, for smooth corners.
+        // The backdrop is opaque, so where the two overlap the same pixels are drawn twice and look the same.
+        static void FillBackdrop(Graphics g, Rectangle rc, RectangleF rf, float radius, GraphicsPath path, Bitmap backdrop, Point origin)
+        {
+            TextureBrush brush = CcShadow.Backdrop(backdrop, origin); // one shared brush: a new one per tile copied the whole backdrop
+            if (GpuSurface.Wanted || rf.Width < 10 || rf.Height < 10 || radius < 4) { g.FillPath(brush, path); return; }
+            // The ring reaches further in than the blit starts, so the ring's soft inner edge always sits on copied pixels
+            // (meeting exactly left a faint see-through line inside every tile).
+            using (GraphicsPath clip = Layered.RoundedRect(RectangleF.Inflate(rf, -1.5f, -1.5f), radius - 1.5f))
+            using (GraphicsPath inner = Layered.RoundedRect(RectangleF.Inflate(rf, -3f, -3f), radius - 3f))
+            {
+                GraphicsState st = g.Save();
+                g.SetClip(clip, CombineMode.Intersect);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half; // 1:1 copy
+                g.DrawImage(backdrop, rc, rc.X - origin.X, rc.Y - origin.Y, rc.Width, rc.Height, GraphicsUnit.Pixel);
+                g.Restore(st);
+                using (var ring = new GraphicsPath(FillMode.Alternate)) { ring.AddPath(path, false); ring.AddPath(inner, false); g.FillPath(brush, ring); }
             }
         }
 
@@ -800,7 +816,7 @@ namespace MacDock
             if (mediaFlat) return;
             if (content != null) content.Dispose();
             content = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb); // premultiplied = fastest to blit
-            if (glass) { RenderGlass(); return; }
+            if (glass) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); RenderGlass(); renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; return; }
 
             bool light = Theme.Light; // white in light mode, dark grey in dark mode
             Color text = light ? Color.FromArgb(28, 28, 30) : Color.FromArgb(240, 240, 244);
@@ -1012,7 +1028,7 @@ namespace MacDock
         {
             if (openLogged || !glass || rows.Count == 0 || openWatch == null) return;
             openLogged = true;
-            Program.Log("CC open: screen capture " + capturedAt.ToString("0") + " ms, blur done " + blurredAt.ToString("0") + " ms, first full frame " + openWatch.Elapsed.TotalMilliseconds.ToString("0") + " ms, GPU rendering " + (GpuSurface.Wanted ? "on" : "off"));
+            Program.Log("CC open: screen capture " + capturedAt.ToString("0") + " ms, blur done " + blurredAt.ToString("0") + " ms, render " + renderMs.ToString("0") + " ms, first full frame " + openWatch.Elapsed.TotalMilliseconds.ToString("0") + " ms, GPU rendering " + (GpuSurface.Wanted ? "on" : "off"));
         }
 
         // Draws the cached panel bitmap with the current spring scale/opacity and hands it to Windows.

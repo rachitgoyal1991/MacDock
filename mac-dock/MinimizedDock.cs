@@ -74,18 +74,9 @@ namespace MacDock
                     RECT r; if (!GetWindowRect(hwnd, out r)) return;
                     int w = r.Right - r.Left, h = r.Bottom - r.Top;
                     if (w < 40 || h < 40 || w > 10000 || h > 10000) { if (!quiet) Program.Log("MINDOCK capture: window already minimized, keeping the last snapshot"); return; }
-                    var full = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-                    using (Graphics g = Graphics.FromImage(full))
-                    {
-                        IntPtr dc = g.GetHdc();
-                        bool ok; try { ok = PrintWindow(hwnd, dc, 2 /*PW_RENDERFULLCONTENT*/); } finally { g.ReleaseHdc(dc); }
-                        if (!ok) { full.Dispose(); if (!quiet) Program.Log("MINDOCK capture: PrintWindow failed"); return; }
-                    }
-                    if (Blank(full)) { full.Dispose(); if (!quiet) Program.Log("MINDOCK capture: blank frame"); return; } // already minimized: Windows gave an empty frame
-                    float s = Math.Min(160f / w, 160f / h);
-                    var small = new Bitmap(Math.Max(1, (int)(w * s)), Math.Max(1, (int)(h * s)), PixelFormat.Format32bppPArgb);
-                    using (Graphics g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(full, 0, 0, small.Width, small.Height); }
-                    full.Dispose(); if (!quiet) Program.Log("MINDOCK capture ok " + w + "x" + h);
+                    string why; Bitmap small = Shot(hwnd, w, h, out why);
+                    if (small == null) { if (!quiet) Program.Log("MINDOCK capture: " + why); return; }
+                    if (!quiet) Program.Log("MINDOCK capture ok " + w + "x" + h);
                     lock (shots)
                     {
                         Bitmap old; if (shots.TryGetValue(hwnd, out old)) old.Dispose(); else if (quiet) Program.Log("MINDOCK snapshot of front window " + hwnd + " " + w + "x" + h);
@@ -190,6 +181,66 @@ namespace MacDock
                 }
                 catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             });
+        }
+
+        // The window is drawn and shrunk with plain GDI. GDI+ takes one lock for the whole process, so drawing a full-screen
+        // window through it on a worker (~300 ms) held up every paint on the UI thread, every 6 s (Track). Only the
+        // 160-pixel result touches GDI+.
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr old);
+        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref DibHeader bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+        [StructLayout(LayoutKind.Sequential)] struct DibHeader { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
+
+        static IntPtr Dib(int w, int h, out IntPtr bits)
+        {
+            var bi = new DibHeader { biSize = Marshal.SizeOf(typeof(DibHeader)), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+            return CreateDIBSection(IntPtr.Zero, ref bi, 0, out bits, IntPtr.Zero, 0);
+        }
+
+        static Bitmap Shot(IntPtr hwnd, int w, int h, out string why)
+        {
+            why = null;
+            float s = Math.Min(160f / w, 160f / h);
+            int sw = Math.Max(1, (int)(w * s)), sh = Math.Max(1, (int)(h * s));
+            IntPtr bigBits, smallBits, big = Dib(w, h, out bigBits), little = Dib(sw, sh, out smallBits);
+            IntPtr dc1 = CreateCompatibleDC(IntPtr.Zero), dc2 = CreateCompatibleDC(IntPtr.Zero);
+            try
+            {
+                if (big == IntPtr.Zero || little == IntPtr.Zero || dc1 == IntPtr.Zero || dc2 == IntPtr.Zero) { why = "out of GDI memory"; return null; }
+                IntPtr old1 = SelectObject(dc1, big), old2 = SelectObject(dc2, little);
+                try
+                {
+                    if (!PrintWindow(hwnd, dc1, 2 /*PW_RENDERFULLCONTENT*/)) { why = "PrintWindow failed"; return null; }
+                    if (Blank(bigBits, w, h)) { why = "blank frame"; return null; } // already minimized: Windows gave an empty frame
+                    SetStretchBltMode(dc2, 4 /*HALFTONE*/); SetBrushOrgEx(dc2, 0, 0, IntPtr.Zero);
+                    StretchBlt(dc2, 0, 0, sw, sh, dc1, 0, 0, w, h, 0x00CC0020 /*SRCCOPY*/);
+                }
+                finally { SelectObject(dc1, old1); SelectObject(dc2, old2); }
+                var small = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb);
+                using (var view = new Bitmap(sw, sh, sw * 4, PixelFormat.Format32bppRgb, smallBits)) // GDI leaves alpha 0: read it as opaque
+                using (Graphics g = Graphics.FromImage(small)) g.DrawImageUnscaled(view, 0, 0);
+                return small;
+            }
+            finally
+            {
+                if (dc1 != IntPtr.Zero) DeleteDC(dc1); if (dc2 != IntPtr.Zero) DeleteDC(dc2);
+                if (big != IntPtr.Zero) DeleteObject(big); if (little != IntPtr.Zero) DeleteObject(little);
+            }
+        }
+
+        // Top-down 32-bit pixels; GDI leaves alpha undefined, so only the colour counts.
+        static bool Blank(IntPtr bits, int w, int h)
+        {
+            int dark = 0, n = 0;
+            for (int y = h / 8; y < h; y += Math.Max(1, h / 8))
+                for (int x = w / 8; x < w; x += Math.Max(1, w / 8))
+                { int c = Marshal.ReadInt32(bits, (y * w + x) * 4); n++; if (((c & 0xFF) + ((c >> 8) & 0xFF) + ((c >> 16) & 0xFF)) < 6) dark++; }
+            return n > 0 && dark == n;
         }
 
         static bool Blank(Bitmap b)

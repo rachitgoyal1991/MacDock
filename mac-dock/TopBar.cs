@@ -524,7 +524,7 @@ namespace MacDock
             Panels.Navigate += id => { if (BarLayout.Names.ContainsKey(id) || Panels.IsSub(id)) TogglePanel(id); };
 
             timer.Interval = 100;
-            timer.Tick += (s, e) => Tick();
+            timer.Tick += Perf.Tick("bar.tick", Tick);
             timer.Start();
         }
 
@@ -725,7 +725,8 @@ namespace MacDock
         void Tick()
         {
             tick++;
-            if (BarScreen().Bounds.Width != Width || BarScreen().Bounds.Left != Left) Reposition();
+            Rectangle screen = BarScreen().Bounds;
+            if (screen.Width != Width || screen.Left != Left) Reposition();
 
             SyncVisibility();
             // Step aside while a fullscreen app is in front (the dock does the same).
@@ -752,8 +753,13 @@ namespace MacDock
             if (tick % 5 == 0)
             {
                 SystemInfo.UpdateFast();
-                float volume = Audio.Volume;
-                volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
+                // The level only draws the sound icon's waves: no Core Audio call (it re-finds the default device each second)
+                // while that icon is hidden.
+                if (!BarLayout.Hidden().Contains("sound"))
+                {
+                    float volume = Audio.Volume;
+                    volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
+                }
             }
             if (tick % 50 == 1) { PollBluetooth(); PollLinks(); }
             if (tick % 15 == 0) PollPrivacy();
@@ -779,8 +785,11 @@ namespace MacDock
             if (Visible) HoverPrivacy(local);
             if (popup != null && hover >= 0 && hover != openMenu) OpenMenu(hover); // slide between menus like macOS
 
+            // Only values that are drawn belong in the key: CPU and RAM change on almost every poll, and with their readouts
+            // switched off they made the bar repaint twice a second for nothing.
+            bool showCpu = SetCfg.GetBool("stats-cpu", true), showRam = SetCfg.GetBool("stats-ram", true);
             string key = string.Join("|", DateTime.Now.ToString("ddd d MMM h:mm tt"), appName, hoverTitle, openMenu,
-                SystemInfo.Cpu, SystemInfo.Ram, SetCfg.GetBool("stats-cpu", true), SetCfg.GetBool("stats-ram", true), SystemInfo.BatteryPercent, SystemInfo.Charging, SystemInfo.OnAc,
+                showCpu ? SystemInfo.Cpu : -1, showRam ? SystemInfo.Ram : -1, SystemInfo.BatteryPercent, SystemInfo.Charging, SystemInfo.OnAc,
                 SystemInfo.Net, ScreenCapture.RecKey, ExtraStatsKey(), Feed.Unread, volumePercent, TrayIcons.BarOn ? TrayIcons.Cached.Count : -1, TrayIcons.Arrow, TrayIcons.Collapsible, TrayIcons.Collapsed, BtState, StatusKey(), PrivacyText(), weatherKey);
             if (key != lastKey && (Visible || barMode == BarMode.Always))
             {
@@ -861,6 +870,7 @@ namespace MacDock
         internal void Redraw()
         {
             if (!IsHandleCreated || Width <= 0) return;
+            Perf.Count("bar.redraw");
             if (surface == null || surface.Width != Width || surface.Height != BarHeight)
             {
                 if (surface != null) surface.Dispose();
