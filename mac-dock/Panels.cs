@@ -1601,7 +1601,7 @@ namespace MacDock
             t.Tick += (s, e) =>
             {
                 t.Interval = 900;
-                if (PopAnim.Busy) return;
+                if (!Warmup.Calm) { t.Interval = Warmup.RetryMs; return; }
                 string id = ids[next++];
                 if (next >= ids.Length) { t.Stop(); t.Dispose(); }
                 try

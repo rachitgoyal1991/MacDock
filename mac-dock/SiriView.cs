@@ -81,13 +81,13 @@ namespace MacDock
             var warm = new System.Windows.Forms.Timer { Interval = 9000 };
             warm.Tick += (s, e) =>
             {
-                if (IslandSheet.IsOpen || moving) return; // not while something is animating: try again later
+                if (IslandSheet.IsOpen || moving || !Warmup.Calm) { warm.Interval = Warmup.RetryMs; return; } // not while animating or in use: soon again
                 warm.Dispose();
                 if (!SiriOn) return;
                 var w = System.Diagnostics.Stopwatch.StartNew();
                 try { sheetOwner = this; IslandSheet.Prewarm("siri", (int)CompactW, IdleH, Ds); }
                 catch (Exception ex) { Program.Log("Siri prewarm: " + ex.Message); }
-                Program.Log("Siri prewarm " + w.ElapsedMilliseconds + " ms");
+                Program.Log("Siri prewarm " + w.ElapsedMilliseconds + " ms"); Warmup.Done();
             };
             warm.Start();
             ThreadPool.QueueUserWorkItem(_ => Program.Log("Siri models folder: " + SiriModels.Dir)); // also moves files an older build left in the install folder

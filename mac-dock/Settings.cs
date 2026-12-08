@@ -40,7 +40,7 @@ namespace MacDock
         public static void PrewarmSoon(int ms)
         {
             var t = new System.Windows.Forms.Timer { Interval = ms };
-            t.Tick += (s, e) => { t.Dispose(); Prewarm(); };
+            t.Tick += (s, e) => { if (!Warmup.Calm) { t.Interval = Warmup.RetryMs; return; } t.Dispose(); Prewarm(); Warmup.Done(); };
             t.Start();
         }
 
