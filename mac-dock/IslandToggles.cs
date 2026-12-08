@@ -152,7 +152,7 @@ namespace MacDock
                 using (var b = new SolidBrush(white)) g.FillPath(b, path);
             if (alpha >= 128) SliderKnob.Draw(g, line, level, togDrag, Ds, white, rest, "toggles", () => { dragDirty = true; Wake(); });
             string speaker = togMuted || togVolume <= 0.001f ? "mute" : togVolume < 0.34f ? "speakerwave1" : togVolume < 0.67f ? "speakerwave2" : "speakerwave";
-            IslandSharp.Cc(g, speaker, s.X + d / 2f + 2, s.Y + d / 2f, d / 30f, white); // the same weight as the toggle glyphs
+            IslandSharp.Cc(g, speaker, s.X + d / 2f + 2, s.Y + d / 2f, d / 38f, white);
         }
     }
 }

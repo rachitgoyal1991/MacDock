@@ -42,7 +42,9 @@ namespace MacDock
                 bmp.UnlockBits(data);
                 GraphicsState state = g.Save();
                 g.ResetTransform();
-                g.DrawImageUnscaled(bmp, (int)Math.Round(sx) - side / 2, (int)Math.Round(sy) - side / 2);
+                // One to one in pixels: DrawImageUnscaled would resize by the DPI difference (the bitmap is at the screen's,
+                // the island canvas at 120) and shift the symbol towards its top-left corner.
+                g.DrawImage(bmp, new Rectangle((int)Math.Round(sx) - side / 2, (int)Math.Round(sy) - side / 2, side, side), 0, 0, side, side, GraphicsUnit.Pixel);
                 g.Restore(state);
             }
         }

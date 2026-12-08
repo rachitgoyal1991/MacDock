@@ -246,7 +246,7 @@ namespace MacDock
             float vw = g.MeasureString(value, nameFont, PointF.Empty, fmt).Width;
             float room = Math.Max(1, w - 2 * pad - icon - gap), shown = Math.Min(vw, room);
             float gx = x + (w - (icon + gap + shown)) / 2f;
-            IslandSharp.Cc(g, glyph, gx + icon / 2f, cy, 0.8f * Ds, A(tint, alpha));
+            IslandSharp.Cc(g, glyph, gx + icon / 2f, cy, 0.7f * Ds, A(tint, alpha));
             var box = new RectangleF(gx + icon + gap, top, room, GlanceRowH);
             var st = vw > room ? FitText(g, value, nameFont, new RectangleF(box.Left, box.Top, room, box.Height)) : null;
             if (st != null) // FitText scales about the box's centre: draw centred so the text stays where it was measured
