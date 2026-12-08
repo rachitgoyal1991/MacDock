@@ -429,7 +429,16 @@ namespace MacDock
         public const int MinPadX = -4, MaxPadX = 10, MinPadY = -2, MaxPadY = 7;
         static int ReadPad(string key, int lo, int hi) { int v; int.TryParse(SetCfg.Get(key), out v); return Math.Max(lo, Math.Min(hi, v)); }
         internal static int PadX = ReadPad("bar-pad-x", MinPadX, MaxPadX), PadY = ReadPad("bar-pad-y", MinPadY, MaxPadY);
-        public static int BarHeight { get { return BaseHeight + 2 * PadY; } }
+        // The bar is laid out in design units (the 125% look, BaseHeight 30) and drawn K times larger, so it keeps the same
+        // proportions at every display scale: 30 px at 125%, 48 px at 200%. BarHeight and the window are in screen pixels;
+        // DesignH/DesignW, hit rects and icon rects are in design units, and mouse positions are divided by K.
+        internal static float K = 1f;
+        static void UpdateScale() { K = Math.Max(1f, Dpi.Of(BarScreen()) / IslandCfg.DesignDs); }
+        static int DesignH { get { return BaseHeight + 2 * PadY; } }
+        public static int BarHeight { get { return (int)Math.Round(DesignH * K); } }
+        float DesignW { get { return Width / K; } }
+        static MouseEventArgs D(MouseEventArgs e) { return new MouseEventArgs(e.Button, e.Clicks, (int)Math.Floor(e.X / K), (int)Math.Floor(e.Y / K), e.Delta); }
+        static Point D(Point p) { return new Point((int)Math.Floor(p.X / K), (int)Math.Floor(p.Y / K)); }
         internal static void PadNow()
         {
             PadX = ReadPad("bar-pad-x", MinPadX, MaxPadX); PadY = ReadPad("bar-pad-y", MinPadY, MaxPadY);
@@ -503,6 +512,7 @@ namespace MacDock
             StartPosition = FormStartPosition.Manual;
             using (Process me = Process.GetCurrentProcess()) self = (uint)me.Id;
 
+            UpdateScale();
             Rectangle screen = BarScreen().Bounds;
             Bounds = new Rectangle(screen.Left, screen.Top, screen.Width, BarHeight);
 
@@ -545,10 +555,10 @@ namespace MacDock
             if (same) return;
             if (PopupOpening != null) PopupOpening();
 
-            RectangleF r = iconRects.ContainsKey(id) ? iconRects[id] : Panels.IsSub(id) && iconRects.ContainsKey("control") ? iconRects["control"] : new RectangleF(Width - 100, 0, 30, BarHeight);
+            RectangleF r = iconRects.ContainsKey(id) ? iconRects[id] : Panels.IsSub(id) && iconRects.ContainsKey("control") ? iconRects["control"] : new RectangleF(DesignW - 100, 0, 30, DesignH);
             panelId = id;
             GlassPanel mine = null;
-            mine = Panels.Create(id, new Point(Left + (int)(r.Left + r.Width / 2), Top + BarHeight), BarHeight, () =>
+            mine = Panels.Create(id, new Point(Left + (int)((r.Left + r.Width / 2) * K), Top + BarHeight), BarHeight, () =>
             {
                 if (panel != mine) return; // an older panel finishing its fade must not forget the newer one
                 panel = null;
@@ -689,8 +699,22 @@ namespace MacDock
         // resolution), and moves the screen-edge reservation with it.
         internal void Reposition()
         {
+            float was = K;
+            UpdateScale();
             Rectangle screen = BarScreen().Bounds;
             var want = new Rectangle(screen.Left, screen.Top, screen.Width, BarHeight);
+            if (was != K) // moved to a display with another scale: new size, new pixels, the island re-centres
+            {
+                ClosePanel(); CloseMenu();
+                if (surface != null) { surface.Dispose(); surface = null; }
+                ReleaseScreenSpace();
+                Bounds = want;
+                ReserveScreenSpace();
+                IslandForm.RefreshSize();
+                lastKey = null;
+                Redraw();
+                return;
+            }
             if (Left == want.Left && Top == want.Top && Width == want.Width) return; // the height shrinks while sliding
             ReleaseScreenSpace();
             Bounds = want;
@@ -713,8 +737,8 @@ namespace MacDock
             {
                 NativeMethods.POINT m;
                 NativeMethods.GetCursorPos(out m);
-                Point at = PointToClient(new Point(m.X, m.Y));
-                if (popup != null && at.Y >= 0 && at.Y < BarHeight)
+                Point at = D(PointToClient(new Point(m.X, m.Y)));
+                if (popup != null && at.Y >= 0 && at.Y < DesignH)
                     for (int i = 0; i < titleRects.Length; i++)
                         if (i != openMenu && titleRects[i].Contains(at.X, at.Y)) { hoverTitle = i; OpenMenu(i); break; } // sliding between menus stays instant
                 tick--; // the polls due on this tick run on the next quiet one
@@ -744,9 +768,9 @@ namespace MacDock
 
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
-            Point local = PointToClient(new Point(p.X, p.Y));
+            Point local = D(PointToClient(new Point(p.X, p.Y)));
             int hover = -1;
-            if (local.Y >= 0 && local.Y < BarHeight)
+            if (local.Y >= 0 && local.Y < DesignH)
             {
                 for (int i = 0; i < titleRects.Length; i++)
                     if (titleRects[i].Contains(local.X, local.Y)) { hover = i; break; }
@@ -837,10 +861,11 @@ namespace MacDock
         internal void Redraw()
         {
             if (!IsHandleCreated || Width <= 0) return;
-            if (surface == null || surface.Width != Width)
+            if (surface == null || surface.Width != Width || surface.Height != BarHeight)
             {
                 if (surface != null) surface.Dispose();
                 surface = new Surface(Width, BarHeight);
+                IslandCfg.TextDpi(surface.Bitmap); // text in points sized for the design scale; K scales it with the rest
             }
 
             hits.Clear();
@@ -849,6 +874,7 @@ namespace MacDock
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
+                g.ScaleTransform(K, K);
                 DrawBar(g);
             }
             Present();
@@ -858,10 +884,10 @@ namespace MacDock
         {
             // Glass strip: the same cool tint as the dock and panels, slightly denser at the top so the text stays
             // readable on bright wallpapers, with a faint hairline along the bottom edge.
-            using (var bg = new LinearGradientBrush(new Rectangle(0, 0, Width, BarHeight), Color.FromArgb(100, 40, 48, 62), Color.FromArgb(80, 40, 48, 62), LinearGradientMode.Vertical))
-                g.FillRectangle(bg, 0, 0, Width, BarHeight);
+            using (var bg = new LinearGradientBrush(new RectangleF(0, 0, DesignW, DesignH), Color.FromArgb(100, 40, 48, 62), Color.FromArgb(80, 40, 48, 62), LinearGradientMode.Vertical))
+                g.FillRectangle(bg, 0, 0, DesignW, DesignH);
             using (var line = new Pen(Color.FromArgb(24, 255, 255, 255)))
-                g.DrawLine(line, 0, BarHeight - 1, Width, BarHeight - 1);
+                g.DrawLine(line, 0, DesignH - 1, DesignW, DesignH - 1);
 
             var white = new SolidBrush(Color.FromArgb(240, 255, 255, 255));
             var dim = new SolidBrush(Color.FromArgb(190, 255, 255, 255));
@@ -877,11 +903,11 @@ namespace MacDock
             for (int i = 0; i < names.Length; i++)
             {
                 float w = i == LogoMenu ? 18 + px : (float)Math.Round(g.MeasureString(names[i], i == AppMenu ? bold : regular, 1000, StringFormat.GenericTypographic).Width + 18 + px);
-                titleRects[i] = new RectangleF(x, 3, w, BarHeight - 7);
+                titleRects[i] = new RectangleF(x, 3, w, DesignH - 7);
 
                 if (i == hoverTitle || i == openMenu)
                 {
-                    using (GraphicsPath hp = Layered.RoundedRect(new RectangleF(x, 3 - dy, w, BarHeight - 7), 6))
+                    using (GraphicsPath hp = Layered.RoundedRect(new RectangleF(x, 3 - dy, w, DesignH - 7), 6))
                     using (var hb = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
                         g.FillPath(hb, hp);
                 }
@@ -893,7 +919,7 @@ namespace MacDock
             }
 
             // Right: laid out from the edge inward, like the macOS menu extras.
-            float right = Width - 14 - px;
+            float right = DesignW - 14 - px;
 
             StringFormat centered = BarCentered;
             // The right side is a set of blocks laid out from the edge inward, in the order saved as @bar-order (Settings > Menu bar).
@@ -1159,7 +1185,7 @@ namespace MacDock
                     if (w > 0.5f)
                     {
                         var st = g.Save();
-                        g.IntersectClip(new RectangleF(right - w, -dy, w, BarHeight));
+                        g.IntersectClip(new RectangleF(right - w, -dy, w, DesignH));
                         float x0 = right;
                         System.Drawing.Imaging.ImageAttributes fade = null;
                         if (trayAnim < 0.995f)
@@ -1179,7 +1205,7 @@ namespace MacDock
                             else g.DrawImage(ti.Icon, new Rectangle((int)Math.Round(ix), 7, 16, 16), 0, 0, ti.Icon.Width, ti.Icon.Height, GraphicsUnit.Pixel);
                             g.InterpolationMode = pi; g.PixelOffsetMode = po;
                             if (trayAnim > 0.99f)
-                                hits.Add(new Hit { Rect = new RectangleF(ix - 4, 0, 24, BarHeight), Click = () => { ClosePanel(); TrayIcons.Click(ti, false); }, RightClick = () => { ClosePanel(); TrayIcons.Click(ti, true); }, DoubleClick = () => { ClosePanel(); TrayIcons.Click(ti, 2); } });
+                                hits.Add(new Hit { Rect = new RectangleF(ix - 4, 0, 24, DesignH), Click = () => { ClosePanel(); TrayIcons.Click(ti, false); }, RightClick = () => { ClosePanel(); TrayIcons.Click(ti, true); }, DoubleClick = () => { ClosePanel(); TrayIcons.Click(ti, 2); } });
                         }
                         if (fade != null) fade.Dispose();
                         g.Restore(st);
@@ -1250,7 +1276,7 @@ namespace MacDock
 
         void AddHit(string id, float x, float w, Action click)
         {
-            var rect = new RectangleF(x, 0, w, BarHeight);
+            var rect = new RectangleF(x, 0, w, DesignH);
             iconRects[id] = rect;
             hits.Add(new Hit { Rect = rect, Click = click });
         }
@@ -1309,6 +1335,7 @@ namespace MacDock
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            e = D(e);
             clockWasOpen = false;
             PressItem(e);
             if (e.Button != MouseButtons.Left) return;
@@ -1334,6 +1361,7 @@ namespace MacDock
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
+            e = D(e);
             if (e.Button != MouseButtons.Left) return;
             foreach (Hit h in hits)
                 if (h.DoubleClick != null && h.Rect.Contains(e.X, e.Y)) { dblAt = DateTime.UtcNow; try { h.DoubleClick(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } return; }
@@ -1347,6 +1375,7 @@ namespace MacDock
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            e = D(e);
             if (ReleaseItem()) return;
             if (e.Button == MouseButtons.Left && (DateTime.UtcNow - dblAt).TotalMilliseconds < 400) return;
             if (e.Button == MouseButtons.Right)
@@ -1354,7 +1383,7 @@ namespace MacDock
                 foreach (Hit h in hits)
                     if (h.RightClick != null && h.Rect.Contains(e.X, e.Y) && !(h.Block == "ccbar" && BarLayout.Locked)) { CloseMenu(); try { h.RightClick(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } return; }
                 Hit on = hits.FirstOrDefault(h => h.Rect.Contains(e.X, e.Y));
-                OpenIconMenu(on == null ? null : on.Block, e.X);
+                OpenIconMenu(on == null ? null : on.Block, (int)(e.X * K)); // screen pixels from the bar's left edge
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
@@ -1399,7 +1428,7 @@ namespace MacDock
 
             RectangleF r = titleRects[index];
             MenuPopup self = null;
-            self = new MenuPopup(BuildMenu(index), new Point(Left + (int)r.Left, Top + BarHeight + 2), BarHeight, () =>
+            self = new MenuPopup(BuildMenu(index), new Point(Left + (int)(r.Left * K), Top + BarHeight + 2), BarHeight, () =>
             {
                 if (popup != self) return; // a faded-out older menu must not clear its replacement
                 popup = null;

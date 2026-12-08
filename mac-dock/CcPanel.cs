@@ -399,7 +399,7 @@ namespace MacDock
                     using (var p = new Pen(Color.White, 1.4f)) g.DrawLine(p, right - 0.5f, 7, right + 4.5f, 7);
                 }
                 Action remove = () => { if (BarLayout.Locked) return; CcLayout.RemoveFromBar(id); CcRefresh(); };
-                var rect = new RectangleF(right - 5, 0, 28, BarHeight);
+                var rect = new RectangleF(right - 5, 0, 28, DesignH);
                 iconRects["cc:" + id] = rect;
                 hits.Add(new Hit { Rect = rect, RightClick = remove, Click = () =>
                 {

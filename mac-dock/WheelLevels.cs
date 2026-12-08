@@ -47,7 +47,7 @@ namespace MacDock
         {
             base.OnMouseWheel(e);
             RectangleF r;
-            if (WheelLevels.On && iconRects.TryGetValue("sound", out r) && r.Contains(e.X, e.Y)) WheelLevels.Volume(e.Delta);
+            if (WheelLevels.On && iconRects.TryGetValue("sound", out r) && r.Contains(e.X / K, e.Y / K)) WheelLevels.Volume(e.Delta);
         }
     }
 
