@@ -38,7 +38,7 @@ namespace MacDock
             }
 
             Head("Features");
-            SubPageCard("island-widgets", "island-alerts", "island-popups", "island-gestures", "island-internet", "island-advanced");
+            SubPageCard("island-widgets", "island-nowplaying", "island-alerts", "island-popups", "island-gestures", "island-internet", "island-siri", "phone", "island-advanced");
 
             IslandTabBarSettings();
 

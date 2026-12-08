@@ -117,7 +117,7 @@ namespace MacDock
         public void Dispose()
         {
             stopped = true;
-            try { if (listener != null) listener.Stop(); } catch { }
+            try { if (listener != null) listener.Stop(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             lock (gate) foreach (TcpClient c in clients.ToArray()) c.Close();
         }
 
@@ -341,6 +341,7 @@ namespace MacDock
                         target = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + " (" + i + ")" + Path.GetExtension(name));
                     File.Move(part, target);
                 }
+                MarkOfTheWeb.Apply(target, "File Share upload from a phone");
                 Status = "Received " + Path.GetFileName(target) + (fell.Length > 0 ? fell : Average(length, time));
                 Program.Log("phoneshare received a file, " + length + " bytes");
                 Reply(s, "200 OK", "text/plain", "OK");

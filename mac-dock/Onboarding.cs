@@ -68,6 +68,10 @@ namespace MacDock
                 "Spotlight|Search apps and files from anywhere.",
                 "Menu bar & island|Control Center, notifications, tray icons and live status.",
                 "Mission Control|See every open window at once and jump to one." },
+            new[] { "Choose a starting point",
+                "Minimal|Dock, menu bar and Launchpad. No readouts or desktop widgets. Recommended.",
+                "Standard|Adds CPU and memory readouts to the menu bar, and desktop widgets.",
+                "Everything|Every readout and widget on. Switch things off later in Settings." },
             new[] { "Quick setup tips",
                 "Pin apps|Drag any app or folder onto the Dock. Right-click an icon for options.",
                 "Make it yours|Open MacDock Settings from the menu bar for size, theme and icons.",
@@ -75,6 +79,14 @@ namespace MacDock
                 "Closing apps|Closing or force-quitting any app never closes MacDock." }
         };
         string[][] pages;
+        string chosen = Presets.Minimal; // preselected: a new install starts quiet
+
+        static bool IsPresetPage(string[] p) { return p == Pages[2]; }
+        void Choose(int step)
+        {
+            int i = Array.IndexOf(Presets.Names, chosen) + step;
+            if (i >= 0 && i < Presets.Names.Length) { chosen = Presets.Names[i]; Invalidate(); }
+        }
 
         const int BaseW = 560;
         int page;
@@ -107,10 +119,10 @@ namespace MacDock
             ClientSize = new Size(Math.Min((int)Math.Round(BaseW * s), wa.Width), 300);
             Size = new Size(Width, wh);
             if (forceScale <= 0) Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y);
-            try { Icon = DockForm.LogoIcon(); } catch { }
-            try { logo = DockForm.Logo(); } catch { }
+            try { Icon = DockForm.LogoIcon(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            try { logo = DockForm.Logo(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             KeyPreview = true;
-            KeyDown += (a, e) => { if (e.KeyCode == Keys.Escape) Close(); else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Enter) Next(); else if (e.KeyCode == Keys.Left && page > 0) { page--; Invalidate(); } };
+            KeyDown += (a, e) => { if (e.KeyCode == Keys.Escape) Close(); else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Enter) Next(); else if (e.KeyCode == Keys.Left && page > 0) { page--; Invalidate(); } else if (IsPresetPage(pages[page]) && (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down)) Choose(e.KeyCode == Keys.Up ? -1 : 1); };
             FormClosed += (a, e) => { if (logo != null) logo.Dispose(); open = null; };
         }
 
@@ -139,7 +151,11 @@ namespace MacDock
         protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); Invalidate(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
 
-        void Next() { if (page >= pages.Length - 1) Close(); else { page++; Invalidate(); } }
+        void Next()
+        {
+            if (IsPresetPage(pages[page])) Presets.Apply(chosen);
+            if (page >= pages.Length - 1) Close(); else { page++; Invalidate(); }
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -237,16 +253,19 @@ namespace MacDock
                     string[] kv = p[i].Split('|');
                     int cardHt = ch[i - 1] + grow;
                     Rectangle card = new Rectangle(pad, y, W - 2 * pad, cardHt);
+                    bool choice = IsPresetPage(p), picked = choice && kv[0] == chosen;
+                    if (choice) { string name = kv[0]; hits.Add(Tuple.Create(card, (Action)(() => { chosen = name; Invalidate(); }))); }
                     using (var gp = SetUi.Round(card, I(10 * u)))
                     {
                         using (var b = new SolidBrush(SetUi.Card)) g.FillPath(b, gp);
-                        using (var pen = new Pen(SetUi.CardLine)) g.DrawPath(pen, gp);
+                        using (var pen = new Pen(picked ? SetUi.Accent : SetUi.CardLine, picked ? Math.Max(2f, 2 * u) : 1f)) g.DrawPath(pen, gp);
                     }
                     int tx = card.X + I(36 * u), tw = card.Width - I(48 * u);
                     int h1 = TH(kv[0], head, tw, LF), h2 = TH(kv[1], small, tw, LF);
                     int ty = card.Y + (cardHt - (h1 + I(4 * u) + h2)) / 2;
                     int dot = I(10 * u);
-                    using (var b = new SolidBrush(SetUi.Accent)) g.FillEllipse(b, card.X + I(14 * u), ty + (h1 - dot) / 2, dot, dot);
+                    if (!choice || picked) using (var b = new SolidBrush(SetUi.Accent)) g.FillEllipse(b, card.X + I(14 * u), ty + (h1 - dot) / 2, dot, dot);
+                    else using (var pen = new Pen(SetUi.Dim, Math.Max(1f, u))) g.DrawEllipse(pen, card.X + I(14 * u), ty + (h1 - dot) / 2, dot, dot);
                     TextRenderer.DrawText(g, kv[0], head, new Rectangle(tx, ty, tw, h1), SetUi.Text, LF);
                     TextRenderer.DrawText(g, kv[1], small, new Rectangle(tx, ty + h1 + I(4 * u), tw, h2), SetUi.Dim, LF);
                     y += cardHt + I(8 * u);

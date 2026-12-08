@@ -74,7 +74,7 @@ namespace MacDock
             g.TranslateTransform(cx, cy);
             g.ScaleTransform(scale, scale);
             g.TranslateTransform(-cx, -cy);
-            using (GraphicsPath pill = Layered.RoundedRect(new RectangleF(at + span.X, 3 - PadY, span.Y - span.X, BarHeight - 7), 6))
+            using (GraphicsPath pill = Layered.RoundedRect(new RectangleF(at + span.X, 3 - PadY, span.Y - span.X, DesignH - 7), 6))
             using (var fill = new SolidBrush(Color.FromArgb((int)(72 * lift), 255, 255, 255)))
                 g.FillPath(fill, pill);
             g.TranslateTransform(at - slot, 0);
@@ -100,6 +100,7 @@ namespace MacDock
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            e = D(e);
             if (e.Button != MouseButtons.Left) { if (dragId == null) pressId = null; return; }
             if (dragId != null || pressId == null) return; // while dragging, the frame step follows the pointer
             if (Math.Abs(e.X - pressAt.X) < 5 && e.Y - pressAt.Y < 9) return;
@@ -133,20 +134,20 @@ namespace MacDock
             pressId = null;
             if (!swallowUp) return false;
             swallowUp = false;
-            if (dragId != null) { DragTo(PointToClient(Cursor.Position)); EndDrag(true); }
+            if (dragId != null) { DragTo(D(PointToClient(Cursor.Position))); EndDrag(true); }
             return true;
         }
 
         void DragTo(Point p)
         {
             float w = slotWidth[dragId], minEdge = titleRects[titleRects.Length - 1].Right + 8 + w;
-            floatEdge = Math.Max(minEdge, Math.Min(Width - 10 - PadX, p.X + grabDx));
-            dragOff = p.Y > BarHeight + 18;
+            floatEdge = Math.Max(minEdge, Math.Min(DesignW - 10 - PadX, p.X + grabDx));
+            dragOff = p.Y > DesignH + 18;
             if (dragOff) return;
             // The slot follows the dragged item's middle, measured against the other items as if it were not there.
             Func<string, bool> visible = id => id != dragId && slotWidth.ContainsKey(id) && slotWidth[id] > 0;
             List<string> others = dragOrder.Where(visible).ToList();
-            float centre = floatEdge - w / 2, right = Width - 14 - PadX;
+            float centre = floatEdge - w / 2, right = DesignW - 14 - PadX;
             int index = 0;
             foreach (string o in others)
             {
@@ -190,7 +191,7 @@ namespace MacDock
                 if (!Visible) EndDrag(false);
                 else
                 {
-                    DragTo(PointToClient(Cursor.Position));
+                    DragTo(D(PointToClient(Cursor.Position)));
                     if ((Control.MouseButtons & MouseButtons.Left) == 0 && !Capture) EndDrag(true); // the release went elsewhere
                     else Cursor.Current = dragOff ? Cursors.No : Cursors.Default;
                 }

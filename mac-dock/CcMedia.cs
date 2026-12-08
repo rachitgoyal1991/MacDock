@@ -67,7 +67,6 @@ namespace MacDock
 
         delegate bool EachWindow(IntPtr window, IntPtr state);
         [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr state);
-        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
 
         // The known site in the title of the window showing the track; failing that, the only known site open. Kept while
         // that window is hidden or on another page.
@@ -81,7 +80,7 @@ namespace MacDock
             var text = new System.Text.StringBuilder(300);
             EnumWindows((h, p) =>
             {
-                if (!IsWindowVisible(h)) return true;
+                if (!Native.IsWindowVisible(h)) return true;
                 text.Length = 0;
                 if (Win32.GetWindowText(h, text, text.Capacity) == 0) return true;
                 string title = text.ToString();
@@ -142,7 +141,7 @@ namespace MacDock
                     icon = ShellIcons.Load(ShellIcons.AppsFolderPrefix + app, 64);
                 }
             }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             if (icon == null && id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 try
                 {
@@ -151,7 +150,7 @@ namespace MacDock
                         using (Icon ic = Icon.ExtractAssociatedIcon(running[0].MainModule.FileName)) icon = ic.ToBitmap();
                     foreach (Process p in running) p.Dispose();
                 }
-                catch { }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             lock (known)
                 known[id] = new App { Name = string.IsNullOrEmpty(name) ? Pretty(id) : name, Icon = icon };
         }
@@ -868,6 +867,7 @@ namespace MacDock
         // "source" stretched so its corners stay unscaled: sides and middle stretch, the "c"-sized corners are copied.
         public void NineSlice(Surface source, Rectangle dest, int c, byte opacity)
         {
+            Writable(true);
             if (opacity == 0) return;
             c = Math.Min(c, Math.Min(Math.Min(dest.Width, dest.Height), Math.Min(source.Width, source.Height)) / 2);
             int[] dx = { dest.Left, dest.Left + c, dest.Right - c, dest.Right }, dy = { dest.Top, dest.Top + c, dest.Bottom - c, dest.Bottom };
@@ -880,6 +880,7 @@ namespace MacDock
         // The whole of "source" at "at", limited to "clip".
         public void Over(Surface source, Point at, Rectangle clip, byte opacity)
         {
+            Writable(true);
             Over(source, new Rectangle(0, 0, source.Width, source.Height), new Rectangle(at.X, at.Y, source.Width, source.Height), clip, opacity);
         }
 
@@ -887,6 +888,7 @@ namespace MacDock
         // times faster than AlphaBlend with a constant alpha or a stretch.
         public unsafe void Over(Surface source, Rectangle from, Rectangle to, Rectangle clip, byte opacity)
         {
+            Writable(true);
             if (opacity == 0 || to.Width <= 0 || to.Height <= 0 || from.Width <= 0 || from.Height <= 0) return;
             Rectangle area = Rectangle.Intersect(Rectangle.Intersect(to, clip), new Rectangle(0, 0, Width, Height));
             if (area.Width <= 0 || area.Height <= 0) return;
@@ -916,6 +918,7 @@ namespace MacDock
         // All of "source" composited into "dest" (fractions of a pixel included), bilinear.
         public unsafe void BlendBilinear(Surface source, RectangleF dest)
         {
+            Writable(true);
             if (dest.Width < 1 || dest.Height < 1) return;
             var area = Rectangle.Intersect(Rectangle.Round(dest), new Rectangle(0, 0, Width, Height));
             float kx = source.Width / dest.Width, ky = source.Height / dest.Height;

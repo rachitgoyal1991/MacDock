@@ -416,19 +416,20 @@ namespace MacDock
             BackColor = Color.Transparent;
         }
 
-        public int HeightFor(int width) { return 138; }
+        public int HeightFor(int width) { return SetUi.S(138); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Avatars.Draw(e.Graphics, new RectangleF((Width - 96) / 2, 4, 96, 96));
-            SetText.DrawText(e.Graphics, ProfileName.Current(), Typography.Title(), new Rectangle(0, 106, Width, 28), SetUi.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            Avatars.Draw(e.Graphics, new RectangleF((Width - SetUi.S(96)) / 2, SetUi.S(4), SetUi.S(96), SetUi.S(96)));
+            SetText.DrawText(e.Graphics, ProfileName.Current(), Typography.Title(), new Rectangle(0, SetUi.S(106), Width, SetUi.S(28)), SetUi.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
     }
 
     // A grid of circular pictures; clicking one selects it.
     sealed class SetAvatarGrid : Control, IFlowGrid
     {
-        const int Size_ = 52, Gap = 16;
+        static int Size_ { get { return SetUi.S(52); } }
+        static int Gap { get { return SetUi.S(16); } }
         readonly string[] ids;
         int hover = -1;
 

@@ -495,7 +495,7 @@ namespace MacDock
         {
             if (!glass) return SliderTrack(r.Rect);
             int left = Sx(36), right = Sx(r.Extra != null ? 78 : 38);
-            return new Rectangle(r.Rect.Left + left, r.Rect.Top + 43 - Sx(3), r.Rect.Width - left - right, Sx(6));
+            return new Rectangle(r.Rect.Left + left, r.Rect.Top + Sx(43) - Sx(3), r.Rect.Width - left - right, Sx(6));
         }
 
         void GlassBase(Graphics g, Rectangle rc, float radius, bool hot, int boost = 0)
@@ -711,12 +711,12 @@ namespace MacDock
             Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White;
             var lf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
             using (var lb = new SolidBrush(fg))
-                g.DrawStringAA(r.Text ?? "", tileTitle, lb, new Rectangle(rc.Left + 20, rc.Top + 8, rc.Width - (r.Off ? 130 : 40), 20), lf);
+                g.DrawStringAA(r.Text ?? "", tileTitle, lb, new Rectangle(rc.Left + Sx(20), rc.Top + Sx(8), rc.Width - Sx(r.Off ? 130 : 40), Sx(22)), lf);
             if (r.Off)
             {
                 using (var nb = new SolidBrush(Color.FromArgb(150, fg)))
                 using (var nf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
-                    g.DrawStringAA(r.Sub ?? "", tileTitle, nb, new Rectangle(rc.Right - 110, rc.Top + 8, 90, 20), nf);
+                    g.DrawStringAA(r.Sub ?? "", tileTitle, nb, new Rectangle(rc.Right - Sx(110), rc.Top + Sx(8), Sx(90), Sx(22)), nf);
                 fg = Color.FromArgb(110, fg);
             }
 
@@ -733,10 +733,11 @@ namespace MacDock
             if (!r.Off) SliderKnob.Draw(g, tr, r.Value, dragging == r, PanelRow.Scale, light ? Color.FromArgb(215, 28, 28, 30) : Color.White, light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(56, 255, 255, 255), "row:" + r.Text, KnobFrame);
             if (r.Extra != null)
             {
-                r.ExtraRect = new Rectangle(rc.Right - 14 - 30, (int)cy - 15, 30, 30);
+                int d = Sx(30);
+                r.ExtraRect = new Rectangle(rc.Right - Sx(14) - d, (int)cy - d / 2, d, d);
                 using (var eb = new SolidBrush(light ? Color.FromArgb(24, 0, 0, 0) : Color.FromArgb(40, 255, 255, 255)))
                     g.FillEllipse(eb, r.ExtraRect);
-                CcGlyphs.Draw(g, "airplayaudio", r.ExtraRect.Left + 15, r.ExtraRect.Top + 15, 0.75f, fg);
+                CcGlyphs.Draw(g, "airplayaudio", r.ExtraRect.Left + d / 2f, r.ExtraRect.Top + d / 2f, 0.75f * PanelRow.Scale, fg);
             }
         }
 
@@ -1497,7 +1498,7 @@ namespace MacDock
 
         static Action Open(string target)
         {
-            return () => { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { } };
+            return () => { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
         }
 
         static Action Go(string id)
@@ -1617,7 +1618,7 @@ namespace MacDock
                 {
                     if (!panel.IsDisposed) panel.BeginInvoke(new Action(() => panel.SetRows(rows)));
                 }
-                catch { }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             });
         }
 
@@ -1720,8 +1721,8 @@ namespace MacDock
                 System.Threading.Thread.Sleep(1200);
                 Task.Run(() =>
                 {
-                    try { n.Discover(true); } catch { }
-                    try { if (!panel.IsDisposed) panel.BeginInvoke(new Action(() => panel.SetRows(LocalSendRows(panel, true)))); } catch { }
+                    try { n.Discover(true); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                    try { if (!panel.IsDisposed) panel.BeginInvoke(new Action(() => panel.SetRows(LocalSendRows(panel, true)))); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 });
             }
             List<LsPeer> peers = n.Peers();
@@ -1945,7 +1946,7 @@ namespace MacDock
         {
             var task = Task.Run(() => { string d; var l = Audio.Outputs(out d); return Tuple.Create(l, d); });
             bool done = false;
-            try { done = task.Wait(4000); } catch { }
+            try { done = task.Wait(4000); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             if (done) soundSeen = task.Result;
             return done ? SoundRows(panel, task.Result.Item1, task.Result.Item2)
                         : SoundRows(panel, new List<KeyValuePair<string, string>>(), null);
@@ -2196,7 +2197,7 @@ namespace MacDock
         {
             string role = "Standard user";
             try { role = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator) ? "Administrator" : "Standard user"; }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
 
             var rows = new List<PanelRow>();
             var card = PanelRow.Big(ProfileName.Current(), Environment.UserDomainName + "\\" + Environment.UserName);

@@ -58,7 +58,7 @@ namespace MacDock
             if (text == privacyTipShown) return;
             privacyTipShown = text;
             if (privacyTip == null) privacyTip = new MacTip();
-            privacyTip.Say(text, new Point(PointToScreen(local).X, Bottom + 4));
+            privacyTip.Say(text, new Point(PointToScreen(new Point((int)(local.X * K), 0)).X, Bottom + 4)); // local is in design units
         }
 
         void OpenPrivacyMenu()
@@ -69,13 +69,13 @@ namespace MacDock
             if (PopupOpening != null) PopupOpening();
             var m = privacyUses.Select(u => MenuEntry.Item(PrivacyLine(u), null, () => SettingsOpen(u.Kind == 0 ? "ms-settings:privacy-microphone" : "ms-settings:privacy-webcam"))).ToList();
             if (m.Count == 0) return;
-            popup = new MenuPopup(m, new Point(Left + Math.Min((int)r.Left, Width - 260), Top + BarHeight + 2), BarHeight, () => { popup = null; lastKey = null; });
+            popup = new MenuPopup(m, new Point(Left + Math.Min((int)(r.Left * K), Width - 260), Top + BarHeight + 2), BarHeight, () => { popup = null; lastKey = null; });
             popup.Show();
         }
 
         static void SettingsOpen(string uri)
         {
-            try { System.Diagnostics.Process.Start(uri); } catch { }
+            try { System.Diagnostics.Process.Start(uri); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
     }
 }

@@ -76,7 +76,7 @@ namespace MacDock
             return File.Exists(ListFile) ? File.ReadAllLines(ListFile).Where(l => l.Trim().Length > 0).ToList() : new List<string>();
         }
 
-        public static void Save(List<string> games) { File.WriteAllLines(ListFile, games); }
+        public static void Save(List<string> games) { SettingsStore.WriteLines(ListFile, games); }
 
         // ---------- the running game ----------
         public static bool Auto { get { return SetCfg.Get("pcmanager-game") == "1"; } }
@@ -88,7 +88,6 @@ namespace MacDock
         static System.Windows.Forms.Timer timer;
 
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
 
         // Call on the UI thread. The timer only runs while automatic boost is on or a game is being followed.
@@ -140,7 +139,7 @@ namespace MacDock
             }
             int state, pid;
             if (SHQueryUserNotificationState(out state) != 0 || state != 3) return null;
-            GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
             using (Process me = Process.GetCurrentProcess()) if (pid == 0 || pid == me.Id) return null;
             try { return Process.GetProcessById(pid); }
             catch (ArgumentException) { return null; }

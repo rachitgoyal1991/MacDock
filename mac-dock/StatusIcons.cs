@@ -76,7 +76,7 @@ namespace MacDock
                 setEdge(before);
                 float eased = t * t * (3 - 2 * t), part = w * eased;
                 s = g.Save();
-                g.SetClip(new RectangleF(before - part, -PadY, part, BarHeight));
+                g.SetClip(new RectangleF(before - part, -PadY, part, DesignH));
                 g.TranslateTransform(w - part, 0);
                 draw();
                 g.Restore(s);

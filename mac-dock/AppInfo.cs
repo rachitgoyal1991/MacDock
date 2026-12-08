@@ -35,8 +35,11 @@ namespace MacDock
         static readonly int testDelay = TestDelay();
         static int TestDelay()
         {
+#if !SELFTEST
+            return 0; // test hook: only in -SelfTest builds
+#endif
             try { string f = Path.Combine(AppPaths.ExeDir, "scratch", "slowread.test"); int ms; if (File.Exists(f) && int.TryParse(File.ReadAllText(f).Trim(), out ms)) { Program.Log("TEST slow drive reads: +" + ms + " ms"); return ms; } }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return 0;
         }
         public static void Probe(string path) { if (testDelay > 0 && Slow(path)) Thread.Sleep(testDelay); }
@@ -92,7 +95,7 @@ namespace MacDock
                 var sw = Stopwatch.StartNew();
                 string value = null;
                 try { Probe(j.Path); value = j.Read(j.Path); }
-                catch { } // missing or unreadable: keep what is cached
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } // missing or unreadable: keep what is cached
                 if (sw.ElapsedMilliseconds >= 1000) Program.Log("SLOW app-detail read (background, dock unaffected) " + sw.ElapsedMilliseconds + " ms " + j.Key);
                 bool changed = false, idle;
                 lock (cache)
@@ -101,7 +104,7 @@ namespace MacDock
                     if (value != null && (!cache.TryGetValue(j.Key, out old) || old != value)) { cache[j.Key] = value; changed = dirty = true; }
                     idle = q.Count == 0;
                 }
-                if (changed) { var c = Changed; if (c != null) try { c(); } catch { } }
+                if (changed) { var c = Changed; if (c != null) try { c(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
                 if (idle) Save();
             }
         }
@@ -118,7 +121,7 @@ namespace MacDock
                         if (tab > 0) d[line.Substring(0, tab)] = line.Substring(tab + 1);
                     }
             }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return d;
         }
 
@@ -129,7 +132,7 @@ namespace MacDock
             {
                 var lines = new List<string>();
                 lock (cache) { if (!dirty) return; dirty = false; foreach (var kv in cache) lines.Add(kv.Key + "\t" + kv.Value.Replace('\r', ' ').Replace('\n', ' ')); }
-                try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllLines(Store, lines.ToArray(), Encoding.UTF8); }
+                try { Directory.CreateDirectory(AppPaths.DataDir); SettingsStore.WriteLines(Store, lines.ToArray(), Encoding.UTF8); }
                 catch (Exception ex) { Program.Log("AppInfo save: " + ex.Message); }
             }
         }

@@ -32,7 +32,6 @@ namespace MacDock
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
 
         sealed class Part { public long Size; public DateTime Grew = DateTime.MinValue, Seen; public double Speed; }
         static readonly Dictionary<string, Part> parts = new Dictionary<string, Part>(StringComparer.OrdinalIgnoreCase);
@@ -56,7 +55,7 @@ namespace MacDock
                     if (!string.IsNullOrEmpty(v)) return Environment.ExpandEnvironmentVariables(v);
                 }
             }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         }
 
@@ -70,7 +69,7 @@ namespace MacDock
                     if (Enabled) { ScanDownloads(dir); ScanCopy(); }
                     else { Download = null; CopyPercent = -1; }
                 }
-                catch { }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 Thread.Sleep(1000);
             }
         }
@@ -134,7 +133,7 @@ namespace MacDock
             var sb = new StringBuilder(128);
             EnumWindows((h, p) =>
             {
-                if (!IsWindowVisible(h)) return true;
+                if (!Native.IsWindowVisible(h)) return true;
                 sb.Length = 0;
                 GetClassName(h, sb, sb.Capacity);
                 if (sb.ToString() != "OperationStatusWindow") return true;
@@ -202,7 +201,10 @@ namespace MacDock
             }
         }
 
-        int ActivitiesHeight() { return ActivityCount * ActRowH + (IslandCfg.TimerOn ? QuickRowH + 4 : 0); }
+        // On the Smart Stack with nothing running, the timer buttons alone left a tall, empty card: give them a title.
+        bool TimerHeaderShown { get { return IslandStack.On && IslandCfg.TimerOn && ActivityCount == 0; } }
+        int TimerHeaderH { get { return (int)(40 * Ds); } }
+        int ActivitiesHeight() { return ActivityCount * ActRowH + (IslandCfg.TimerOn ? QuickRowH + 4 : 0) + (TimerHeaderShown ? TimerHeaderH : 0); }
 
         void DrawActivities(Graphics g, RectangleF pill, float y, Brush white, Brush gray, int alpha)
         {
@@ -243,8 +245,18 @@ namespace MacDock
             }
 
             if (!IslandCfg.TimerOn) return;
+            float head = 0;
+            if (TimerHeaderShown)
+            {
+                head = TimerHeaderH;
+                float hx = pill.Left + 28, ht = pill.Top + y + 4 * Ds;
+                var hf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+                using (var ob = new SolidBrush(A(Color.FromArgb(255, 159, 10), alpha)))
+                    g.DrawStringAA("Timer", boldFont, ob, new RectangleF(hx - 2, ht, pill.Width - 56, 18 * Ds), hf);
+                g.DrawStringAA("Start a countdown or the stopwatch", Typography.FontFor(nameFont, "Start"), gray, new RectangleF(hx - 2, ht + 17 * Ds, pill.Width - 56, 16 * Ds), hf);
+            }
             // Quick start: timer presets and the stopwatch.
-            float qy = pill.Top + y + ActivityCount * ActRowH + QuickRowH / 2f + 2, qx = pill.Left + 28;
+            float qy = pill.Top + y + head + ActivityCount * ActRowH + QuickRowH / 2f + 2, qx = pill.Left + 28;
             TimerRulerButton(g, qx - 2, qy, alpha);
             qx += 16 * Ds;
             // Four presets and a stopwatch chip 1.5x as wide, sharing the row.

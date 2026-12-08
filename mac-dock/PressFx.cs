@@ -268,6 +268,7 @@ namespace MacDock
     {
         public unsafe void Opaque()
         {
+            Writable(true);
             uint* d = (uint*)bits;
             for (long i = 0, n = (long)Width * Height; i < n; i++) d[i] |= 0xFF000000;
         }
@@ -280,6 +281,7 @@ namespace MacDock
         // Blends a kept picture back over this one. weight: 0..256 of the kept one.
         public unsafe void Mix(uint[] kept, int weight, Rectangle area)
         {
+            Writable(true);
             uint w = (uint)Math.Max(0, Math.Min(256, weight)), v = 256 - w;
             for (int y = area.Top; y < area.Bottom; y++)
             {
@@ -299,6 +301,7 @@ namespace MacDock
         // darkens it by "dim" and lays "lift" of white over it.
         public unsafe void Press(RectangleF r, float radius, float us, float scale, float dim, float lift, Rectangle clip, PointF spot = default(PointF), float shine = 0)
         {
+            Writable(true);
             float hw = r.Width / 2, hh = r.Height / 2, cx = r.X + hw, cy = r.Y + hh;
             float pad = Math.Abs(1 - scale) * Math.Max(hw, hh) + 3 * us;
             Rectangle area = Rectangle.Ceiling(RectangleF.Inflate(r, pad, pad));

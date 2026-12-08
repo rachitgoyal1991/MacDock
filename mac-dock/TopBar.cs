@@ -1,4 +1,4 @@
-// macOS-style menu bar along the top of the screen, with working dropdown menus.
+﻿// macOS-style menu bar along the top of the screen, with working dropdown menus.
 // The logo, File, Edit, View and Window menus act on the app that was in front when the menu opened.
 
 using System;
@@ -36,7 +36,13 @@ namespace MacDock
     // The frosted dropdown. Never takes focus, so the app underneath keeps receiving the menu's keystrokes.
     sealed partial class MenuPopup : Form
     {
-        const int ItemHeight = 24, SepHeight = 9, PadY = 6, PadX = 14, Radius = 10;
+        static readonly StringFormat MenuLeft = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        static readonly StringFormat MenuRight = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap };
+        // Sizes are in 96-dpi units times the monitor's scale: the font is in points and grows with Windows scaling, so
+        // fixed pixel rows put 200% text in 100% rows.
+        readonly float dpi;
+        readonly int ItemHeight, SepHeight, PadY, PadX, Radius;
+        int S(float v) { return (int)Math.Round(v * dpi); }
 
         readonly List<MenuEntry> entries;
         readonly Action closed;
@@ -96,6 +102,8 @@ namespace MacDock
             if (barHeight > 0) bottomLimit = Math.Min(bottomLimit, DockForm.ClearBottom(Screen.FromPoint(anchor))); // menus from the bar end above the dock
             this.bottomLimit = bottomLimit;
             PopAnim.Touch();
+            dpi = Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
+            ItemHeight = S(26); SepHeight = S(11); PadY = S(6); PadX = S(14); Radius = S(10);
 
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -103,7 +111,7 @@ namespace MacDock
             StartPosition = FormStartPosition.Manual;
 
             float textW = 0, shortcutW = 0;
-            int extra = (entries.Any(x => x.Icon != null) ? 4 : 0) + (entries.Any(x => x.Sub != null) ? 18 : 0);
+            int extra = (entries.Any(x => x.Icon != null) ? S(4) : 0) + (entries.Any(x => x.Sub != null) ? S(18) : 0);
             using (var probe = new Bitmap(1, 1))
             using (Graphics g = Graphics.FromImage(probe))
             {
@@ -114,7 +122,7 @@ namespace MacDock
                 }
             }
 
-            int width = Math.Max(210, (int)Math.Ceiling(PadX * 2 + 20 + extra + textW + (shortcutW > 0 ? 28 + shortcutW : 0)));
+            int width = Math.Max(S(210), (int)Math.Ceiling(PadX * 2 + S(20) + extra + textW + (shortcutW > 0 ? S(28) + shortcutW : 0)));
             rows = new Rectangle[entries.Count];
             int y = PadY;
             for (int i = 0; i < entries.Count; i++)
@@ -215,13 +223,13 @@ namespace MacDock
 
         // Rows react to the pointer like the desktop widgets.
         PressFx rowFx;
-        PressFx RowFx { get { return rowFx ?? (rowFx = new PressFx(this, p => RowArea(p), () => { if (!closing && shown >= 0.999) Push(); }) { AlwaysHand = true, Radii = r => 5 }); } }
+        PressFx RowFx { get { return rowFx ?? (rowFx = new PressFx(this, p => RowArea(p), () => { if (!closing && shown >= 0.999) Push(); }) { AlwaysHand = true, Radii = r => S(5) }); } }
 
         RectangleF? RowArea(PointF p)
         {
             int i = closing ? -1 : RowAt(Point.Round(p));
             if (i < 0 || entries[i].Separator || entries[i].Disabled) return null;
-            return new RectangleF(6, rows[i].Top, box.Width - 12, rows[i].Height);
+            return new RectangleF(S(6), rows[i].Top, box.Width - S(12), rows[i].Height);
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); RowFx.Move(CursorInMenu()); }
@@ -363,8 +371,8 @@ namespace MacDock
                     GlassRim.Draw(g, edge, Radius, 1f, false, null, GlassRim.Soft);
                 }
 
-                var left = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
-                var right = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap };
+                StringFormat left = MenuLeft;
+                StringFormat right = MenuRight;
 
                 for (int i = 0; i < entries.Count; i++)
                 {
@@ -381,8 +389,8 @@ namespace MacDock
                     bool hot = i == hover || (i == childRow && hover < 0);
                     if (hot)
                     {
-                        var hl = new RectangleF(6, row.Top, box.Width - 12, row.Height);
-                        using (GraphicsPath hp = Layered.RoundedRect(hl, 5))
+                        var hl = new RectangleF(S(6), row.Top, box.Width - S(12), row.Height);
+                        using (GraphicsPath hp = Layered.RoundedRect(hl, S(5)))
                         using (var b = new SolidBrush(highlight))
                             g.FillPath(b, hp);
                     }
@@ -392,16 +400,16 @@ namespace MacDock
                     using (var mb = new SolidBrush(main))
                     using (var sb = new SolidBrush(sub))
                     {
-                        if (e.Checked) g.DrawStringAA("✓", font, mb, new RectangleF(PadX - 4, row.Top, 18, row.Height), left);
-                        else if (e.Icon != null) MenuGlyphs.Draw(g, e.Icon, PadX + 5, row.Top + row.Height / 2f, 0.78f, main);
-                        int tx = PadX + (e.Icon != null ? 22 : 18);
+                        if (e.Checked) g.DrawStringAA("✓", font, mb, new RectangleF(PadX - S(4), row.Top, S(18), row.Height), left);
+                        else if (e.Icon != null) MenuGlyphs.Draw(g, e.Icon, PadX + S(5), row.Top + row.Height / 2f, 0.78f * dpi, main);
+                        int tx = PadX + S(e.Icon != null ? 22 : 18);
                         g.DrawStringAA(e.Text, font, mb, new RectangleF(tx, row.Top, box.Width - PadX - tx, row.Height), left);
-                        if (e.Sub != null) MenuGlyphs.Draw(g, "chevron", box.Width - PadX - 2, row.Top + row.Height / 2f, 0.8f, sub);
+                        if (e.Sub != null) MenuGlyphs.Draw(g, "chevron", box.Width - PadX - S(2), row.Top + row.Height / 2f, 0.8f * dpi, sub);
                         if (!string.IsNullOrEmpty(e.Shortcut))
                             g.DrawStringAA(e.Shortcut, font, sb, new RectangleF(PadX, row.Top, box.Width - PadX * 2, row.Height), right);
                         if (e.Dot.HasValue)
                         {
-                            float d = 12, dx = box.Width - PadX - d + 2, dy = row.Top + (row.Height - d) / 2;
+                            float d = S(12), dx = box.Width - PadX - d + S(2), dy = row.Top + (row.Height - d) / 2;
                             using (var db = new SolidBrush(e.Dot.Value)) g.FillEllipse(db, dx, dy, d, d);
                             using (var dp = new Pen(Color.FromArgb(70, 128, 128, 128))) g.DrawEllipse(dp, dx, dy, d, d);
                         }
@@ -414,12 +422,23 @@ namespace MacDock
 
     sealed partial class TopBar : Form
     {
+        static readonly StringFormat BarFormat = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
+        static readonly StringFormat BarCentered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         // Padding (Settings > Menu bar): @bar-pad-x / @bar-pad-y are pixels added to the built-in layout; 0 = the default look.
         public const int BaseHeight = 30; // the layout the items are drawn in, centred in the bar
         public const int MinPadX = -4, MaxPadX = 10, MinPadY = -2, MaxPadY = 7;
         static int ReadPad(string key, int lo, int hi) { int v; int.TryParse(SetCfg.Get(key), out v); return Math.Max(lo, Math.Min(hi, v)); }
         internal static int PadX = ReadPad("bar-pad-x", MinPadX, MaxPadX), PadY = ReadPad("bar-pad-y", MinPadY, MaxPadY);
-        public static int BarHeight { get { return BaseHeight + 2 * PadY; } }
+        // The bar is laid out in design units (the 125% look, BaseHeight 30) and drawn K times larger, so it keeps the same
+        // proportions at every display scale: 30 px at 125%, 48 px at 200%. BarHeight and the window are in screen pixels;
+        // DesignH/DesignW, hit rects and icon rects are in design units, and mouse positions are divided by K.
+        internal static float K = 1f;
+        static void UpdateScale() { K = Math.Max(1f, Dpi.Of(BarScreen()) / IslandCfg.DesignDs); }
+        static int DesignH { get { return BaseHeight + 2 * PadY; } }
+        public static int BarHeight { get { return (int)Math.Round(DesignH * K); } }
+        float DesignW { get { return Width / K; } }
+        static MouseEventArgs D(MouseEventArgs e) { return new MouseEventArgs(e.Button, e.Clicks, (int)Math.Floor(e.X / K), (int)Math.Floor(e.Y / K), e.Delta); }
+        static Point D(Point p) { return new Point((int)Math.Floor(p.X / K), (int)Math.Floor(p.Y / K)); }
         internal static void PadNow()
         {
             PadX = ReadPad("bar-pad-x", MinPadX, MaxPadX); PadY = ReadPad("bar-pad-y", MinPadY, MaxPadY);
@@ -458,6 +477,7 @@ namespace MacDock
         readonly Font bold = Typography.Text(9.25f, Weight.Semibold);
         readonly Font small = Typography.Text(8.5f, Weight.Medium);
         readonly Font badgeFont = Typography.Text(6.5f, Weight.Semibold);
+        readonly Font stackFont = Typography.Text(5.75f, Weight.Semibold); // two-line readouts
         readonly List<Hit> hits = new List<Hit>();
         readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly RectangleF[] titleRects = new RectangleF[7];
@@ -492,13 +512,14 @@ namespace MacDock
             StartPosition = FormStartPosition.Manual;
             using (Process me = Process.GetCurrentProcess()) self = (uint)me.Id;
 
+            UpdateScale();
             Rectangle screen = BarScreen().Bounds;
             Bounds = new Rectangle(screen.Left, screen.Top, screen.Width, BarHeight);
 
             InitVisibility();
             Theme.Refresh();
             SystemInfo.UpdateFast();
-            SystemInfo.UpdateNet();
+            SystemInfo.PollSlow(true, false, false, false);
 
             Panels.Navigate += id => { if (BarLayout.Names.ContainsKey(id) || Panels.IsSub(id)) TogglePanel(id); };
 
@@ -534,10 +555,10 @@ namespace MacDock
             if (same) return;
             if (PopupOpening != null) PopupOpening();
 
-            RectangleF r = iconRects.ContainsKey(id) ? iconRects[id] : Panels.IsSub(id) && iconRects.ContainsKey("control") ? iconRects["control"] : new RectangleF(Width - 100, 0, 30, BarHeight);
+            RectangleF r = iconRects.ContainsKey(id) ? iconRects[id] : Panels.IsSub(id) && iconRects.ContainsKey("control") ? iconRects["control"] : new RectangleF(DesignW - 100, 0, 30, DesignH);
             panelId = id;
             GlassPanel mine = null;
-            mine = Panels.Create(id, new Point(Left + (int)(r.Left + r.Width / 2), Top + BarHeight), BarHeight, () =>
+            mine = Panels.Create(id, new Point(Left + (int)((r.Left + r.Width / 2) * K), Top + BarHeight), BarHeight, () =>
             {
                 if (panel != mine) return; // an older panel finishing its fade must not forget the newer one
                 panel = null;
@@ -619,7 +640,7 @@ namespace MacDock
                 if (!string.IsNullOrEmpty(want))
                     foreach (Screen sc in Screen.AllScreens) if (string.Equals(sc.DeviceName, want, StringComparison.OrdinalIgnoreCase)) return sc;
             }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return Screen.PrimaryScreen;
         }
 
@@ -644,7 +665,7 @@ namespace MacDock
                 appBarRegistered = true;
                 DockClamp.BarBottom = screen.Top + ReserveH; DockClamp.Monitor = screen; DockClamp.Start(); // windows dragged up under the bar get slid back below it
             }
-            catch { }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
 
         void ReleaseScreenSpace()
@@ -678,8 +699,22 @@ namespace MacDock
         // resolution), and moves the screen-edge reservation with it.
         internal void Reposition()
         {
+            float was = K;
+            UpdateScale();
             Rectangle screen = BarScreen().Bounds;
             var want = new Rectangle(screen.Left, screen.Top, screen.Width, BarHeight);
+            if (was != K) // moved to a display with another scale: new size, new pixels, the island re-centres
+            {
+                ClosePanel(); CloseMenu();
+                if (surface != null) { surface.Dispose(); surface = null; }
+                ReleaseScreenSpace();
+                Bounds = want;
+                ReserveScreenSpace();
+                IslandForm.RefreshSize();
+                lastKey = null;
+                Redraw();
+                return;
+            }
             if (Left == want.Left && Top == want.Top && Width == want.Width) return; // the height shrinks while sliding
             ReleaseScreenSpace();
             Bounds = want;
@@ -702,8 +737,8 @@ namespace MacDock
             {
                 NativeMethods.POINT m;
                 NativeMethods.GetCursorPos(out m);
-                Point at = PointToClient(new Point(m.X, m.Y));
-                if (popup != null && at.Y >= 0 && at.Y < BarHeight)
+                Point at = D(PointToClient(new Point(m.X, m.Y)));
+                if (popup != null && at.Y >= 0 && at.Y < DesignH)
                     for (int i = 0; i < titleRects.Length; i++)
                         if (i != openMenu && titleRects[i].Contains(at.X, at.Y)) { hoverTitle = i; OpenMenu(i); break; } // sliding between menus stays instant
                 tick--; // the polls due on this tick run on the next quiet one
@@ -720,23 +755,22 @@ namespace MacDock
                 float volume = Audio.Volume;
                 volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
             }
-            if (tick % 50 == 0) SystemInfo.UpdateNet();
             if (tick % 50 == 1) { PollBluetooth(); PollLinks(); }
             if (tick % 15 == 0) PollPrivacy();
             if (tick % 5 == 0) PollWeatherItem();
             if (tick % 5 == 0)
             {
                 bool xd = SetCfg.GetBool("stats-disk", false), xn = SetCfg.GetBool("stats-net", false), xt = SetCfg.GetBool("stats-temp", false);
-                if ((xd || xn || xt) && !PopAnim.Busy) SystemInfo.UpdateExtra(xd, xn, xt); // listing the network adapters takes ~40 ms
+                SystemInfo.PollSlow(tick % 50 == 0, xd, xn, xt); // on a worker: listing the adapters can take ~300 ms
                 if (SetCfg.GetBool("stats-weather", false)) SystemInfo.UpdateWeather();
             }
             UpdateForeground();
 
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
-            Point local = PointToClient(new Point(p.X, p.Y));
+            Point local = D(PointToClient(new Point(p.X, p.Y)));
             int hover = -1;
-            if (local.Y >= 0 && local.Y < BarHeight)
+            if (local.Y >= 0 && local.Y < DesignH)
             {
                 for (int i = 0; i < titleRects.Length; i++)
                     if (titleRects[i].Contains(local.X, local.Y)) { hover = i; break; }
@@ -827,10 +861,11 @@ namespace MacDock
         internal void Redraw()
         {
             if (!IsHandleCreated || Width <= 0) return;
-            if (surface == null || surface.Width != Width)
+            if (surface == null || surface.Width != Width || surface.Height != BarHeight)
             {
                 if (surface != null) surface.Dispose();
                 surface = new Surface(Width, BarHeight);
+                IslandCfg.TextDpi(surface.Bitmap); // text in points sized for the design scale; K scales it with the rest
             }
 
             hits.Clear();
@@ -839,23 +874,24 @@ namespace MacDock
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
+                g.ScaleTransform(K, K);
                 DrawBar(g);
             }
-            Present(); // nothing while slid away; the hit rects above stay current for panels opened by gesture
+            Present();
         }
 
         void DrawBar(Graphics g)
         {
             // Glass strip: the same cool tint as the dock and panels, slightly denser at the top so the text stays
             // readable on bright wallpapers, with a faint hairline along the bottom edge.
-            using (var bg = new LinearGradientBrush(new Rectangle(0, 0, Width, BarHeight), Color.FromArgb(100, 40, 48, 62), Color.FromArgb(80, 40, 48, 62), LinearGradientMode.Vertical))
-                g.FillRectangle(bg, 0, 0, Width, BarHeight);
+            using (var bg = new LinearGradientBrush(new RectangleF(0, 0, DesignW, DesignH), Color.FromArgb(100, 40, 48, 62), Color.FromArgb(80, 40, 48, 62), LinearGradientMode.Vertical))
+                g.FillRectangle(bg, 0, 0, DesignW, DesignH);
             using (var line = new Pen(Color.FromArgb(24, 255, 255, 255)))
-                g.DrawLine(line, 0, BarHeight - 1, Width, BarHeight - 1);
+                g.DrawLine(line, 0, DesignH - 1, DesignW, DesignH - 1);
 
             var white = new SolidBrush(Color.FromArgb(240, 255, 255, 255));
             var dim = new SolidBrush(Color.FromArgb(190, 255, 255, 255));
-            var format = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
+            StringFormat format = BarFormat; // shared: one per redraw (every clock tick and hover) was never disposed
 
             // Items are laid out in the 30 px design and moved to the middle of the bar; hit rects span its whole height.
             int dy = PadY, px = PadX;
@@ -867,11 +903,11 @@ namespace MacDock
             for (int i = 0; i < names.Length; i++)
             {
                 float w = i == LogoMenu ? 18 + px : (float)Math.Round(g.MeasureString(names[i], i == AppMenu ? bold : regular, 1000, StringFormat.GenericTypographic).Width + 18 + px);
-                titleRects[i] = new RectangleF(x, 3, w, BarHeight - 7);
+                titleRects[i] = new RectangleF(x, 3, w, DesignH - 7);
 
                 if (i == hoverTitle || i == openMenu)
                 {
-                    using (GraphicsPath hp = Layered.RoundedRect(new RectangleF(x, 3 - dy, w, BarHeight - 7), 6))
+                    using (GraphicsPath hp = Layered.RoundedRect(new RectangleF(x, 3 - dy, w, DesignH - 7), 6))
                     using (var hb = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
                         g.FillPath(hb, hp);
                 }
@@ -883,9 +919,9 @@ namespace MacDock
             }
 
             // Right: laid out from the edge inward, like the macOS menu extras.
-            float right = Width - 14 - px;
+            float right = DesignW - 14 - px;
 
-            var centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            StringFormat centered = BarCentered;
             // The right side is a set of blocks laid out from the edge inward, in the order saved as @bar-order (Settings > Menu bar).
             var blocks = new Dictionary<string, Action>();
             blocks["clock"] = () =>
@@ -913,7 +949,7 @@ namespace MacDock
             right -= 18;
             var avatar = new RectangleF(right, 6, 18, 18);
 
-            if (!avatarHooked) { avatarHooked = true; Avatars.Changed += () => { try { BeginInvoke((MethodInvoker)Redraw); } catch { } }; }
+            if (!avatarHooked) { avatarHooked = true; Avatars.Changed += () => { try { BeginInvoke((MethodInvoker)Redraw); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }; }
             Avatars.Draw(g, avatar);
             AddHit("profile", right - 5, 28, () => TogglePanel("profile"));
             right -= 12;
@@ -1057,19 +1093,31 @@ namespace MacDock
             Action<string, List<string>> readouts = (id, parts) =>
             {
             if (parts.Count == 0) return;
-            // Orange above 80%, red above 90% (CPU and RAM), like MyDockFinder's monitoring hints.
-            float total = 0; var ws = new float[parts.Count];
-            var pf = new Font[parts.Count];
-            for (int pi = 0; pi < parts.Count; pi++) { pf[pi] = Typography.FontFor(regular, parts[pi]); ws[pi] = Typography.MeasureTabular(g, parts[pi], pf[pi]); total += ws[pi] + (pi > 0 ? 14 : 0); }
+            // One readout keeps the bar's text size. Two or more are stacked two to a column in small type, as
+            // macOS menu-bar meters do, so CPU, memory, disk and network take about half the width.
+            bool stack = parts.Count > 1;
+            Font baseFont = stack ? stackFont : regular;
+            int cols = stack ? (parts.Count + 1) / 2 : 1;
+            var pf = new Font[parts.Count]; var ws = new float[parts.Count]; var cw = new float[cols];
+            for (int pi = 0; pi < parts.Count; pi++)
+            {
+                pf[pi] = Typography.FontFor(baseFont, parts[pi]); ws[pi] = Typography.MeasureTabular(g, parts[pi], pf[pi]);
+                int col = stack ? pi / 2 : 0; cw[col] = Math.Max(cw[col], ws[pi]);
+            }
+            float total = 0; for (int ci = 0; ci < cols; ci++) total += cw[ci] + (ci > 0 ? 10 : 0);
             right -= total;
             float sx = right;
             for (int pi = 0; pi < parts.Count; pi++)
             {
-                if (pi > 0) sx += 14;
+                int col = stack ? pi / 2 : 0; bool lower = stack && pi % 2 == 1;
+                bool alone = stack && !lower && pi == parts.Count - 1; // odd one out: centred in its column
+                float h = !stack || alone ? BaseHeight - 1 : 13f, top = !stack || alone ? 0 : BaseHeight / 2f + (lower ? 6.4f : -6.4f) - h / 2f; // the pair sits tight around the middle
+                float rx = sx + (cw[col] - ws[pi]); // right-aligned, so the numbers line up
+                // Orange above 80%, red above 90% (CPU and RAM), like MyDockFinder's monitoring hints.
                 int pc = 0; if (parts[pi].StartsWith("CPU ") || parts[pi].StartsWith("RAM ")) int.TryParse(parts[pi].Substring(4).TrimEnd('%'), out pc);
-                if (pc > 80) { using (var hb = new SolidBrush(pc > 90 ? Color.FromArgb(255, 69, 58) : Color.FromArgb(255, 159, 10))) Typography.DrawTabular(g, parts[pi], pf[pi], hb, sx, 0, BaseHeight - 1); }
-                else Typography.DrawTabular(g, parts[pi], pf[pi], white, sx, 0, BaseHeight - 1);
-                sx += ws[pi];
+                if (pc > 80) { using (var hb = new SolidBrush(pc > 90 ? Color.FromArgb(255, 69, 58) : Color.FromArgb(255, 159, 10))) Typography.DrawTabular(g, parts[pi], pf[pi], hb, rx, top, h); }
+                else Typography.DrawTabular(g, parts[pi], pf[pi], white, rx, top, h);
+                if (!stack || lower || alone) sx += cw[col] + 10;
             }
             AddHit(id, right - 6, total + 12, () => { if (id == "stats") TaskMgr.Open(0); else if (id == "netspeed") TaskMgr.Open(3); else Process.Start("taskmgr.exe"); });
             right -= 12;
@@ -1079,7 +1127,7 @@ namespace MacDock
                 if (!SetCfg.GetBool("stats-net", false)) return;
                 string nm = SetCfg.Get("stats-net-mode") ?? "both"; bool arrows = SetCfg.GetBool("stats-net-arrows", true);
                 string dn = (arrows ? "↓" : "") + SystemInfo.Speed(SystemInfo.NetDownBps), up = (arrows ? "↑" : "") + SystemInfo.Speed(SystemInfo.NetUpBps);
-                readouts("netspeed", new List<string> { nm == "down" ? dn : nm == "up" ? up : dn + " " + up });
+                readouts("netspeed", nm == "down" ? new List<string> { dn } : nm == "up" ? new List<string> { up } : new List<string> { dn, up });
             };
             blocks["stats"] = () =>
             {
@@ -1137,7 +1185,7 @@ namespace MacDock
                     if (w > 0.5f)
                     {
                         var st = g.Save();
-                        g.IntersectClip(new RectangleF(right - w, -dy, w, BarHeight));
+                        g.IntersectClip(new RectangleF(right - w, -dy, w, DesignH));
                         float x0 = right;
                         System.Drawing.Imaging.ImageAttributes fade = null;
                         if (trayAnim < 0.995f)
@@ -1157,7 +1205,7 @@ namespace MacDock
                             else g.DrawImage(ti.Icon, new Rectangle((int)Math.Round(ix), 7, 16, 16), 0, 0, ti.Icon.Width, ti.Icon.Height, GraphicsUnit.Pixel);
                             g.InterpolationMode = pi; g.PixelOffsetMode = po;
                             if (trayAnim > 0.99f)
-                                hits.Add(new Hit { Rect = new RectangleF(ix - 4, 0, 24, BarHeight), Click = () => { ClosePanel(); TrayIcons.Click(ti, false); }, RightClick = () => { ClosePanel(); TrayIcons.Click(ti, true); }, DoubleClick = () => { ClosePanel(); TrayIcons.Click(ti, 2); } });
+                                hits.Add(new Hit { Rect = new RectangleF(ix - 4, 0, 24, DesignH), Click = () => { ClosePanel(); TrayIcons.Click(ti, false); }, RightClick = () => { ClosePanel(); TrayIcons.Click(ti, true); }, DoubleClick = () => { ClosePanel(); TrayIcons.Click(ti, 2); } });
                         }
                         if (fade != null) fade.Dispose();
                         g.Restore(st);
@@ -1221,6 +1269,7 @@ namespace MacDock
             {
                 WinUtil.Combo(WinUtil.VK_LWIN, (byte)'B');
                 System.Threading.Tasks.Task.Delay(220).ContinueWith(t => WinUtil.Combo(0x0D));
+                MoveOverflowUnderChevron(); // Windows opens it above the taskbar, at the bottom of the screen
             }
             else WinUtil.Combo(0x1B); // Esc closes the flyout
             Redraw();
@@ -1228,7 +1277,7 @@ namespace MacDock
 
         void AddHit(string id, float x, float w, Action click)
         {
-            var rect = new RectangleF(x, 0, w, BarHeight);
+            var rect = new RectangleF(x, 0, w, DesignH);
             iconRects[id] = rect;
             hits.Add(new Hit { Rect = rect, Click = click });
         }
@@ -1287,6 +1336,7 @@ namespace MacDock
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            e = D(e);
             clockWasOpen = false;
             PressItem(e);
             if (e.Button != MouseButtons.Left) return;
@@ -1301,7 +1351,7 @@ namespace MacDock
                         clockWasOpen = exe != null && exe.EndsWith("ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase);
                         if (clockWasOpen) { WinUtil.Combo(0x1B); clockClosedAt = DateTime.UtcNow; }
                     }
-                    catch { }
+                    catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
         }
 
@@ -1312,27 +1362,29 @@ namespace MacDock
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
+            e = D(e);
             if (e.Button != MouseButtons.Left) return;
             foreach (Hit h in hits)
-                if (h.DoubleClick != null && h.Rect.Contains(e.X, e.Y)) { dblAt = DateTime.UtcNow; try { h.DoubleClick(); } catch { } return; }
+                if (h.DoubleClick != null && h.Rect.Contains(e.X, e.Y)) { dblAt = DateTime.UtcNow; try { h.DoubleClick(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } return; }
             // Double-click on empty bar space maximizes or restores the front window.
             bool onHit = false; foreach (Hit h in hits) if (h.Rect.Contains(e.X, e.Y)) { onHit = true; break; } foreach (RectangleF tr in titleRects) if (tr.Contains(e.X, e.Y)) { onHit = true; break; }
             if (!onHit) { IntPtr fg = Win32.GetForegroundWindow(); uint fpid = 0; if (fg != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fg, out fpid);
                 // Never our own windows (dock, island, Settings): maximizing the dock window wrecks its layout. Async, so a hung app can't freeze the bar.
-                if (fg != IntPtr.Zero && fpid != (uint)Process.GetCurrentProcess().Id && fg != GetShellWindow() && fg != GetDesktopWindow()) { dblAt = DateTime.UtcNow; try { NativeMethods.ShowWindowAsync(fg, IsZoomedWin(fg) ? 9 : 3); } catch { } } }
+                if (fg != IntPtr.Zero && fpid != (uint)Process.GetCurrentProcess().Id && fg != GetShellWindow() && fg != GetDesktopWindow()) { dblAt = DateTime.UtcNow; try { NativeMethods.ShowWindowAsync(fg, IsZoomedWin(fg) ? 9 : 3); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } } }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            e = D(e);
             if (ReleaseItem()) return;
             if (e.Button == MouseButtons.Left && (DateTime.UtcNow - dblAt).TotalMilliseconds < 400) return;
             if (e.Button == MouseButtons.Right)
             {
                 foreach (Hit h in hits)
-                    if (h.RightClick != null && h.Rect.Contains(e.X, e.Y) && !(h.Block == "ccbar" && BarLayout.Locked)) { CloseMenu(); try { h.RightClick(); } catch { } return; }
+                    if (h.RightClick != null && h.Rect.Contains(e.X, e.Y) && !(h.Block == "ccbar" && BarLayout.Locked)) { CloseMenu(); try { h.RightClick(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } return; }
                 Hit on = hits.FirstOrDefault(h => h.Rect.Contains(e.X, e.Y));
-                OpenIconMenu(on == null ? null : on.Block, e.X);
+                OpenIconMenu(on == null ? null : on.Block, (int)(e.X * K)); // screen pixels from the bar's left edge
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
@@ -1349,7 +1401,7 @@ namespace MacDock
                 if (h.Rect.Contains(e.X, e.Y))
                 {
                     CloseMenu();
-                    try { h.Click(); } catch { }
+                    try { h.Click(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     return;
                 }
             }
@@ -1377,7 +1429,7 @@ namespace MacDock
 
             RectangleF r = titleRects[index];
             MenuPopup self = null;
-            self = new MenuPopup(BuildMenu(index), new Point(Left + (int)r.Left, Top + BarHeight + 2), BarHeight, () =>
+            self = new MenuPopup(BuildMenu(index), new Point(Left + (int)(r.Left * K), Top + BarHeight + 2), BarHeight, () =>
             {
                 if (popup != self) return; // a faded-out older menu must not clear its replacement
                 popup = null;
@@ -1394,7 +1446,7 @@ namespace MacDock
 
         static Action Open(string target)
         {
-            return () => { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { } };
+            return () => { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
         }
 
         static Action Confirm(string question, Action action)
@@ -1413,28 +1465,37 @@ namespace MacDock
             switch (index)
             {
                 case LogoMenu:
+                    // Grouped like macOS: about, settings, apps, dock & desktop, power, session. No symbols in this menu.
                     m.Add(MenuEntry.Item("About This PC", null, Open("ms-settings:about")));
                     m.Add(MenuEntry.Sep());
-                    m.Add(MenuEntry.Item("All Apps", null, () => MissionControl.Toggle(true)));
-                    m.Add(MenuEntry.Sep());
+                    m.Add(MenuEntry.Item("System Settings...", null, Open("ms-settings:")));
                     m.Add(MenuEntry.Item("MacDock Settings...", null, () => SettingsForm.ShowSettings()));
-                    m.Add(MenuEntry.Item("Edit Widgets...", null, () => DeskWidgets.OpenGallery()));
-                    m.Add(DeskWidgets.HideEntry());
-                    Wallpapers.AddNext(m, false);
                     m.Add(MenuEntry.Item("Check for Updates...", null, () => Updater.Run()));
-                    m.Add(MenuEntry.Item((DockForm.AutoHideOn ? "✓ " : "    ") + "Auto-hide Dock", null, () =>
+                    m.Add(MenuEntry.Sep());
+                    m.Add(MenuEntry.Item("All Apps", null, () => MissionControl.Toggle(true)));
+                    m.Add(MenuEntry.Item("Task Manager...", "Ctrl+Shift+Esc", () => Process.Start("taskmgr.exe")));
+                    m.Add(MenuEntry.Sep());
+                    MenuEntry autoHide = MenuEntry.Item("Auto-hide Dock", null, () =>
                     {
                         SetCfg.SetBool("auto-hide-dock", !DockForm.AutoHideOn);
                         if (DockForm.Instance != null) DockForm.Instance.ApplyDockMode();
+                    });
+                    autoHide.Checked = DockForm.AutoHideOn;
+                    m.Add(autoHide);
+                    m.Add(MenuEntry.Menu("Add to Dock", null, new List<MenuEntry>
+                    {
+                        MenuEntry.Item("Folder...", null, () => DockForm.Instance.PromptAddFolder()),
+                        MenuEntry.Item("App or File...", null, () => DockForm.Instance.PromptAddApp()),
+                        MenuEntry.Item("Website...", null, () => DockForm.Instance.PromptAddWebsite()),
+                        MenuEntry.Sep(),
+                        MenuEntry.Item("Find macOS Icons for Dock Apps...", null, () => IconFetcher.FindIcons(DockForm.Instance.AppsWithoutMacIcon())),
                     }));
+                    m.Add(MenuEntry.Item("Edit Widgets...", null, () => DeskWidgets.OpenGallery()));
+                    MenuEntry hideWidgets = DeskWidgets.HideEntry();
+                    hideWidgets.Icon = null;
+                    m.Add(hideWidgets);
+                    Wallpapers.AddNext(m, false);
                     if (BarLayout.Hidden().Count > 0) m.Add(MenuEntry.Item("Restore All Status Bar Icons", null, () => { BarLayout.RestoreAll(); Redraw(); }));
-                    m.Add(MenuEntry.Item("System Settings...", null, Open("ms-settings:")));
-                    m.Add(MenuEntry.Item("Task Manager...", "Ctrl+Shift+Esc", () => Process.Start("taskmgr.exe")));
-                    m.Add(MenuEntry.Sep());
-                    m.Add(MenuEntry.Item("Add Folder to Dock...", null, () => DockForm.Instance.PromptAddFolder()));
-                    m.Add(MenuEntry.Item("Add App or File to Dock...", null, () => DockForm.Instance.PromptAddApp()));
-                    m.Add(MenuEntry.Item("Add Website to Dock...", null, () => DockForm.Instance.PromptAddWebsite()));
-                    m.Add(MenuEntry.Item("Find macOS Icons for Dock Apps...", null, () => IconFetcher.FindIcons(DockForm.Instance.AppsWithoutMacIcon())));
                     m.Add(MenuEntry.Sep());
                     m.Add(MenuEntry.Item("Sleep", null, () => Application.SetSuspendState(PowerState.Suspend, false, false)));
                     m.Add(MenuEntry.Item("Restart...", null, Confirm("Restart this PC now?", () => Process.Start("shutdown", "/r /t 0"))));

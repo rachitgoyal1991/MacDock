@@ -281,7 +281,7 @@ namespace MacDock
             {
                 if (tileMenu == menu) tileMenu = null;
                 try { BeginInvoke(new Action(() => { if (!closing && !IsDisposed && tileMenu == null) { WinUtil.Focus(Handle); Activate(); } })); }
-                catch { }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             });
             tileMenu = menu;
             menu.Show();
@@ -358,7 +358,7 @@ namespace MacDock
             Load();
             if (target == null) return;
             if (category == null) map.Remove(target); else map[target] = category;
-            try { System.IO.File.WriteAllLines(FilePath, map.Select(kv => kv.Value + "\t" + kv.Key).ToArray()); }
+            try { SettingsStore.WriteLines(FilePath, map.Select(kv => kv.Value + "\t" + kv.Key).ToArray()); }
             catch (Exception ex) { Program.Log(ex); }
         }
     }

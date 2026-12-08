@@ -145,7 +145,7 @@ namespace MacDock
         void Save()
         {
             if (list == null) return;
-            try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllLines(DataFile("widget-tasks.txt"), list.Select(j => (j.Done ? "1|" : "0|") + j.Text).ToArray(), Encoding.UTF8); }
+            try { Directory.CreateDirectory(AppPaths.DataDir); SettingsStore.WriteLines(DataFile("widget-tasks.txt"), list.Select(j => (j.Done ? "1|" : "0|") + j.Text).ToArray(), Encoding.UTF8); }
             catch (Exception e) { Program.Log(e); }
         }
 
@@ -375,7 +375,7 @@ namespace MacDock
                 try
                 {
                     foreach (DriveInfo d in DriveInfo.GetDrives())
-                        try { if (d.DriveType == DriveType.Fixed && d.IsReady) l.Add(new Drive { Name = d.Name.TrimEnd('\\'), Total = d.TotalSize, Free = d.TotalFreeSpace }); } catch { }
+                        try { if (d.DriveType == DriveType.Fixed && d.IsReady) l.Add(new Drive { Name = d.Name.TrimEnd('\\'), Total = d.TotalSize, Free = d.TotalFreeSpace }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
                 catch (Exception e) { Program.Log(e); }
                 drives = l.ToArray(); reading = false;

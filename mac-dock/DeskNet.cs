@@ -98,12 +98,7 @@ namespace MacDock
 
         public static string Download(string url)
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var q = (HttpWebRequest)WebRequest.Create(url);
-            q.Timeout = 15000; q.ReadWriteTimeout = 15000; q.UserAgent = "MacDock";
-            q.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            using (var r = q.GetResponse())
-            using (var s = new StreamReader(r.GetResponseStream())) return s.ReadToEnd();
+            return Http.GetString(url, HttpWhy.Background);
         }
     }
 
@@ -272,7 +267,7 @@ namespace MacDock
         public static void SaveFunds()
         {
             FundVersion++;
-            try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(FundFile, new JavaScriptSerializer().Serialize(FundList), Encoding.UTF8); }
+            try { Directory.CreateDirectory(AppPaths.DataDir); SettingsStore.WriteText(FundFile, new JavaScriptSerializer().Serialize(FundList), Encoding.UTF8); }
             catch (Exception e) { Program.Log("Funds save: " + e.Message); }
         }
 
@@ -683,7 +678,7 @@ namespace MacDock
         static void AppleMusicView(Graphics g, List<KeyValuePair<RectangleF, Action>> hits)
         {
             MediaInfo m = MacDock.Feed.Media;
-            T(g, "Apple Music", 13, true, MusicRed, 420, 24, 80, 18, StringAlignment.Far);
+            T(g, "Now Playing", 13, true, MusicRed, 420, 24, 80, 18, StringAlignment.Far);
             AlbumArt(g, m, new RectangleF(100, 56, 320, 320), 20);
             if (m != null) OpenOn(hits, new RectangleF(100, 56, 320, 320), new RectangleF(40, 386, 440, 52));
             T(g, m == null ? "Not Playing" : m.Title, 21, true, Ink, 40, 386, 440, 28, StringAlignment.Center);

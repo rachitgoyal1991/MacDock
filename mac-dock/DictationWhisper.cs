@@ -41,7 +41,9 @@ namespace MacDock
 
         static string FindCli(string beside)
         {
-                foreach (string dir in new[] { Path.Combine(LocalData, @"EditCue\whisper"), Path.Combine(LocalData, @"Programs\EditCue\whisper"), Path.Combine(LocalData, @"MacDock\whisper"), beside ?? Path.Combine(LocalData, @"MacDock\whisper") })
+                // Only MacDock's own, hash-checked copy: another app's whisper-cli.exe (it used to look in EditCue's folders first)
+                // would run unverified with the microphone's audio. A model found in another app's folder is still used: it is data, not code.
+                foreach (string dir in new[] { Path.Combine(LocalData, @"MacDock\whisper") })
                     if (File.Exists(Path.Combine(dir, "whisper-cli.exe"))) return Path.Combine(dir, "whisper-cli.exe");
                 return null;
         }
@@ -119,7 +121,7 @@ namespace MacDock
         static void StopServer()
         {
             if (server == null) return;
-            try { if (!server.HasExited) server.Kill(); } catch { }
+            try { if (!server.HasExited) server.Kill(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             server.Dispose(); server = null;
         }
 
@@ -550,7 +552,7 @@ namespace MacDock
                     return output.Result;
                 }
             }
-            finally { try { File.Delete(wav); } catch { } }
+            finally { try { File.Delete(wav); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
         }
     }
 }

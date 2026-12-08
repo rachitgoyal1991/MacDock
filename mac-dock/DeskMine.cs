@@ -40,7 +40,7 @@ namespace MacDock
         static void Store()
         {
             listVersion++;
-            try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(ListFile, new JavaScriptSerializer().Serialize(lists), Encoding.UTF8); }
+            try { Directory.CreateDirectory(AppPaths.DataDir); SettingsStore.WriteText(ListFile, new JavaScriptSerializer().Serialize(lists), Encoding.UTF8); }
             catch (Exception e) { Program.Log("Widget lists save: " + e.Message); }
         }
 
@@ -292,7 +292,7 @@ namespace MacDock
                     if (books != null && books.Length == 0) { if (r.Width < 200) Para(g, "Put books in your Books folder", 12.5f, Dim, new RectangleF(16, r.Height / 2 - 12, r.Width - 30, 50)); else Empty(g, r, "Put epub or pdf files in your Books folder"); }
                     else BookRows(g, 16, 36, r.Width - 28, i.Size == 2 ? 6 : 2, i.Size == 2 ? 48 : 56, null);
                     return true;
-                case "findmy": Header(g, "Find My", Green, r.Width); ThisPc(g, r, i.Size == 2 ? 80 : 32, i.Size == 2 ? 160 : 68); return true;
+                case "findmy": Header(g, "This PC", Green, r.Width); ThisPc(g, r, i.Size == 2 ? 80 : 32, i.Size == 2 ? 160 : 68); return true;
                 case "mail": case "phone": case "games": LaunchTiles(g, i.Type, new RectangleF(8, 8, r.Width - 16, r.Height - 12), hits); return true;
                 default: return false;
             }
