@@ -468,6 +468,7 @@ namespace MacDock
         readonly Font bold = Typography.Text(9.25f, Weight.Semibold);
         readonly Font small = Typography.Text(8.5f, Weight.Medium);
         readonly Font badgeFont = Typography.Text(6.5f, Weight.Semibold);
+        readonly Font stackFont = Typography.Text(5.75f, Weight.Semibold); // two-line readouts
         readonly List<Hit> hits = new List<Hit>();
         readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly RectangleF[] titleRects = new RectangleF[7];
@@ -1066,19 +1067,31 @@ namespace MacDock
             Action<string, List<string>> readouts = (id, parts) =>
             {
             if (parts.Count == 0) return;
-            // Orange above 80%, red above 90% (CPU and RAM), like MyDockFinder's monitoring hints.
-            float total = 0; var ws = new float[parts.Count];
-            var pf = new Font[parts.Count];
-            for (int pi = 0; pi < parts.Count; pi++) { pf[pi] = Typography.FontFor(regular, parts[pi]); ws[pi] = Typography.MeasureTabular(g, parts[pi], pf[pi]); total += ws[pi] + (pi > 0 ? 14 : 0); }
+            // One readout keeps the bar's text size. Two or more are stacked two to a column in small type, as
+            // macOS menu-bar meters do, so CPU, memory, disk and network take about half the width.
+            bool stack = parts.Count > 1;
+            Font baseFont = stack ? stackFont : regular;
+            int cols = stack ? (parts.Count + 1) / 2 : 1;
+            var pf = new Font[parts.Count]; var ws = new float[parts.Count]; var cw = new float[cols];
+            for (int pi = 0; pi < parts.Count; pi++)
+            {
+                pf[pi] = Typography.FontFor(baseFont, parts[pi]); ws[pi] = Typography.MeasureTabular(g, parts[pi], pf[pi]);
+                int col = stack ? pi / 2 : 0; cw[col] = Math.Max(cw[col], ws[pi]);
+            }
+            float total = 0; for (int ci = 0; ci < cols; ci++) total += cw[ci] + (ci > 0 ? 10 : 0);
             right -= total;
             float sx = right;
             for (int pi = 0; pi < parts.Count; pi++)
             {
-                if (pi > 0) sx += 14;
+                int col = stack ? pi / 2 : 0; bool lower = stack && pi % 2 == 1;
+                bool alone = stack && !lower && pi == parts.Count - 1; // odd one out: centred in its column
+                float h = !stack || alone ? BaseHeight - 1 : 13f, top = !stack || alone ? 0 : BaseHeight / 2f + (lower ? 6.4f : -6.4f) - h / 2f; // the pair sits tight around the middle
+                float rx = sx + (cw[col] - ws[pi]); // right-aligned, so the numbers line up
+                // Orange above 80%, red above 90% (CPU and RAM), like MyDockFinder's monitoring hints.
                 int pc = 0; if (parts[pi].StartsWith("CPU ") || parts[pi].StartsWith("RAM ")) int.TryParse(parts[pi].Substring(4).TrimEnd('%'), out pc);
-                if (pc > 80) { using (var hb = new SolidBrush(pc > 90 ? Color.FromArgb(255, 69, 58) : Color.FromArgb(255, 159, 10))) Typography.DrawTabular(g, parts[pi], pf[pi], hb, sx, 0, BaseHeight - 1); }
-                else Typography.DrawTabular(g, parts[pi], pf[pi], white, sx, 0, BaseHeight - 1);
-                sx += ws[pi];
+                if (pc > 80) { using (var hb = new SolidBrush(pc > 90 ? Color.FromArgb(255, 69, 58) : Color.FromArgb(255, 159, 10))) Typography.DrawTabular(g, parts[pi], pf[pi], hb, rx, top, h); }
+                else Typography.DrawTabular(g, parts[pi], pf[pi], white, rx, top, h);
+                if (!stack || lower || alone) sx += cw[col] + 10;
             }
             AddHit(id, right - 6, total + 12, () => { if (id == "stats") TaskMgr.Open(0); else if (id == "netspeed") TaskMgr.Open(3); else Process.Start("taskmgr.exe"); });
             right -= 12;
@@ -1088,7 +1101,7 @@ namespace MacDock
                 if (!SetCfg.GetBool("stats-net", false)) return;
                 string nm = SetCfg.Get("stats-net-mode") ?? "both"; bool arrows = SetCfg.GetBool("stats-net-arrows", true);
                 string dn = (arrows ? "↓" : "") + SystemInfo.Speed(SystemInfo.NetDownBps), up = (arrows ? "↑" : "") + SystemInfo.Speed(SystemInfo.NetUpBps);
-                readouts("netspeed", new List<string> { nm == "down" ? dn : nm == "up" ? up : dn + " " + up });
+                readouts("netspeed", nm == "down" ? new List<string> { dn } : nm == "up" ? new List<string> { up } : new List<string> { dn, up });
             };
             blocks["stats"] = () =>
             {
