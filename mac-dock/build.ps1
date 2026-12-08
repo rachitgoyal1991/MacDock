@@ -26,7 +26,7 @@ if (-not (Test-Path $csc)) { $csc = "$w\Microsoft.NET\Framework64\v4.0.30319\csc
 
 $f = "$w\Microsoft.NET\Framework64\v4.0.30319"; $m = "$w\System32\WinMetadata"
 $refs = @(
-    "/r:$f\System.Runtime.dll", "/r:$f\System.Runtime.InteropServices.WindowsRuntime.dll", '/r:System.Numerics.dll', '/r:System.Net.Http.dll',
+    "/r:$f\System.Runtime.dll", "/r:$f\System.Runtime.InteropServices.WindowsRuntime.dll", '/r:System.Numerics.dll', '/r:System.Net.Http.dll', '/r:System.Net.Http.WebRequest.dll',
     "/r:$g\System.Numerics.Vectors\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Numerics.Vectors.dll",
     "/r:$m\Windows.Foundation.winmd", "/r:$m\Windows.UI.winmd", "/r:$m\Windows.Graphics.winmd", "/r:$m\Windows.Media.winmd",
     "/r:$m\Windows.Storage.winmd", "/r:$m\Windows.Devices.winmd", "/r:$m\Windows.ApplicationModel.winmd",
