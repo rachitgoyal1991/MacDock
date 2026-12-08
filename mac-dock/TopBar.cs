@@ -1269,6 +1269,7 @@ namespace MacDock
             {
                 WinUtil.Combo(WinUtil.VK_LWIN, (byte)'B');
                 System.Threading.Tasks.Task.Delay(220).ContinueWith(t => WinUtil.Combo(0x0D));
+                MoveOverflowUnderChevron(); // Windows opens it above the taskbar, at the bottom of the screen
             }
             else WinUtil.Combo(0x1B); // Esc closes the flyout
             Redraw();
