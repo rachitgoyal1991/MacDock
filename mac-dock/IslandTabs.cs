@@ -156,7 +156,7 @@ namespace MacDock
             float noteRoom = note ? NoteSize + NoteGap : 0, edges = 2 * PillPad + (n - 1) * PillGap, open = labels ? 8 : 0;
             // Many tabs: they narrow (the same width whichever is selected, so nothing resizes on the way).
             float icon = Math.Min(PillIcon, (pill.Width - 2 * IslandTheme.CardInset - noteRoom - edges - open - widest) / n);
-            float glyph = Math.Min(19f / 24f, icon / 28f), trackTop = pill.Top + y - 2, ty = trackTop + PillPad, h = PillTab;
+            float glyph = Math.Min(19f / 24f * Ds, icon / 28f * Ds), trackTop = pill.Top + y - 2, ty = trackTop + PillPad, h = PillTab;
 
             // A tap several tabs away slides straight there; otherwise between the neighbours around "pos".
             int a = Math.Max(0, Math.Min(n - 1, (int)Math.Floor(pos))), b = Math.Min(n - 1, a + 1), to = GestureTab();
