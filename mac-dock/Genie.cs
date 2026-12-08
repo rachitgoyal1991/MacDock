@@ -141,7 +141,7 @@ namespace MacDock
                 overlay = o;
                 o.Prepare();
                 var keys = new Timer { Interval = 15 };
-                keys.Tick += (s, e) => { try { Keys(); } catch (Exception ex) { Program.Log(ex); } };
+                keys.Tick += (s, e) => { try { Keys(); int want = Quick ? 15 : 30; if (keys.Interval != want) keys.Interval = want; } catch (Exception ex) { Program.Log(ex); } };
                 keys.Start();
                 Ready(Native.GetForegroundWindow());
                 Application.Run();
@@ -233,6 +233,9 @@ namespace MacDock
         }
 
         static int backAt;
+        // The keys are polled every 15 ms only while that matters: Win is held (Win+Down follows), a stand-in is up (Ctrl+W,
+        // Alt+F4, Esc must take it away at once) or something is pending. Otherwise every 30 ms: half the thread's wake-ups.
+        static bool Quick { get { var o = overlay; return winHeld || menuOpen || letGo != 0 || backAt != 0 || (o != null && o.Hovering); } }
 
         // Not while a window's system menu is open: Alt+Space, N minimizes.
         static bool CloseKeys() { return !menuOpen && (Down(0x11) || Down(0x12) || Down(0x1B)); }
