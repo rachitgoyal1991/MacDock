@@ -95,7 +95,11 @@ namespace MacDock
     // A settings card whose rows can be dragged, or moved with the up and down buttons.
     sealed class CardOrderList : Control
     {
-        const int RowH = SetCard.RowH, UpX = 128, DownX = 96, BtnW = 28;
+        static int RowH { get { return SetCard.RowH; } }
+        static int UpX { get { return SetUi.S(128); } }
+        static int DownX { get { return SetUi.S(96); } }
+        static int BtnW { get { return SetUi.S(28); } }
+        static float F(float v) { return SetUi.F(v); }
 
         sealed class Item { public string Id; public Spring Y; public SetToggle Switch; }
 
@@ -150,7 +154,7 @@ namespace MacDock
         void PlaceSwitches()
         {
             foreach (Item it in items)
-                it.Switch.Location = new Point(Width - 12 - it.Switch.Width, (int)Math.Round(it.Y.Value) + (RowH - it.Switch.Height) / 2);
+                it.Switch.Location = new Point(Width - SetUi.S(12) - it.Switch.Width, (int)Math.Round(it.Y.Value) + (RowH - it.Switch.Height) / 2);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceSwitches(); }
@@ -254,13 +258,13 @@ namespace MacDock
             var g = e.Graphics;
             g.Clear(SetUi.Content);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = SetUi.Round(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 14))
+            using (var path = SetUi.Round(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), F(14)))
             {
                 using (var b = new SolidBrush(SetUi.Card)) g.FillPath(b, path);
                 using (var p = new Pen(SetUi.CardLine)) g.DrawPath(p, path);
             }
             using (var p = new Pen(SetUi.RowLine))
-                for (int i = 1; i < items.Count; i++) g.DrawLine(p, 16, i * RowH, Width - 16, i * RowH);
+                for (int i = 1; i < items.Count; i++) g.DrawLine(p, F(16), i * RowH, Width - F(16), i * RowH);
             for (int i = 0; i < items.Count; i++) if (items[i] != drag || !moved) PaintRow(g, i);
             if (drag != null && moved) PaintRow(g, items.IndexOf(drag)); // on top of the rows it passes
         }
@@ -270,14 +274,14 @@ namespace MacDock
             Item it = items[i];
             float y = (float)it.Y.Value, mid = y + RowH / 2f;
             if (it == drag && moved)
-                using (var path = SetUi.Round(new RectangleF(4.5f, y + 2.5f, Width - 9, RowH - 5), 10))
+                using (var path = SetUi.Round(new RectangleF(F(4.5f), y + F(2.5f), Width - F(9), RowH - F(5)), F(10)))
                 {
                     using (var b = new SolidBrush(SetUi.Card)) g.FillPath(b, path);
                     using (var b = new SolidBrush(Color.FromArgb(60, 10, 132, 255))) g.FillPath(b, path);
                 }
-            using (var pen = new Pen(SetUi.Chevron, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                for (int k = -1; k <= 1; k++) g.DrawLine(pen, 16, mid + k * 4, 28, mid + k * 4); // grip
-            SetText.DrawText(g, name(it.Id), Typography.Body(), new Rectangle(40, (int)Math.Round(y), Math.Max(0, Width - UpX - 48), RowH), SetUi.Text,
+            using (var pen = new Pen(SetUi.Chevron, F(1.6f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                for (int k = -1; k <= 1; k++) g.DrawLine(pen, F(16), mid + k * F(4), F(28), mid + k * F(4)); // grip
+            SetText.DrawText(g, name(it.Id), Typography.Body(), new Rectangle(SetUi.S(40), (int)Math.Round(y), Math.Max(0, Width - UpX - SetUi.S(48)), RowH), SetUi.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.Left);
             PaintArrow(g, i, 1, Width - UpX, mid, i > 0);
             PaintArrow(g, i, -1, Width - DownX, mid, i < items.Count - 1);
@@ -288,8 +292,8 @@ namespace MacDock
             if (enabled && drag == null && hotRow == row && hotBtn == dir)
                 using (var b = new SolidBrush(SetUi.HoverFill)) g.FillEllipse(b, x, mid - BtnW / 2f, BtnW, BtnW);
             float cx = x + BtnW / 2f;
-            using (var pen = new Pen(Color.FromArgb(enabled ? 255 : 70, SetUi.Dim), 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawLines(pen, new[] { new PointF(cx - 5, mid + 2.5f * dir), new PointF(cx, mid - 2.5f * dir), new PointF(cx + 5, mid + 2.5f * dir) });
+            using (var pen = new Pen(Color.FromArgb(enabled ? 255 : 70, SetUi.Dim), F(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawLines(pen, new[] { new PointF(cx - F(5), mid + F(2.5f) * dir), new PointF(cx, mid - F(2.5f) * dir), new PointF(cx + F(5), mid + F(2.5f) * dir) });
         }
     }
 

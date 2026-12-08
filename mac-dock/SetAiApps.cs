@@ -19,7 +19,7 @@ namespace MacDock
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
-            Size = new Size(100, 28);
+            Size = new Size(SetUi.S(100), SetUi.S(28));
             Cursor = Cursors.Hand;
         }
 

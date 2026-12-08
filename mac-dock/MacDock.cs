@@ -166,6 +166,7 @@ namespace MacDock
             if (args.Length == 6 && args[0].Equals("--whatsnew-shot", StringComparison.OrdinalIgnoreCase)) { Environment.ExitCode = WhatsNewForm.Shot(args.Skip(1).ToArray()); return; }
             // "--update-banner <text>": the update banner alone on screen for 12 s, for visual checks. Writes no settings.
             if (args.Length >= 2 && args[0] == "--update-banner") { Typography.Configure(AppPaths.Config); Theme.Refresh(); Motion.Refresh(); var go = new Timer { Interval = 10 }; go.Tick += (s, e) => { go.Stop(); UpdateToast.Post(args[1], 12); for (int i = 2; i < args.Length; i++) ScreenCapture.Toast(args[i]); }; go.Start(); var end = new Timer { Interval = 13000 }; end.Tick += (s, e) => Application.ExitThread(); end.Start(); Application.Run(); return; }
+            if (args.Length >= 2 && args[0] == "--settings-shot") { Environment.ExitCode = SettingsForm.Shot(args[1], args.Skip(2).ToArray()); return; }
             { int sb = Array.FindIndex(args, a => a.Equals("--scroll-bench", StringComparison.OrdinalIgnoreCase)); if (sb >= 0 && sb + 1 < args.Length) { Environment.ExitCode = SettingsForm.ScrollBench(args[sb + 1]); return; } }
 
             { int ib = Array.FindIndex(args, a => a.Equals("--island-bench", StringComparison.OrdinalIgnoreCase)); if (ib >= 0 && ib + 1 < args.Length) { Environment.ExitCode = IslandForm.Bench(args[ib + 1]); return; } }
@@ -1424,17 +1425,20 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 g.DrawLines(pen, new[] { new PointF(cx - w, cy - w * 0.5f), new PointF(cx, cy + w * 0.5f), new PointF(cx + w, cy - w * 0.5f) });
         }
 
+        // The resized copies belong to the item alone (drawn only here), so they can be freed at once.
+        static void DropScaled(Item it) { foreach (Bitmap b in it.Scaled.Values) b.Dispose(); it.Scaled.Clear(); }
+
         void DrawIcon(Graphics g, Item it, RectangleF r)
         {
             if (it.Kind == Kind.Minimized && it.Handles.Count > 0 && MinimizedDock.Hidden(it.Handles[0])) return; // its window is flying
             int sz = (int)Math.Round(Math.Min(r.Width, r.Height));
             Bitmap icon = it.Kind == Kind.Minimized || it.Kind == Kind.Widget ? it.Icon : IconGlass.Of(it.Icon); // window pictures and widgets keep their look
             if (icon == null || sz < 4 || sz > 320) { if (icon != null) g.DrawImage(icon, r); return; }
-            if (it.ScaledFrom != icon) { it.Scaled.Clear(); it.ScaledFrom = icon; }
+            if (it.ScaledFrom != icon) { DropScaled(it); it.ScaledFrom = icon; }
             Bitmap b;
             if (!it.Scaled.TryGetValue(sz, out b))
             {
-                if (it.Scaled.Count > 64) it.Scaled.Clear();
+                if (it.Scaled.Count > 64) DropScaled(it);
                 b = new Bitmap(sz, sz, PixelFormat.Format32bppPArgb);
                 using (Graphics bg = Graphics.FromImage(b))
                 {
@@ -2216,6 +2220,14 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     it.RefocusAt = old.RefocusAt;
                     it.RestUntil = old.RestUntil;
                     it.Shift = old.Shift;
+                    // Keep the resized icons: without them every 2 s refresh re-sampled each icon from its 96-256 px source
+                    // (150-280 ms at 200% scaling) and left the old copies for the finalizer.
+                    if (old.ScaledFrom != null && it.Scaled.Count == 0)
+                    {
+                        foreach (var kv in old.Scaled) it.Scaled[kv.Key] = kv.Value;
+                        it.ScaledFrom = old.ScaledFrom;
+                        old.Scaled.Clear(); old.ScaledFrom = null;
+                    }
                 }
             }
 

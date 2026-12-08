@@ -77,8 +77,31 @@ namespace MacDock
             if (GlobalMemoryStatusEx(ref mem)) Ram = (int)mem.dwMemoryLoad;
         }
 
-        // Disk usage, network speed and (when ACPI exposes it) temperature. Cheap except the temp query, which runs on a worker.
-        public static void UpdateExtra(bool disk, bool net, bool temp)
+        // The slow samples (adapter list, network counters, disk) on a worker, one at a time. Listing the adapters takes
+        // 50-300 ms on PCs with many virtual adapters (39 here: ~280 ms), which froze the bar every 5 s on the UI thread.
+        // The bar repaints from the fields on its next tick. A connection-kind check that can't run now waits for the next call.
+        static int slowBusy;
+        static volatile bool netDue;
+        public static void PollSlow(bool connection, bool disk, bool net, bool temp)
+        {
+            if (connection) netDue = true;
+            if (!netDue && !disk && !net && !temp) return;
+            if (Interlocked.Exchange(ref slowBusy, 1) == 1) return;
+            bool kind = netDue; netDue = false;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    if (kind) UpdateNet();
+                    if (disk || net || temp) UpdateExtra(disk, net, temp);
+                }
+                catch (Exception ex) { DockLog.Swallowed(ex); }
+                finally { Interlocked.Exchange(ref slowBusy, 0); }
+            });
+        }
+
+        // Disk usage, network speed and (when ACPI exposes it) temperature. Call through PollSlow: it is slow.
+        static void UpdateExtra(bool disk, bool net, bool temp)
         {
             try
             {
@@ -135,7 +158,7 @@ namespace MacDock
         }
 
         // Which kind of connection is up. Slower, so called every few seconds.
-        public static void UpdateNet()
+        static void UpdateNet()
         {
             NetKind kind = NetKind.None;
             try
