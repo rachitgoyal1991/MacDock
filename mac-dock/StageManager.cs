@@ -27,7 +27,7 @@ namespace MacDock
             var src = new NativeMethods.POINT();
             var dst = new NativeMethods.POINT { X = x, Y = y };
             var blend = new NativeMethods.BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            NativeMethods.UpdateLayeredWindow(hwnd, IntPtr.Zero, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
+            NativeMethods.UpdateLayeredWindow(hwnd, IntPtr.Zero, ref dst, ref size, memDc, ref src, 0, ref blend, 2); handed = true;
         }
     }
 

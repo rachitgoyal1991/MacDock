@@ -166,6 +166,7 @@ namespace MacDock
             if (args.Length == 6 && args[0].Equals("--whatsnew-shot", StringComparison.OrdinalIgnoreCase)) { Environment.ExitCode = WhatsNewForm.Shot(args.Skip(1).ToArray()); return; }
             // "--update-banner <text>": the update banner alone on screen for 12 s, for visual checks. Writes no settings.
             if (args.Length >= 2 && args[0] == "--update-banner") { Typography.Configure(AppPaths.Config); Theme.Refresh(); Motion.Refresh(); var go = new Timer { Interval = 10 }; go.Tick += (s, e) => { go.Stop(); UpdateToast.Post(args[1], 12); for (int i = 2; i < args.Length; i++) ScreenCapture.Toast(args[i]); }; go.Start(); var end = new Timer { Interval = 13000 }; end.Tick += (s, e) => Application.ExitThread(); end.Start(); Application.Run(); return; }
+            if (args.Length >= 2 && args[0] == "--settings-shot") { Environment.ExitCode = SettingsForm.Shot(args[1], args.Skip(2).ToArray()); return; }
             { int sb = Array.FindIndex(args, a => a.Equals("--scroll-bench", StringComparison.OrdinalIgnoreCase)); if (sb >= 0 && sb + 1 < args.Length) { Environment.ExitCode = SettingsForm.ScrollBench(args[sb + 1]); return; } }
 
             { int ib = Array.FindIndex(args, a => a.Equals("--island-bench", StringComparison.OrdinalIgnoreCase)); if (ib >= 0 && ib + 1 < args.Length) { Environment.ExitCode = IslandForm.Bench(args[ib + 1]); return; } }

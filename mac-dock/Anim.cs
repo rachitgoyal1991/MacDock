@@ -323,9 +323,15 @@ namespace MacDock
         static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
 
         public readonly int Width, Height;
-        public readonly Bitmap Bitmap;
+        public Bitmap Bitmap { get; private set; }
 
-        readonly IntPtr memDc, dib, oldObject, bits;
+        // Two buffers that take turns: after a present Windows may still be reading the one it was handed, and writing into
+        // it at once (the next frame's Clear) waited on that - 200-500 ms pauses with thousands of page faults at 200%
+        // scaling. The next Begin draws into the other buffer instead. The second one exists only for surfaces that redraw.
+        IntPtr memDc, dib, oldObject, bits;
+        IntPtr memDc2, dib2, oldObject2, bits2;
+        Bitmap bitmap2;
+        bool handed;
 
         public Surface(int width, int height)
         {
@@ -346,9 +352,36 @@ namespace MacDock
             Bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits);
         }
 
+        // Before drawing a new frame: move off the buffer Windows was last handed. keep = carry its picture over (partial redraws).
+        unsafe void Writable(bool keep)
+        {
+            if (!handed) return;
+            handed = false;
+            if (dib2 == IntPtr.Zero)
+            {
+                var header = new BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER)), biWidth = Width, biHeight = -Height, biPlanes = 1, biBitCount = 32 };
+                IntPtr b2;
+                IntPtr d2 = CreateDIBSection(IntPtr.Zero, ref header, 0, out b2, IntPtr.Zero, 0);
+                if (d2 == IntPtr.Zero) return; // out of GDI memory: keep drawing into the one buffer, as before
+                dib2 = d2; bits2 = b2;
+                memDc2 = NativeMethods.CreateCompatibleDC(IntPtr.Zero);
+                oldObject2 = NativeMethods.SelectObject(memDc2, dib2);
+                bitmap2 = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits2);
+                bitmap2.SetResolution(Bitmap.HorizontalResolution, Bitmap.VerticalResolution); // text DPI pinned by callers (IslandCfg.TextDpi)
+            }
+            if (keep) Buffer.MemoryCopy((void*)bits, (void*)bits2, (long)Width * Height * 4, (long)Width * Height * 4); // reading is fine; only writes waited
+            IntPtr t;
+            t = memDc; memDc = memDc2; memDc2 = t;
+            t = dib; dib = dib2; dib2 = t;
+            t = oldObject; oldObject = oldObject2; oldObject2 = t;
+            t = bits; bits = bits2; bits2 = t;
+            Bitmap tb = Bitmap; Bitmap = bitmap2; bitmap2 = tb;
+        }
+
         // A cleared Graphics for one frame. Dispose it before calling Present.
         public Graphics Begin()
         {
+            Writable(false);
             Graphics g = Graphics.FromImage(Bitmap);
             g.Clear(Color.Transparent);
             return g;
@@ -357,6 +390,7 @@ namespace MacDock
         // Like Begin(), but clears only the given region (callers that know what changed).
         public Graphics BeginRegion(Rectangle dirty)
         {
+            Writable(true);
             Graphics g = Graphics.FromImage(Bitmap);
             dirty.Intersect(new Rectangle(0, 0, Width, Height));
             g.SetClip(dirty);
@@ -375,6 +409,7 @@ namespace MacDock
             if (GlassBase > 0 && GlassBase < 255) SeeThrough(new Rectangle(0, 0, Width, Height));
             IntPtr from = ThemeFade.Presenting(this, hwnd, opacity).memDc; // a theme cross-fade sends its own picture
             NativeMethods.UpdateLayeredWindow(hwnd, IntPtr.Zero, ref dst, ref size, from, ref src, 0, ref blend, 2);
+            handed = true;
             LiveBlur.Presented(hwnd, opacity);
         }
 
@@ -389,6 +424,7 @@ namespace MacDock
             if (GlassBase > 0 && GlassBase < 255) SeeThrough(new Rectangle(0, 0, Width, Height));
             IntPtr from = ThemeFade.Presenting(this, hwnd, 255).memDc;
             NativeMethods.UpdateLayeredWindow(hwnd, IntPtr.Zero, ref dst, ref size, from, ref src, 0, ref blend, 2);
+            handed = true;
             LiveBlur.Presented(hwnd, 255);
         }
 
@@ -424,7 +460,7 @@ namespace MacDock
         // Over the live blur: how opaque pure black stays (0 or 255 = as drawn). Brighter pixels stay more opaque, so
         // text and icons keep their strength. Safe to apply twice: alpha is only ever lowered to the same value.
         public byte GlassBase;
-        public void Prepare(Rectangle area) { if (GlassBase > 0 && GlassBase < 255) SeeThrough(area); }
+        public void Prepare(Rectangle area) { if (GlassBase > 0 && GlassBase < 255) { Writable(true); SeeThrough(area); } }
         unsafe void SeeThrough(Rectangle area)
         {
             area.Intersect(new Rectangle(0, 0, Width, Height));
@@ -454,6 +490,7 @@ namespace MacDock
         // Composites all of "source" stretched into "dest", limited to "clip".
         public void BlendScaled(Surface source, Rectangle dest, Rectangle clip, byte opacity)
         {
+            Writable(true);
             if (dest.Width <= 0 || dest.Height <= 0 || clip.Width <= 0 || clip.Height <= 0) return;
             int saved = SaveDC(memDc);
             IntersectClipRect(memDc, clip.Left, clip.Top, clip.Right, clip.Bottom);
@@ -467,6 +504,7 @@ namespace MacDock
         // A plain copy (no blending), the cheapest way to restore a background: both surfaces share coordinates after "at".
         public void Copy(Surface source, Point at, Rectangle area)
         {
+            Writable(true);
             area.Intersect(new Rectangle(0, 0, Width, Height));
             area.Intersect(new Rectangle(at.X, at.Y, source.Width, source.Height));
             if (area.Width > 0 && area.Height > 0) BitBlt(memDc, area.X, area.Y, area.Width, area.Height, source.memDc, area.X - at.X, area.Y - at.Y, 0x00CC0020);
@@ -477,6 +515,7 @@ namespace MacDock
         // "lift" raises the picture by that many pixels, fractions included (moving the window could only step whole pixels).
         public unsafe void ScaleFrom(Bitmap source, float scale, float ox, float oy, float lift, Rectangle area = default(Rectangle))
         {
+            Writable(true);
             int sw = Math.Min(source.Width, Width), sh = Math.Min(source.Height, Height);
             BitmapData data = source.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             try
@@ -520,6 +559,7 @@ namespace MacDock
         // Back to fully transparent.
         public void Clear(Rectangle area)
         {
+            Writable(true);
             area.Intersect(new Rectangle(0, 0, Width, Height));
             if (area.Width > 0 && area.Height > 0) PatBlt(memDc, area.X, area.Y, area.Width, area.Height, 0x42);
         }
@@ -527,6 +567,7 @@ namespace MacDock
         // Blend limited to a shape given in this surface's pixels.
         public void BlendWithin(Surface source, Point at, System.Drawing.Drawing2D.GraphicsPath shape, byte opacity)
         {
+            Writable(true);
             IntPtr region;
             using (var r = new Region(shape))
             using (Graphics g = Graphics.FromHdc(memDc)) region = r.GetHrgn(g);
@@ -542,6 +583,7 @@ namespace MacDock
         // then alpha-blending, several times faster on a large panel. Dispose or flush any Graphics on both first.
         public unsafe void OverBlack(Surface source, Point at, Rectangle area, byte opacity)
         {
+            Writable(true);
             area.Intersect(new Rectangle(0, 0, Width, Height));
             if (area.Width <= 0 || area.Height <= 0) return;
             Rectangle from = Rectangle.Empty;
@@ -576,6 +618,7 @@ namespace MacDock
         // Composites another surface at "at", limited to "clip" (this surface's pixels). Dispose any Graphics on both first.
         public void Blend(Surface source, Point at, Rectangle clip, byte opacity)
         {
+            Writable(true);
             clip.Intersect(new Rectangle(0, 0, Width, Height));
             clip.Intersect(new Rectangle(at.X, at.Y, source.Width, source.Height));
             if (clip.Width <= 0 || clip.Height <= 0) return;
@@ -628,7 +671,7 @@ namespace MacDock
                     crKey = 0, pblend = pBlend, dwFlags = 2, prcDirty = pDirty
                 };
                 if (!UpdateLayeredWindowIndirect(hwnd, ref info)) Present(hwnd, x, y, opacity);
-                else LiveBlur.Presented(hwnd, opacity);
+                else { handed = true; LiveBlur.Presented(hwnd, opacity); }
             }
             finally
             {
@@ -644,6 +687,13 @@ namespace MacDock
             NativeMethods.SelectObject(memDc, oldObject);
             NativeMethods.DeleteObject(dib);
             NativeMethods.DeleteDC(memDc);
+            if (dib2 != IntPtr.Zero)
+            {
+                bitmap2.Dispose();
+                NativeMethods.SelectObject(memDc2, oldObject2);
+                NativeMethods.DeleteObject(dib2);
+                NativeMethods.DeleteDC(memDc2);
+            }
         }
     }
 }

@@ -180,7 +180,7 @@ namespace MacDock
             try
             {
                 Marshal.WriteInt32(mem, 0, Width); Marshal.WriteInt32(mem, 4, Height); Marshal.WriteInt64(mem, 8, 0);
-                UpdateAlphaOnly(hwnd, IntPtr.Zero, IntPtr.Zero, mem, memDc, IntPtr.Add(mem, 8), 0, ref blend, 2);
+                UpdateAlphaOnly(hwnd, IntPtr.Zero, IntPtr.Zero, mem, memDc, IntPtr.Add(mem, 8), 0, ref blend, 2); handed = true;
             }
             finally { Marshal.FreeHGlobal(mem); }
         }

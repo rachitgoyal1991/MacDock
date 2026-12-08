@@ -22,8 +22,16 @@ namespace MacDock
 {
     sealed partial class SettingsForm : Form, IMessageFilter
     {
-        const int W = 960, H = 680, SideW = 300, TopH = 60, Margin = 30, Grip = 0;
-        const int PillY = 17, PillH = 28, SideTop = PillY + PillH + 10; // search bar shares the back/forward pill's row
+        // Layout in design pixels (125%) times SetUi.K, so the window keeps its proportions on any display scale.
+        const int Grip = 0;
+        static int W { get { return SetUi.S(960); } }
+        static int H { get { return SetUi.S(680); } }
+        static int SideW { get { return SetUi.S(300); } }
+        static int TopH { get { return SetUi.S(60); } }
+        static new int Margin { get { return SetUi.S(30); } }
+        static int PillY { get { return SetUi.S(17); } }
+        static int PillH { get { return SetUi.S(28); } }
+        static int SideTop { get { return PillY + PillH + SetUi.S(10); } } // search bar shares the back/forward pill's row
 
         static SettingsForm instance;
 
@@ -163,6 +171,7 @@ namespace MacDock
 
         public SettingsForm()
         {
+            SetUi.ForMonitor(Screen.FromPoint(Cursor.Position).Bounds);
             Program.Mark = "SET apply-theme"; SetUi.Apply(SetUi.WantDark()); Program.Mark = "SET form-props";
             Text = "MacDock Settings";
             FormBorderStyle = FormBorderStyle.Sizable;
@@ -174,9 +183,10 @@ namespace MacDock
             KeyPreview = true;
             DoubleBuffered = true;
             BackColor = SetUi.Content;
-            int h = Math.Min(H, Screen.PrimaryScreen.WorkingArea.Height - 40);
-            ClientSize = new Size(W, h);
-            MinimumSize = new Size(720, 480);
+            Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int h = Math.Min(H, work.Height - SetUi.S(40));
+            ClientSize = new Size(Math.Min(W, work.Width - SetUi.S(40)), h);
+            MinimumSize = new Size(Math.Min(SetUi.S(720), work.Width), Math.Min(SetUi.S(480), work.Height));
 
             // Sidebar
             side.SetBounds(Grip, SideTop, SideW - Grip, h - SideTop - Grip);
@@ -187,7 +197,7 @@ namespace MacDock
             Controls.Add(side);
 
             // Same width as the sidebar selection; magnifier on the icon column, text on the row-label column.
-            searchHost.SetBounds(10, PillY, SideW - 20, PillH);
+            searchHost.SetBounds(SetUi.S(10), PillY, SideW - SetUi.S(20), PillH);
             searchHost.BackColor = SetUi.Side;
             searchHost.Paint += (s, e) =>
             {
@@ -197,26 +207,28 @@ namespace MacDock
                     using (var b = new SolidBrush(SetUi.SearchFill)) e.Graphics.FillPath(b, path);
                     using (var p = new Pen(SetUi.SearchLine)) e.Graphics.DrawPath(p, path);
                 }
-                using (var p = new Pen(SetUi.Dim, 1.6f))
+                float k = SetUi.K;
+                using (var p = new Pen(SetUi.Dim, 1.6f * k))
                 {
                     p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
-                    e.Graphics.DrawEllipse(p, 12.5f, 8, 9, 9); e.Graphics.DrawLine(p, 20.5f, 16, 24, 19.5f); // magnifier
+                    e.Graphics.DrawEllipse(p, 12.5f * k, 8 * k, 9 * k, 9 * k); e.Graphics.DrawLine(p, 20.5f * k, 16 * k, 24 * k, 19.5f * k); // magnifier
                     if (Query.Length > 0) // clear: a filled circle with the x cut out
                     {
-                        float x = searchHost.Width - 16, y = searchHost.Height / 2f;
-                        using (var b = new SolidBrush(SetUi.Dim)) e.Graphics.FillEllipse(b, x - 7.5f, y - 7.5f, 15, 15);
-                        using (var cut = new Pen(SetUi.SearchFill, 1.5f))
+                        float x = searchHost.Width - 16 * k, y = searchHost.Height / 2f;
+                        using (var b = new SolidBrush(SetUi.Dim)) e.Graphics.FillEllipse(b, x - 7.5f * k, y - 7.5f * k, 15 * k, 15 * k);
+                        using (var cut = new Pen(SetUi.SearchFill, 1.5f * k))
                         {
+                            float c = 2.8f * k;
                             cut.StartCap = LineCap.Round; cut.EndCap = LineCap.Round;
-                            e.Graphics.DrawLine(cut, x - 2.8f, y - 2.8f, x + 2.8f, y + 2.8f);
-                            e.Graphics.DrawLine(cut, x + 2.8f, y - 2.8f, x - 2.8f, y + 2.8f);
+                            e.Graphics.DrawLine(cut, x - c, y - c, x + c, y + c);
+                            e.Graphics.DrawLine(cut, x + c, y - c, x - c, y + c);
                         }
                     }
                 }
             };
             searchHost.MouseDown += (s, e) =>
             {
-                if (Query.Length > 0 && e.X >= searchHost.Width - 32) { search.Text = ""; search.Select(0, 0); } // Select moves the caret back
+                if (Query.Length > 0 && e.X >= searchHost.Width - SetUi.S(32)) { search.Text = ""; search.Select(0, 0); } // Select moves the caret back
                 search.Focus();
             };
             search.BorderStyle = BorderStyle.None;
@@ -224,7 +236,7 @@ namespace MacDock
             search.ForeColor = SetUi.Dim;
             Program.Mark = "SET search-font"; search.Font = Typography.Body(); Program.Mark = "SET search-done";
             search.Text = "Search";
-            search.SetBounds(36, 0, searchHost.Width - 66, search.Height);
+            search.SetBounds(SetUi.S(36), 0, searchHost.Width - SetUi.S(66), search.Height);
             search.Top = (searchHost.Height - search.Height) / 2 + 1;
             search.GotFocus += (s, e) => { if (searchPlaceholder) { search.Text = ""; search.ForeColor = SetUi.Text; searchPlaceholder = false; } };
             search.LostFocus += (s, e) => { if (search.Text.Length == 0) FlushSearch(); if (search.Text.Length == 0) { searchPlaceholder = true; search.Text = "Search"; search.ForeColor = SetUi.Dim; } };
@@ -497,7 +509,7 @@ namespace MacDock
 
         // ----- window chrome -----
 
-        Rectangle TitleRect() { return new Rectangle(SideW + 90, 0, Math.Max(0, Width - SideW - 104), TopH); }
+        Rectangle TitleRect() { return new Rectangle(SideW + SetUi.S(90), 0, Math.Max(0, ClientSize.Width - SideW - SetUi.S(104)), TopH); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -507,16 +519,17 @@ namespace MacDock
             using (var p = new Pen(SetUi.EdgeLine)) g.DrawLine(p, SideW, 0, SideW, Height);
 
             // back / forward pill
-            var pill = new RectangleF(SideW + 14, 17, 58, 28);
-            using (var path = SetUi.Round(pill, 13))
+            float k = SetUi.K;
+            var pill = new RectangleF(SideW + 14 * k, 17 * k, 58 * k, 28 * k);
+            using (var path = SetUi.Round(pill, 13 * k))
             {
                 using (var b = new SolidBrush(SetUi.PillFill)) g.FillPath(b, path);
                 using (var p = new Pen(SetUi.PillLine)) g.DrawPath(p, path);
             }
             Color backC = historyAt > 0 ? SetUi.Text : SetUi.NavDim;
             Color fwdC = historyAt < history.Count - 1 ? SetUi.Text : SetUi.NavDim;
-            using (var p = new Pen(backC, 1.8f)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; g.DrawLines(p, new[] { new PointF(SideW + 31f, 24.5f), new PointF(SideW + 26f, 31f), new PointF(SideW + 31f, 37.5f) }); }
-            using (var p = new Pen(fwdC, 1.8f)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; using (var sp = new Pen(SetUi.PillLine)) g.DrawLine(sp, SideW + 43, 23, SideW + 43, 39); g.DrawLines(p, new[] { new PointF(SideW + 55f, 24.5f), new PointF(SideW + 60f, 31f), new PointF(SideW + 55f, 37.5f) }); }
+            using (var p = new Pen(backC, 1.8f * k)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; g.DrawLines(p, new[] { new PointF(SideW + 31f * k, 24.5f * k), new PointF(SideW + 26f * k, 31f * k), new PointF(SideW + 31f * k, 37.5f * k) }); }
+            using (var p = new Pen(fwdC, 1.8f * k)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; using (var sp = new Pen(SetUi.PillLine)) g.DrawLine(sp, SideW + 43 * k, 23 * k, SideW + 43 * k, 39 * k); g.DrawLines(p, new[] { new PointF(SideW + 55f * k, 24.5f * k), new PointF(SideW + 60f * k, 31f * k), new PointF(SideW + 55f * k, 37.5f * k) }); }
 
             string title = ShownTitle(); Color ink = SetUi.Text;
             if (titleWas != null && titleWas != title) // cross-fade through the background
@@ -533,10 +546,10 @@ namespace MacDock
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            if (e.X >= SideW + 14 && e.X < SideW + 72 && e.Y >= 17 && e.Y < 45)
+            if (e.X >= SideW + SetUi.S(14) && e.X < SideW + SetUi.S(72) && e.Y >= SetUi.S(17) && e.Y < SetUi.S(45))
             {
-                if (e.X < SideW + 43 && historyAt > 0) { historyAt--; navDir = -1; GoTo(history[historyAt], false); }
-                else if (e.X >= SideW + 43 && historyAt < history.Count - 1) { historyAt++; navDir = 1; GoTo(history[historyAt], false); }
+                if (e.X < SideW + SetUi.S(43) && historyAt > 0) { historyAt--; navDir = -1; GoTo(history[historyAt], false); }
+                else if (e.X >= SideW + SetUi.S(43) && historyAt < history.Count - 1) { historyAt++; navDir = 1; GoTo(history[historyAt], false); }
                 return;
             }
             if (e.Y < TopH)
@@ -974,21 +987,22 @@ namespace MacDock
             EndSnap();
             int w = viewport.Width - 2 * Margin; // the cards fill the right pane, also when the window is maximized
             int x = Margin;
-            int y = 6;
+            int y = SetUi.S(6);
             for (int i = 0; i < flow.Count; i++)
             {
                 Control c = flow[i];
                 string kind = c.Tag as string;
-                if (kind == "head") y += (i == 0 ? 0 : 26);
+                if (kind == "head") y += (i == 0 ? 0 : SetUi.S(26));
                 int h = c.Height;
                 if (kind == "grid") h = ((IFlowGrid)c).HeightFor(w);
                 if (kind == "card" && c is SetCard) h = ((SetCard)c).HeightFor(w); // other "card" controls keep their own height
                 if (kind == "note")
-                    h =SetText.MeasureText(c.Text, c.Font, new Size(w - 8, 0), TextFormatFlags.NoPadding).Height + 6;
+                    h =SetText.MeasureText(c.Text, c.Font, new Size(w - SetUi.S(8), 0), TextFormatFlags.NoPadding).Height + SetUi.S(6);
+                if (kind == "head") h = Math.Max(h, SetText.MeasureText("Ag", c.Font, new Size(10000, 0), TextFormatFlags.NoPadding).Height + SetUi.S(6)); // a heading never clips
                 c.SetBounds(x, y, w, h);
-                y += h + (kind == "head" ? 12 : 16);
+                y += h + (kind == "head" ? SetUi.S(12) : SetUi.S(16));
             }
-            body.Height = y + 16;
+            body.Height = y + SetUi.S(16);
             body.Width = viewport.Width;
             ApplyScroll();
             contentBar.Sync();
@@ -1018,7 +1032,7 @@ namespace MacDock
         void Head(string text)
         {
             var l = new CrispLabel();
-            l.Text = Loc.T(text); l.Tag = "head"; l.AutoSize = false; l.Height = 26; l.UseMnemonic = false;
+            l.Text = Loc.T(text); l.Tag = "head"; l.AutoSize = false; l.Height = SetUi.S(26); l.UseMnemonic = false;
             l.Font = Typography.Text(10.5f, Weight.Semibold); l.ForeColor = SetUi.Text; l.BackColor = SetUi.Content;
             Add(l);
         }
@@ -1332,7 +1346,7 @@ namespace MacDock
             tb.BackColor = SetUi.Card; tb.ForeColor = SetUi.Text;
             tb.Font = Typography.Body();
             tb.TextAlign = HorizontalAlignment.Right;
-            tb.Width = 260;
+            tb.Width = SetUi.S(260);
             tb.UseSystemPasswordChar = secret;
             tb.Text = value ?? "";
             string last = tb.Text;

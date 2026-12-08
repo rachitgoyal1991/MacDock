@@ -796,6 +796,7 @@ namespace MacDock
         // Composites this surface onto another at 1:1 with an overall alpha. g draws on the target and is flushed first.
         public void BlendOnto(Surface target, Graphics g, int x, int y, byte alpha)
         {
+            target.Writable(true);
             g.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
             AlphaBlend(target.memDc, x, y, Width, Height, memDc, 0, 0, Width, Height, new NativeMethods.BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 });
             GdiFlush();

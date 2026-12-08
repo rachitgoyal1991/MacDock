@@ -13,7 +13,8 @@ namespace MacDock
         public int Selected;
         public event Action<int> Picked;
         int hover = -1;
-        const int TrackH = 30, Count = 3;
+        const int Count = 3;
+        static int TrackH { get { return SetUi.S(30); } }
 
         public SetModeBar()
         {
@@ -22,12 +23,12 @@ namespace MacDock
             Cursor = Cursors.Hand;
         }
 
-        public int HeightFor(int width) { return TrackH + 4; }
+        public int HeightFor(int width) { return TrackH + SetUi.S(4); }
 
         // Centred in the column, each segment at most 130px wide.
         RectangleF Track()
         {
-            float w = Math.Min(Width - 2, Count * 130);
+            float w = Math.Min(Width - 2, Count * SetUi.F(130));
             return new RectangleF((int)((Width - w) / 2), 1, w, TrackH);
         }
 
@@ -51,7 +52,7 @@ namespace MacDock
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             bool dark = SetUi.Dark;
-            using (var path = SetUi.Round(Track(), 8))
+            using (var path = SetUi.Round(Track(), SetUi.F(8)))
             using (var b = new SolidBrush(dark ? Color.FromArgb(54, 54, 58) : Color.FromArgb(227, 227, 232))) g.FillPath(b, path);
             for (int i = 0; i < Count; i++)
             {

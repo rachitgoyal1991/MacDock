@@ -18,6 +18,7 @@ namespace MacDock
         // Only rows "top" to "bottom" are written: the ones that will be on screen.
         public unsafe void Resample(Surface source, float scale, float cx, float cy, int opacity, int top, int bottom)
         {
+            Writable(true);
             top = Math.Max(0, top); bottom = Math.Min(Height, bottom);
             if (bottom <= top) return;
             GdiFlush();

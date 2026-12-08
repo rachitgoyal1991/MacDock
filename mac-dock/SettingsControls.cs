@@ -54,6 +54,14 @@ namespace MacDock
         public static readonly Color Accent = Color.FromArgb(10, 132, 255);
         public static bool Dark = true;
 
+        // Layout scale. Sizes in Settings are in the 125% design's pixels while fonts are in points, so above 125% Windows
+        // scaling the text outgrew its rows, columns and window. K = monitor scale / 1.25 (never below 1), set when the
+        // window opens; S() and F() turn design pixels into device pixels.
+        public static float K = 1f;
+        public static int S(float v) { return (int)Math.Round(v * K); }
+        public static float F(float v) { return v * K; }
+        public static void ForMonitor(Rectangle at) { K = Math.Max(1f, Dpi.Of(at) / 1.25f); }
+
         static SetUi() { Apply(true); }
 
         public static void Apply(bool dark)
@@ -318,7 +326,7 @@ namespace MacDock
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
             BackColor = Color.Transparent;
-            Size = new Size(40, 24);
+            Size = new Size(SetUi.S(40), SetUi.S(24));
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             TabStop = true;
@@ -400,12 +408,12 @@ namespace MacDock
             using (var path = SetUi.Round(track, track.Height / 2))
             using (var b = new SolidBrush(Color.FromArgb(Enabled ? 255 : 110, tc)))
                 g.FillPath(b, path);
-            float k = Height - 5;
-            float x = 2.5f + (Width - k - 5f) * pos;
+            float k = Height - SetUi.F(5);
+            float x = SetUi.F(2.5f) + (Width - k - SetUi.F(5)) * pos;
             using (var sh = new SolidBrush(Color.FromArgb(Enabled ? 40 : 15, 0, 0, 0)))
-                g.FillEllipse(sh, x, 3f, k, k);
+                g.FillEllipse(sh, x, SetUi.F(3), k, k);
             using (var b = new SolidBrush(Color.FromArgb(Enabled ? 255 : 170, 255, 255, 255)))
-                g.FillEllipse(b, x, 2.5f, k, k);
+                g.FillEllipse(b, x, SetUi.F(2.5f), k, k);
             if (Focused && ShowFocusCues) SetUi.FocusRing(g, new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), (Height - 1) / 2f);
         }
     }
@@ -443,14 +451,17 @@ namespace MacDock
             Height = SetCard.RowH;
         }
 
-        int SubWidth(int w) { return Math.Max(60, w - 14 - 12 - (Widget != null ? widgetW + 12 : 0) - (Chevron ? 14 : 0) - (Symbol != 0 ? 34 : 0)); }
+        static int S(float v) { return SetUi.S(v); }
+        static float F(float v) { return SetUi.F(v); }
+
+        int SubWidth(int w) { return Math.Max(S(60), w - S(14) - S(12) - (Widget != null ? widgetW + S(12) : 0) - (Chevron ? S(14) : 0) - (Symbol != 0 ? S(34) : 0)); }
 
         public int HeightFor(int w)
         {
             if (string.IsNullOrEmpty(Sub)) return SetCard.RowH;
             int tw = SubWidth(w);
             if (tw != subW) { subW = tw; subH = SetText.MeasureText(Sub, Typography.Caption(), new Size(tw, 0), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Height; }
-            return Math.Max(56, 9 + 20 + 2 + subH + 10);
+            return Math.Max(S(56), S(9 + 20 + 2) + subH + S(10));
         }
 
         public void SetWidget(Control w)
@@ -468,9 +479,9 @@ namespace MacDock
         {
             if (Widget == null) return;
             // Keep at least ~130px for the label so a wide widget never runs over it.
-            int maxW = Math.Max(60, Width - 14 - 130 - 12 - (Chevron ? 14 : 0));
+            int maxW = Math.Max(S(60), Width - S(14 + 130 + 12) - (Chevron ? S(14) : 0));
             Widget.Width = Math.Min(widgetW, maxW);
-            Widget.Left = Width - 12 - (Chevron ? 14 : 0) - Widget.Width;
+            Widget.Left = Width - S(12) - (Chevron ? S(14) : 0) - Widget.Width;
             Widget.Top = (Height - Widget.Height) / 2;
         }
 
@@ -507,7 +518,7 @@ namespace MacDock
         {
             base.OnClick(e);
             var m = e as MouseEventArgs;
-            if (Clear != null && m != null && (m.Button == MouseButtons.Right || m.X >= Width - 38)) { Clear(); return; }
+            if (Clear != null && m != null && (m.Button == MouseButtons.Right || m.X >= Width - S(38))) { Clear(); return; }
             if (Source != null && m != null && sourceAt.Contains(m.Location)) { Source(); return; }
             if (Click != null) Click();
         }
@@ -516,10 +527,10 @@ namespace MacDock
         static void OutArrow(Graphics g, float x, float y)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var pen = new Pen(Color.FromArgb(10, 132, 255), 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var pen = new Pen(Color.FromArgb(10, 132, 255), F(1.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
-                g.DrawLine(pen, x, y + 7, x + 7, y);
-                g.DrawLines(pen, new[] { new PointF(x + 2, y), new PointF(x + 7, y), new PointF(x + 7, y + 5) });
+                g.DrawLine(pen, x, y + F(7), x + F(7), y);
+                g.DrawLines(pen, new[] { new PointF(x + F(2), y), new PointF(x + F(7), y), new PointF(x + F(7), y + F(5)) });
             }
         }
 
@@ -553,12 +564,12 @@ namespace MacDock
         {
             var g = e.Graphics;
             const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
-            if (Focused && ShowFocusCues) SetUi.FocusRing(g, new RectangleF(1, 0.5f, Width - 2, Height - 1), 8);
-            int right = Width - 12;
+            if (Focused && ShowFocusCues) SetUi.FocusRing(g, new RectangleF(1, 0.5f, Width - 2, Height - 1), F(8));
+            int right = Width - S(12);
             if (litX >= 0)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var path = SetUi.Round(new RectangleF(4.5f, 3.5f, Width - 9, Height - 7), 7))
+                using (var path = SetUi.Round(new RectangleF(F(4.5f), F(3.5f), Width - F(9), Height - F(7)), F(7)))
                 using (var b = new SolidBrush(SetUi.HoverFill))
                 {
                     g.FillPath(b, path);
@@ -570,41 +581,41 @@ namespace MacDock
                 }
             }
             if (Highlight)
-                using (var path = SetUi.Round(new RectangleF(4.5f, 3.5f, Width - 9, Height - 7), 10))
+                using (var path = SetUi.Round(new RectangleF(F(4.5f), F(3.5f), Width - F(9), Height - F(7)), F(10)))
                 using (var b = new SolidBrush(Color.FromArgb(90, 59, 130, 246))) g.FillPath(b, path);
             if (Chevron)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var pen = new Pen(SetUi.Chevron, 1.6f))
+                using (var pen = new Pen(SetUi.Chevron, F(1.6f)))
                 {
                     pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
-                    float cx = right - 5, cy = Height / 2f;
-                    g.DrawLines(pen, Down ? new[] { new PointF(cx - 2, cy - 2), new PointF(cx + 2, cy + 2), new PointF(cx + 6, cy - 2) } : new[] { new PointF(cx, cy - 4), new PointF(cx + 4, cy), new PointF(cx, cy + 4) });
+                    float cx = right - F(5), cy = Height / 2f;
+                    g.DrawLines(pen, Down ? new[] { new PointF(cx - F(2), cy - F(2)), new PointF(cx + F(2), cy + F(2)), new PointF(cx + F(6), cy - F(2)) } : new[] { new PointF(cx, cy - F(4)), new PointF(cx + F(4), cy), new PointF(cx, cy + F(4)) });
                 }
-                right -= 14;
+                right -= S(14);
             }
             if (Check)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 float y = Height / 2f;
-                using (var pen = new Pen(Color.FromArgb(10, 132, 255), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                    g.DrawLines(pen, new[] { new PointF(right - 14, y), new PointF(right - 10, y + 4.5f), new PointF(right - 2, y - 5) });
-                right -= 22;
+                using (var pen = new Pen(Color.FromArgb(10, 132, 255), F(2.2f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(pen, new[] { new PointF(right - F(14), y), new PointF(right - F(10), y + F(4.5f)), new PointF(right - F(2), y - F(5)) });
+                right -= S(22);
             }
             if (Clear != null)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                float cx = right - 8, cy = Height / 2f;
-                using (var b = new SolidBrush(SetUi.Chevron)) g.FillEllipse(b, cx - 8, cy - 8, 16, 16);
-                using (var pen = new Pen(Color.White, 1.6f))
+                float cx = right - F(8), cy = Height / 2f;
+                using (var b = new SolidBrush(SetUi.Chevron)) g.FillEllipse(b, cx - F(8), cy - F(8), F(16), F(16));
+                using (var pen = new Pen(Color.White, F(1.6f)))
                 {
                     pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
-                    g.DrawLine(pen, cx - 3, cy - 3, cx + 3, cy + 3);
-                    g.DrawLine(pen, cx - 3, cy + 3, cx + 3, cy - 3);
+                    g.DrawLine(pen, cx - F(3), cy - F(3), cx + F(3), cy + F(3));
+                    g.DrawLine(pen, cx - F(3), cy + F(3), cx + F(3), cy - F(3));
                 }
-                right -= 24;
+                right -= S(24);
             }
-            int labelRight = Width - 12;
+            int labelRight = Width - S(12);
             if (!string.IsNullOrEmpty(Value))
             {
                 Font vf = Typography.Body();
@@ -612,40 +623,41 @@ namespace MacDock
                 vw = Math.Min(vw, (int)(Width * 0.45f));
                 int left = right - vw;
                 SetText.DrawText(g, Value, vf, new Rectangle(left, 0, vw, Height), SetUi.Dim, f | TextFormatFlags.Right);
-                labelRight = left - 12;
+                labelRight = left - S(12);
             }
-            else if (Widget != null) labelRight = Widget.Left - 12;
+            else if (Widget != null) labelRight = Widget.Left - S(12);
             else labelRight = right;
             if (Source != null)
             {
                 Font sf = Typography.Body();
                 int sw = SetText.MeasureText(g, "Source", sf, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 2;
-                int end = string.IsNullOrEmpty(Value) ? labelRight : labelRight - 6;
-                sourceAt = new Rectangle(end - sw - 14, 0, sw + 14, Height);
+                int end = string.IsNullOrEmpty(Value) ? labelRight : labelRight - S(6);
+                sourceAt = new Rectangle(end - sw - S(14), 0, sw + S(14), Height);
                 SetText.DrawText(g, "Source", sf, new Rectangle(sourceAt.X, 0, sw, Height), Color.FromArgb(10, 132, 255), f | TextFormatFlags.Right);
-                OutArrow(g, sourceAt.X + sw + 4, Height / 2f - 3.5f);
-                labelRight = sourceAt.X - 12;
+                OutArrow(g, sourceAt.X + sw + F(4), Height / 2f - F(3.5f));
+                labelRight = sourceAt.X - S(12);
             }
-            if (Out) { Chevron = false; OutArrow(g, Width - 22, Height / 2f - 3.5f); }
+            if (Out) { Chevron = false; OutArrow(g, Width - F(22), Height / 2f - F(3.5f)); }
+            int ind = S(Indent);
             if (!string.IsNullOrEmpty(Sub))
             {
-                int x = 14 + Indent, tw = SubWidth(Width) - Indent;
-                if (Symbol != 0) { RowSymbol.Draw(g, Symbol, new RectangleF(14 + Indent, (Height - 28) / 2f, 28, 28)); x += 38; tw -= 4; }
-                if (!string.IsNullOrEmpty(Value) || Source != null) tw = Math.Max(60, Math.Min(tw, labelRight - x));
-                SetText.DrawText(g, Label, Typography.Text(10.5f, Weight.Medium), new Rectangle(x, 6, tw, 25), SetUi.Text, f | TextFormatFlags.Left);
-                SetText.DrawText(g, Sub, Typography.Caption(), new Rectangle(x, 31, tw, Math.Max(0, Height - 31)), SetUi.Dim, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                int x = S(14) + ind, tw = SubWidth(Width) - ind;
+                if (Symbol != 0) { RowSymbol.Draw(g, Symbol, new RectangleF(S(14) + ind, (Height - F(28)) / 2f, F(28), F(28))); x += S(38); tw -= S(4); }
+                if (!string.IsNullOrEmpty(Value) || Source != null) tw = Math.Max(S(60), Math.Min(tw, labelRight - x));
+                SetText.DrawText(g, Label, Typography.Text(10.5f, Weight.Medium), new Rectangle(x, S(6), tw, S(25)), SetUi.Text, f | TextFormatFlags.Left);
+                SetText.DrawText(g, Sub, Typography.Caption(), new Rectangle(x, S(31), tw, Math.Max(0, Height - S(31))), SetUi.Dim, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 return;
             }
-            int lead = 14 + Indent;
-            if (Symbol != 0) { RowSymbol.Draw(g, Symbol, new RectangleF(14 + Indent, (Height - 24) / 2f, 24, 24)); lead = 50 + Indent; }
-            else if (Icon != null && SideIcons.Draw(g, Icon, new RectangleF(14, (Height - 24) / 2f, 24, 24), Glyph ?? "", SetUi.IconFont)) lead = 50;
+            int lead = S(14) + ind;
+            if (Symbol != 0) { RowSymbol.Draw(g, Symbol, new RectangleF(S(14) + ind, (Height - F(24)) / 2f, F(24), F(24))); lead = S(50) + ind; }
+            else if (Icon != null && SideIcons.Draw(g, Icon, new RectangleF(S(14), (Height - F(24)) / 2f, F(24), F(24)), Glyph ?? "", SetUi.IconFont)) lead = S(50);
             SetText.DrawText(g, Label, Typography.Body(), new Rectangle(lead, 0, Math.Max(0, labelRight - lead), Height), greyed ? SetUi.Dim : Out ? Color.FromArgb(10, 132, 255) : SetUi.Text, f | TextFormatFlags.Left);
         }
     }
 
     sealed class SetCard : Control
     {
-        public const int RowH = 46;
+        public static int RowH { get { return SetUi.S(46); } }
         readonly List<SetRow> rows = new List<SetRow>();
 
         public SetCard()
@@ -686,20 +698,20 @@ namespace MacDock
             g.Clear(SetUi.Content);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            using (var path = SetUi.Round(r, 12))
+            using (var path = SetUi.Round(r, SetUi.F(12)))
             {
                 using (var b = new SolidBrush(SetUi.Card)) g.FillPath(b, path);
                 using (var p = new Pen(SetUi.CardLine)) g.DrawPath(p, path);
             }
             using (var p = new Pen(SetUi.RowLine))
-                for (int i = 1; i < rows.Count; i++) g.DrawLine(p, rows[i].Icon != null || rows[i].Symbol != 0 ? 50 : 14, rows[i].Top, Width - 14, rows[i].Top);
+                for (int i = 1; i < rows.Count; i++) g.DrawLine(p, SetUi.S(rows[i].Icon != null || rows[i].Symbol != 0 ? 50 : 14), rows[i].Top, Width - SetUi.S(14), rows[i].Top);
         }
     }
 
     // macOS-style slider: thin rounded track, accent fill, white knob. Changed fires for every move while dragging.
     sealed class SetSlider : Control
     {
-        const int Pad = 11;
+        static int Pad { get { return SetUi.S(11); } }
         double val;
         bool drag;
         public event Action<double> Changed;
@@ -708,7 +720,7 @@ namespace MacDock
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
             BackColor = Color.Transparent;
-            Size = new Size(230, 28);
+            Size = new Size(SetUi.S(230), SetUi.S(28));
             Cursor = Cursors.Hand;
         }
 
@@ -770,7 +782,7 @@ namespace MacDock
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = SetUi.Content;
-            Height = 150;
+            Height = SetUi.S(150);
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); mx = e.X; Invalidate(); }
@@ -782,13 +794,13 @@ namespace MacDock
             g.Clear(SetUi.Content);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            using (var path = SetUi.Round(r, 14))
+            using (var path = SetUi.Round(r, SetUi.F(14)))
             {
                 using (var b = new LinearGradientBrush(r, Color.FromArgb(60, 80, 130), Color.FromArgb(30, 36, 60), 90f)) g.FillPath(b, path);
                 using (var p = new Pen(SetUi.CardLine)) g.DrawPath(p, path);
             }
-            const float k = 0.6f; // preview scale
-            float s = DockSize * k, gap = 5, pad = 7;
+            float k = 0.6f * SetUi.K; // preview scale
+            float s = DockSize * k, gap = SetUi.F(5), pad = SetUi.F(7);
             float total = Count * s + (Count - 1) * gap;
             float x0 = (Width - total) / 2f;
             float center = mx >= 0 ? mx : x0 + total / 2f;
@@ -804,9 +816,9 @@ namespace MacDock
                 sum += s * sc[i] + (i < Count - 1 ? gap : 0);
             }
             float x = (Width - sum) / 2f;
-            float baseY = Height - 22 - pad;
+            float baseY = Height - SetUi.F(22) - pad;
             float dockH = s + pad * 2;
-            using (var p = SetUi.Round(new RectangleF((Width - sum) / 2f - pad - 4, baseY - s - pad, sum + 2 * pad + 8, dockH), 16))
+            using (var p = SetUi.Round(new RectangleF((Width - sum) / 2f - pad - SetUi.F(4), baseY - s - pad, sum + 2 * pad + SetUi.F(8), dockH), SetUi.F(16)))
             {
                 using (var b = new SolidBrush(Color.FromArgb(90, 255, 255, 255))) g.FillPath(b, p);
                 using (var pen = new Pen(Color.FromArgb(70, 255, 255, 255))) g.DrawPath(pen, p);
@@ -963,7 +975,13 @@ namespace MacDock
     // choice, accent highlight. Never takes focus; the settings window forwards arrows, Return and Esc to it.
     sealed class SetPopup : Form
     {
-        const int RowH = 28, Pad = 5, Radius = 13, M = 22; // M: transparent margin that holds the shadow
+        // M: transparent margin that holds the shadow. All in design pixels times the Settings scale.
+        static int RowH { get { return SetUi.S(28); } }
+        static int Pad { get { return SetUi.S(5); } }
+        static int Radius { get { return SetUi.S(13); } }
+        static int M { get { return SetUi.S(22); } }
+        static int S(float v) { return SetUi.S(v); }
+        static float F(float v) { return SetUi.F(v); }
 
         public static SetPopup Current;
         public readonly Control Owner_;
@@ -999,12 +1017,12 @@ namespace MacDock
             lastMouse = Cursor.Position;
             int textW = 0;
             foreach (string o in options) textW = Math.Max(textW, SetText.MeasureText(o, Typography.Secondary(), new Size(int.MaxValue, RowH), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
-            int w = Math.Max(button.Width + 8, textW + 62 + (icons == null ? 0 : 24)), h =options.Length * RowH + 2 * Pad;
+            int w = Math.Max(button.Width + S(8), textW + S(62) + (icons == null ? 0 : S(24))), h =options.Length * RowH + 2 * Pad;
             Rectangle area = Screen.FromRectangle(button).WorkingArea;
             // As on macOS, the current choice sits over the button; the list is then kept on screen.
-            int x = Math.Max(area.Left + 6, Math.Min(button.Right + 4 - w, area.Right - w - 6));
+            int x = Math.Max(area.Left + S(6), Math.Min(button.Right + S(4) - w, area.Right - w - S(6)));
             int y = button.Top + button.Height / 2 - (Pad + Math.Max(0, selected) * RowH + RowH / 2);
-            y = Math.Max(area.Top + 6, Math.Min(y, area.Bottom - h - 6));
+            y = Math.Max(area.Top + S(6), Math.Min(y, area.Bottom - h - S(6)));
             menu = new Rectangle(x, y, w, h);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -1159,8 +1177,9 @@ namespace MacDock
                     g.SetClip(path, CombineMode.Exclude);
                     for (int i = 16; i >= 1; i--)
                     {
-                        RectangleF s = glass; s.Inflate(i, i); s.Offset(0, 5);
-                        using (var sp = SetUi.Round(s, Radius + i))
+                        float d = F(i);
+                        RectangleF s = glass; s.Inflate(d, d); s.Offset(0, F(5));
+                        using (var sp = SetUi.Round(s, Radius + d))
                         using (var b = new SolidBrush(Color.FromArgb(dark ? 7 : 3, 0, 0, 0))) g.FillPath(b, sp);
                     }
                     g.Restore(state);
@@ -1185,14 +1204,14 @@ namespace MacDock
                             using (var b = new SolidBrush(SetUi.Accent)) g.FillPath(b, hp);
                         Color fg = hot ? Color.White : SetUi.Text;
                         if (i == selected)
-                            using (var p = new Pen(fg, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            using (var p = new Pen(fg, F(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                             {
-                                float cx = row.Left + 13, cy = row.Top + row.Height / 2f;
-                                g.DrawLines(p, new[] { new PointF(cx - 4.5f, cy + 0.5f), new PointF(cx - 1.5f, cy + 3.5f), new PointF(cx + 4.5f, cy - 4f) });
+                                float cx = row.Left + F(13), cy = row.Top + row.Height / 2f;
+                                g.DrawLines(p, new[] { new PointF(cx - F(4.5f), cy + F(0.5f)), new PointF(cx - F(1.5f), cy + F(3.5f)), new PointF(cx + F(4.5f), cy - F(4f)) });
                             }
-                        if (icons != null && icons[i] != null) g.DrawImage(icons[i], row.Left + 24, row.Top + (row.Height - 18) / 2, 18, 18);
-                        float lead = icons == null ? 24 : 48;
-                        using (var b = new SolidBrush(fg)) g.DrawStringAA(options[i], Typography.Secondary(), b, new RectangleF(row.Left + lead, row.Top, row.Width - lead - 2, row.Height), middle);
+                        if (icons != null && icons[i] != null) g.DrawImage(icons[i], row.Left + F(24), row.Top + (row.Height - F(18)) / 2, F(18), F(18));
+                        float lead = F(icons == null ? 24 : 48);
+                        using (var b = new SolidBrush(fg)) g.DrawStringAA(options[i], Typography.Secondary(), b, new RectangleF(row.Left + lead, row.Top, row.Width - lead - F(2), row.Height), middle);
                     }
             }
             LiveBlur.Set(this, new GlassShape(new RectangleF(M + 0.5f, M + 0.5f, menu.Width - 1, menu.Height - 1), Radius));
@@ -1227,8 +1246,11 @@ namespace MacDock
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
             BackColor = Color.Transparent;
-            Size = new Size(210, 30);
+            Size = new Size(SetUi.S(210), SetUi.S(30));
         }
+
+        static int S(float v) { return SetUi.S(v); }
+        static float F(float v) { return SetUi.F(v); }
 
         public string[] Options { get { return options; } set { options = value ?? new string[0]; Invalidate(); } }
         public int Index { get { return index; } set { index = value; Invalidate(); } }
@@ -1251,8 +1273,8 @@ namespace MacDock
         {
             string text = index >= 0 && index < options.Length ? options[index] : "";
             int tw = SetText.MeasureText(text, Typography.Secondary(), new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
-            int w = Math.Min(Width, Math.Max(64, tw + 46 + (IconAt == null ? 0 : 24)));
-            return new Rectangle(Width - w, (Height - 28) / 2, w, 28);
+            int w = Math.Min(Width, Math.Max(S(64), tw + S(46) + (IconAt == null ? 0 : S(24))));
+            return new Rectangle(Width - w, (Height - S(28)) / 2, w, S(28));
         }
 
         protected override void OnClick(EventArgs e)
@@ -1285,15 +1307,15 @@ namespace MacDock
             }
             string text = index >= 0 && index < options.Length ? options[index] : "";
             Color fg = Enabled ? SetUi.Text : SetUi.Dim;
-            int lead = IconAt == null ? 0 : 24;
-            if (lead > 0) g.DrawImage(IconAt, c.X + 10, c.Y + (c.Height - 18) / 2, 18, 18);
-            SetText.DrawText(g, text, Typography.Secondary(), new Rectangle(c.X + 12 + lead, c.Y, c.Width - 42 - lead, c.Height),fg, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            float cx = c.Right - 14, cy = c.Y + c.Height / 2f;
-            using (var b = new SolidBrush(dark ? Color.FromArgb(34, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0))) g.FillEllipse(b, cx - 10, cy - 10, 20, 20);
-            using (var pen = new Pen(fg, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            int lead = IconAt == null ? 0 : S(24);
+            if (lead > 0) g.DrawImage(IconAt, c.X + F(10), c.Y + (c.Height - F(18)) / 2, F(18), F(18));
+            SetText.DrawText(g, text, Typography.Secondary(), new Rectangle(c.X + S(12) + lead, c.Y, c.Width - S(42) - lead, c.Height),fg, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            float cx = c.Right - F(14), cy = c.Y + c.Height / 2f;
+            using (var b = new SolidBrush(dark ? Color.FromArgb(34, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0))) g.FillEllipse(b, cx - F(10), cy - F(10), F(20), F(20));
+            using (var pen = new Pen(fg, F(1.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
-                g.DrawLines(pen, new[] { new PointF(cx - 3.2f, cy - 2), new PointF(cx, cy - 5.2f), new PointF(cx + 3.2f, cy - 2) });
-                g.DrawLines(pen, new[] { new PointF(cx - 3.2f, cy + 2), new PointF(cx, cy + 5.2f), new PointF(cx + 3.2f, cy + 2) });
+                g.DrawLines(pen, new[] { new PointF(cx - F(3.2f), cy - F(2)), new PointF(cx, cy - F(5.2f)), new PointF(cx + F(3.2f), cy - F(2)) });
+                g.DrawLines(pen, new[] { new PointF(cx - F(3.2f), cy + F(2)), new PointF(cx, cy + F(5.2f)), new PointF(cx + F(3.2f), cy + F(2)) });
             }
         }
     }
@@ -1304,7 +1326,10 @@ namespace MacDock
     sealed class SetWallGrid : Control, IFlowGrid
     {
         public sealed class Cell { public string Title; public Bitmap Thumb; public int Badge = WallBadge.None; }
-        const int TW = 164, TH = 103, Gap = 14, LabelH = 22;
+        static int TW { get { return SetUi.S(164); } }
+        static int TH { get { return SetUi.S(103); } }
+        static int Gap { get { return SetUi.S(14); } }
+        static int LabelH { get { return SetUi.S(22); } }
         public readonly List<Cell> Cells = new List<Cell>();
         public int Selected = -1;
         public event Action<int> Picked;
@@ -1323,13 +1348,14 @@ namespace MacDock
         public int HeightFor(int width)
         {
             int per = PerRow(width), rows = Math.Max(1, (Cells.Count + per - 1) / per);
-            return rows * (TH + LabelH + Gap) - Gap + 8;
+            return rows * (TH + LabelH + Gap) - Gap + SetUi.S(8);
         }
 
         Rectangle Rect(int i)
         {
             int per = PerRow(Width);
-            return new Rectangle(4 + (i % per) * (TW + Gap), 4 + (i / per) * (TH + LabelH + Gap), TW, TH);
+            int m = SetUi.S(4);
+            return new Rectangle(m + (i % per) * (TW + Gap), m + (i / per) * (TH + LabelH + Gap), TW, TH);
         }
 
         int IndexAt(Point p) { for (int i = 0; i < Cells.Count; i++) if (Rect(i).Contains(p)) return i; return -1; }
@@ -1341,7 +1367,7 @@ namespace MacDock
         static Bitmap TileArt(Bitmap thumb, int badge)
         {
             Art art = arts.GetValue(thumb, k => new Art());
-            if (art.Picture != null && art.Badge == badge) return art.Picture;
+            if (art.Picture != null && art.Badge == badge && art.Picture.Width == TW && art.Picture.Height == TH) return art.Picture;
             var done = new Bitmap(TW, TH, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var flat = new Bitmap(TW, TH, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
             {
@@ -1356,7 +1382,7 @@ namespace MacDock
                 }
                 using (var g = Graphics.FromImage(done))
                 using (var brush = new TextureBrush(flat))
-                using (var path = SetUi.Round(new RectangleF(0, 0, TW, TH), 9))
+                using (var path = SetUi.Round(new RectangleF(0, 0, TW, TH), SetUi.F(9)))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.FillPath(brush, path);
@@ -1367,7 +1393,7 @@ namespace MacDock
             return done;
         }
 
-        void InvalidateTile(int i) { if (i >= 0) { Rectangle r = Rect(i); r.Inflate(5, 5); Invalidate(r); } }
+        void InvalidateTile(int i) { if (i >= 0) { Rectangle r = Rect(i); r.Inflate(SetUi.S(5), SetUi.S(5)); Invalidate(r); } }
         void Hover(int i) { if (i == hover) return; InvalidateTile(hover); hover = i; InvalidateTile(hover); }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hover(IndexAt(e.Location)); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hover(-1); }
@@ -1393,15 +1419,16 @@ namespace MacDock
             for (int i = 0; i < Cells.Count; i++)
             {
                 Rectangle r = Rect(i);
-                if (!e.ClipRectangle.IntersectsWith(new Rectangle(r.X - 4, r.Y - 4, r.Width + 8, r.Height + LabelH + 8))) continue;
+                int m = SetUi.S(4);
+                if (!e.ClipRectangle.IntersectsWith(new Rectangle(r.X - m, r.Y - m, r.Width + 2 * m, r.Height + LabelH + 2 * m))) continue;
                 if (Cells[i].Thumb != null) g.DrawImageUnscaled(TileArt(Cells[i].Thumb, Cells[i].Badge), r.X, r.Y);
                 if (i == Selected)
-                    using (var p = new Pen(SetUi.Accent, 3f))
-                    using (var ring = SetUi.Round(new RectangleF(r.X - 2, r.Y - 2, r.Width + 4, r.Height + 4), 11)) g.DrawPath(p, ring);
+                    using (var p = new Pen(SetUi.Accent, SetUi.F(3f)))
+                    using (var ring = SetUi.Round(new RectangleF(r.X - SetUi.F(2), r.Y - SetUi.F(2), r.Width + SetUi.F(4), r.Height + SetUi.F(4)), SetUi.F(11))) g.DrawPath(p, ring);
                 else
-                    using (var p = new Pen(i == hover ? SetUi.Dim : SetUi.CardLine, 1f))
-                    using (var path = SetUi.Round(new RectangleF(r.X, r.Y, r.Width, r.Height), 9)) g.DrawPath(p, path);
-                SetText.DrawText(g, Cells[i].Title, Typography.Caption(), new Rectangle(r.X, r.Bottom + 3, r.Width, LabelH - 3), i == Selected ? SetUi.Text : SetUi.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    using (var p = new Pen(i == hover ? SetUi.Dim : SetUi.CardLine, Math.Max(1f, SetUi.F(1f))))
+                    using (var path = SetUi.Round(new RectangleF(r.X, r.Y, r.Width, r.Height), SetUi.F(9))) g.DrawPath(p, path);
+                SetText.DrawText(g, Cells[i].Title, Typography.Caption(), new Rectangle(r.X, r.Bottom + SetUi.S(3), r.Width, LabelH - SetUi.S(3)), i == Selected ? SetUi.Text : SetUi.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
         }
     }
@@ -1486,7 +1513,7 @@ namespace MacDock
         {
             base.OnResize(e);
             if (bar == null) return;
-            bar.SetBounds(Width - 13, 0, 12, Height);
+            bar.SetBounds(Width - SetUi.S(13), 0, SetUi.S(12), Height);
             int max = Math.Max(0, Total() - Height); // a taller window must not leave blank space under the last item
             if (Moving || off > max) { Halt(Math.Max(0, Math.Min(off, max))); Invalidate(); }
             bar.Sync();
@@ -1541,10 +1568,13 @@ namespace MacDock
 
         static int HeightOf(Item i)
         {
-            switch (i.Kind) { case 0: return 34; case 1: return 22; case 2: return 64; default: return 32; }
+            switch (i.Kind) { case 0: return SetUi.S(34); case 1: return SetUi.S(22); case 2: return SetUi.S(64); default: return SetUi.S(32); }
         }
 
-        int Total() { int t = 0; foreach (Item i in shown) t += HeightOf(i); return t + 8; }
+        static int S(float v) { return SetUi.S(v); }
+        static float F(float v) { return SetUi.F(v); }
+
+        int Total() { int t = 0; foreach (Item i in shown) t += HeightOf(i); return t + S(8); }
         public static bool BenchOn; public static readonly List<double> BGap = new List<double>(), BPaint = new List<double>();
         public int BenchTotal { get { return Total(); } }
 
@@ -1639,7 +1669,7 @@ namespace MacDock
                         Graphics b2 = buffer.Graphics;
                         using (var back = new SolidBrush(SetUi.Side)) b2.FillRectangle(back, 0, y, Width, h);
                         b2.SmoothingMode = SmoothingMode.AntiAlias;
-                        using (var path = SetUi.Round(new RectangleF(10, y + 1, Width - 20, 32), 8))
+                        using (var path = SetUi.Round(new RectangleF(F(10), y + F(1), Width - F(20), h - F(2)), F(8)))
                         using (var b = new SolidBrush(Color.FromArgb(59, 130, 246))) b2.FillPath(b, path);
                         PaintRow(b2, i, y, h, true);
                         buffer.Render(g);
@@ -1662,22 +1692,22 @@ namespace MacDock
                 int h = HeightOf(it);
                 if (it.Kind == 1)
                 {
-                    using (var p = new Pen(SetUi.SepLine)) g.DrawLine(p, 16, y + h / 2, Width - 16, y + h / 2);
+                    using (var p = new Pen(SetUi.SepLine)) g.DrawLine(p, S(16), y + h / 2, Width - S(16), y + h / 2);
                 }
                 else if (it.Kind == 3)
                 {
-                    SetText.DrawText(g, it.Name, Typography.Label(), new Rectangle(18, y, Width - 24, h), SetUi.Dim, (f & ~TextFormatFlags.VerticalCenter) | TextFormatFlags.Bottom);
+                    SetText.DrawText(g, it.Name, Typography.Label(), new Rectangle(S(18), y, Width - S(24), h - S(4)), SetUi.Dim, (f & ~TextFormatFlags.VerticalCenter) | TextFormatFlags.Bottom);
                 }
                 else if (it.Kind == 2)
                 {
-                    Avatars.Draw(g, new Rectangle(14, y + 12, 42, 42));
-                    SetText.DrawText(g, it.Name, Typography.Heading(), new Rectangle(68, y + 14, Width - 74, 22), SetUi.Text, f);
-                    SetText.DrawText(g, it.Key, Typography.Caption(), new Rectangle(68, y + 35, Width - 74, 22), SetUi.Dim, f);
+                    Avatars.Draw(g, new Rectangle(S(14), y + S(12), S(42), S(42)));
+                    SetText.DrawText(g, it.Name, Typography.Heading(), new Rectangle(S(68), y + S(12), Width - S(74), S(24)), SetUi.Text, f);
+                    SetText.DrawText(g, it.Key, Typography.Caption(), new Rectangle(S(68), y + S(35), Width - S(74), S(22)), SetUi.Dim, f);
                 }
                 else
                 {
                     if (idx == hover && it.Key != Selected)
-                        using (var path = SetUi.Round(new RectangleF(10, y + 1, Width - 20, h - 2), 7))
+                        using (var path = SetUi.Round(new RectangleF(F(10), y + F(1), Width - F(20), h - F(2)), F(7)))
                         using (var b = new SolidBrush(SetUi.HoverFill))
                             g.FillPath(b, path);
                     PaintRow(g, it, y, h, false); // the selection pill is painted over this
@@ -1689,10 +1719,10 @@ namespace MacDock
         void PaintRow(Graphics g, Item it, int y, int h, bool sel)
         {
             const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.Left;
-            var icon = new RectangleF(17, y + (h - 22) / 2f, 22, 22);
+            var icon = new RectangleF(F(17), y + (h - F(22)) / 2f, F(22), F(22));
             bool drawnIcon = SideIcons.Draw(g, it.Key, icon, it.Glyph, iconFont);
             if (!drawnIcon)
-            using (var path = SetUi.Round(icon, 6.5f))
+            using (var path = SetUi.Round(icon, F(6.5f)))
             using (var b = new SolidBrush(SetUi.Tile(it.Color))) g.FillPath(b, path);
             if (drawnIcon) { }
             else if (iconFont != null && it.Glyph.Length == 1 && it.Glyph[0] >= 0xE000)
@@ -1710,7 +1740,7 @@ namespace MacDock
                 string letter = it.Name.Substring(0, 1);
                 SetText.DrawText(g, letter, Typography.Text(8.5f, Weight.Semibold), Rectangle.Round(icon), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
-            SetText.DrawText(g, it.Name, Typography.Text(10.5f, Weight.Medium), new Rectangle(47, y, Width - 57, h), sel ? Color.White : SetUi.Text, f);
+            SetText.DrawText(g, it.Name, Typography.Text(10.5f, Weight.Medium), new Rectangle(S(47), y, Width - S(57), h), sel ? Color.White : SetUi.Text, f);
         }
     }
 
