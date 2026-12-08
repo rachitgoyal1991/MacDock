@@ -177,7 +177,14 @@ namespace MacDock
                         System.IO.File.Delete(path);
                         System.IO.File.Move(path + ".tmp", path);
                     }
-                    catch (Exception ex) { Program.Log("Aerial preview failed: " + next.Name + ": " + ex.Message); }
+                    catch (Exception ex)
+                    {
+                        // Forget the failure after a minute, so the tile asks again rather than staying blank until a restart
+                        // (a drop in the network otherwise left every tile blank), without retrying on every repaint.
+                        string file = next.File;
+                        Task.Delay(60000).ContinueWith(_ => { lock (previews) asked.Remove(file); });
+                        Program.Log("Aerial preview failed: " + next.Name + ": " + ex.GetBaseException().Message);
+                    }
                 }
             });
         }
@@ -265,7 +272,7 @@ namespace MacDock
                 if (client == null)
                 {
                     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                    var made = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                    var made = new HttpClient(AerialTrust.Handler()) { Timeout = Timeout.InfiniteTimeSpan };
                     made.DefaultRequestHeaders.UserAgent.ParseAdd("MacDock/1.0");
                     client = made;
                 }
@@ -273,7 +280,8 @@ namespace MacDock
             }
         }
 
-        // HTTPS first. Apple's video host presents a certificate for another name, so that one host alone falls back to HTTP.
+        // HTTPS first. Apple's video host now sends plain HTTP on to HTTPS anyway and chains to Apple's own root (see AerialTrust);
+        // the HTTP retry is kept for that one host in case a server answers HTTP directly again.
         static async Task<HttpResponseMessage> Request(Clip c, long from, CancellationToken stop)
         {
             Client();

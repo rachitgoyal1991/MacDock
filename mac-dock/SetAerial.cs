@@ -40,7 +40,7 @@ namespace MacDock
             var all = Aerial.All.Where(a => !a.Legacy || a.Now != Aerial.State.None).ToList();
             var list = all.Where(a => (aerialCategory == 0 || a.Category == Aerial.Categories[aerialCategory]) && (aerialTime == 0 || a.Time == Aerial.Times[aerialTime]))
                 .OrderByDescending(a => a.Now == Aerial.State.Ready).ToList();
-            Note(list.Count + " of " + all.Count + " clips in 4K, up to about 1 GB each. Apple's use plain HTTP.");
+            Note(list.Count + " of " + all.Count + " clips in 4K, up to about 1 GB each.");
             var shown = list.GetRange(0, Math.Min(aerialShown, list.Count));
             var grid = new SetWallGrid();
             grid.Tag = "grid";
