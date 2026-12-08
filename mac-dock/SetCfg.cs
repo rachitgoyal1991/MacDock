@@ -61,7 +61,7 @@ namespace MacDock
                 lock (memoGate)
                 {
                     string hit;
-                    if (memoTicks >= 0 && unchecked(now - memoAt) < 100 && memo.TryGetValue(key, out hit)) return hit; // stat at most ~10x a second
+                    if (memoTicks >= 0 && unchecked(now - memoAt) < 500 && memo.TryGetValue(key, out hit)) return hit; // stat at most ~2x a second (saves made here clear the memo at once)
                 }
                 var fi = new FileInfo(AppPaths.Config);
                 if (!fi.Exists) return Last(key);

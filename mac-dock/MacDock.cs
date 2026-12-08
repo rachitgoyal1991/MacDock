@@ -1120,7 +1120,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
             refreshTimer.Interval = 2000;
             refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
-            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (!Widgets.AnyOn) return; bool changed = false; Perf.Run("dock.widgets:tiles", () => changed = Widgets.Tick(items)); if (changed) Perf.Run("dock.widgets:redraw", Redraw); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
+            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (!Widgets.AnyOn) return; var changed = new List<Item>(); Perf.Run("dock.widgets:tiles", () => Widgets.Tick(items, changed)); if (changed.Count > 0) Perf.Run("dock.widgets:redraw", () => RedrawTiles(changed)); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
             { var warm = new Timer { Interval = 4000 }; warm.Tick += (s, e) => { warm.Stop(); warm.Dispose(); Item fo = items.FirstOrDefault(x => x.Kind == Kind.Folder); if (fo != null) DownloadsFan.Warm(Environment.ExpandEnvironmentVariables(fo.Target)); }; warm.Start(); } // first folder click opens without a cold start
             CaptureCleanup.Start(); // auto delete of old captures
             Saver.Start(); // screensaver idle check
@@ -1327,6 +1327,32 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             LiveBlur.Set(this, new GlassShape(RectangleF.Inflate(glass, -0.5f, -0.5f), PillRadius));
             LiveBlur.Wide(this);
             surface.Present(Handle, Left, Top);
+        }
+
+        // A widget tile changes about once a second (the Activity graph): repaint and send only those tiles' squares, not the
+        // whole dock (a full redraw costs ~19 ms). The dock is drawn as usual, clipped to the squares, so they match exactly.
+        void RedrawTiles(List<Item> changed)
+        {
+            if (changed.Count == 0) return;
+            if (!IsHandleCreated || surface == null || surface.Width != Width || surface.Height != Height) { Redraw(); return; }
+            float dy = (float)(hideSpring.Value * HideDistance);
+            Rectangle dirty = Rectangle.Empty;
+            foreach (Item it in changed)
+            {
+                if (!items.Contains(it) && it != dragItem) continue;
+                RectangleF r = it.Rect; r.Offset(0, dy);
+                Rectangle ri = Rectangle.Inflate(Rectangle.Round(r), 2, 2);
+                dirty = dirty.IsEmpty ? ri : Rectangle.Union(dirty, ri);
+            }
+            dirty.Intersect(new Rectangle(0, 0, Width, Height));
+            if (dirty.Width <= 0 || dirty.Height <= 0) return;
+            Perf.Count("dock.redraw-tiles");
+            using (Graphics g = surface.BeginRegion(dirty))
+            {
+                g.SetClip(dirty);
+                DrawDock(g);
+            }
+            surface.Present(Handle, Left, Top, 255, dirty);
         }
 
         void DrawDock(Graphics g)
@@ -2086,8 +2112,8 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         // A minimize or restore shows up in the dock at once instead of on the next 2 s refresh.
         System.Windows.Forms.Timer rebuildSoon;
         internal void RefreshWidgets() { RebuildItems(); }
-        internal void RefreshWidgetTiles() { if (Widgets.Tick(items)) Redraw(); }
-        internal void AnimateWidgets() { if (!PopAnim.Busy && Widgets.Frame(items)) Redraw(); } // widgets hold still for the half second a bar panel is moving
+        internal void RefreshWidgetTiles() { var c = new List<Item>(); if (Widgets.Tick(items, c)) RedrawTiles(c); }
+        internal void AnimateWidgets() { var c = new List<Item>(); if (!PopAnim.Busy && Widgets.Frame(items, c)) RedrawTiles(c); } // widgets hold still for the half second a bar panel is moving
 
         internal void RebuildSoon()
         {

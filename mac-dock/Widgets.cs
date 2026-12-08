@@ -1,4 +1,4 @@
-// Dock widgets: live tiles in the dock (Kind.Widget) with an optional popover panel above the dock.
+﻿// Dock widgets: live tiles in the dock (Kind.Widget) with an optional popover panel above the dock.
 // Each widget has its own on/off switch (dock.txt: @widget-<id>), set in Settings > Widgets. Off by default unless the
 // widget overrides DefaultOn. Written for C# 5 (the csc.exe MacDock builds with).
 //
@@ -169,7 +169,7 @@ namespace MacDock
         static readonly List<KeyValuePair<DateTime, Bitmap>> retired = new List<KeyValuePair<DateTime, Bitmap>>();
 
         // Once a second from the dock: samples data, redraws changed tiles into the dock items. True when something changed.
-        public static bool Tick(List<Item> items)
+        public static bool Tick(List<Item> items, List<Item> changedItems = null)
         {
             bool changed = false;
             // replaced tiles are disposed after a minute, once no dock item still shows them
@@ -188,6 +188,7 @@ namespace MacDock
                 Bitmap nb = Render(w), prev;
                 tiles.TryGetValue(w.Id, out prev);
                 tiles[w.Id] = nb; sigs[w.Id] = sig; it.Icon = nb; changed = true;
+                if (changedItems != null) changedItems.Add(it);
                 if (prev != null && !InRing(prev)) retired.Add(new KeyValuePair<DateTime, Bitmap>(DateTime.UtcNow, prev));
                 // other Item objects of the same widget (rebuilds) pick up the cache; the old bitmap is not disposed here, as a paint may hold it
             }
@@ -210,7 +211,7 @@ namespace MacDock
             frames.Start();
         }
 
-        public static bool Frame(List<Item> items)
+        public static bool Frame(List<Item> items, List<Item> changedItems = null)
         {
             bool any = false; frame = (frame + 1) % 3;
             foreach (Item it in items)
@@ -223,6 +224,7 @@ namespace MacDock
                 Draw(w, r[frame]);
                 Bitmap prev; if (tiles.TryGetValue(w.Id, out prev) && !InRing(prev)) retired.Add(new KeyValuePair<DateTime, Bitmap>(DateTime.UtcNow, prev));
                 tiles[w.Id] = r[frame]; sigs[w.Id] = ""; it.Icon = r[frame]; any = true;
+                if (changedItems != null) changedItems.Add(it);
             }
             if (!any && frames != null) frames.Stop();
             return any;

@@ -86,7 +86,7 @@ namespace MacDock
         // Everything these glyphs show beyond what the bar's redraw key already has.
         static string StatusKey()
         {
-            return string.Join(",", SystemInfo.Saver, wifiBars, vpnOn, airplaneOn, Audio.Muted, BatteryPercentShown);
+            return string.Join(",", SystemInfo.Saver, wifiBars, vpnOn, airplaneOn, mutedNow, BatteryPercentShown);
         }
 
         // ---------- glyphs ----------
