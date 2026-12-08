@@ -95,13 +95,17 @@ namespace MacDock
         bool LoopDue { get { return loopDrawn && IslandTime.Now - lastPaint >= paintCost * 4; } }
 
         // How often content that only changes now and then (clock text, countdowns) is repainted at rest.
+        // Compact activities whose full paint changes at most once a second: the music pill's bars repaint on their own
+        // (PaintBars), the time shows minutes, weather and charge change slowly.
+        bool SlowCompact { get { return compact == Compact.Media && BarsOnly || compact == Compact.Time || compact == Compact.Weather || compact == Compact.Charging; } }
+
         bool RestDue
         {
             get
             {
                 double age = IslandTime.Now - lastPaint;
                 if (PrivacyActive || HubLive) return age >= 0.24;
-                if (CompactShown) return age >= 0.32;
+                if (CompactShown) return age >= (SlowCompact ? 1.0 : 0.32); // counters with seconds need the quick pace
                 if (mode != Mode.Idle) return age >= 0.45;
                 return PomoActive && age >= 1;
             }
