@@ -88,7 +88,8 @@ namespace MacDock
             surface = Picture(screen.Size);
         }
 
-        // the screen-sized shade is drawn once and kept: making it costs more than a refresh
+        // the screen-sized shade is drawn once per editor session (a refresh reuses it); it is let go when the editor closes,
+        // as keeping it for the whole run held ~20 MB for a rarely used editor
         static Surface kept;
         static Surface Picture(Size size)
         {
@@ -99,7 +100,9 @@ namespace MacDock
             return kept;
         }
 
-        public static void Warm() { Picture(Screen.PrimaryScreen.Bounds.Size); }
+        public static void Warm() { Picture(Screen.PrimaryScreen.Bounds.Size); Release(); } // the code path only
+        static void Release() { if (kept != null) { kept.Dispose(); kept = null; } }
+        protected override void Dispose(bool disposing) { if (disposing) Release(); base.Dispose(disposing); }
 
         public double Shade;
         bool drawn;
