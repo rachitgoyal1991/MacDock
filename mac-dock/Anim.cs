@@ -351,6 +351,14 @@ namespace MacDock
             memDc = NativeMethods.CreateCompatibleDC(IntPtr.Zero);
             oldObject = NativeMethods.SelectObject(memDc, dib);
             Bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits);
+            if ((long)Width * Height * 4 > (8 << 20)) Program.Log("SURFACE " + Width + "x" + Height + " (" + ((long)Width * Height * 4 >> 20) + " MB per buffer) for " + Caller()); // big ones only: where the memory goes
+        }
+
+        static string Caller()
+        {
+            foreach (var f in new System.Diagnostics.StackTrace(2, false).GetFrames() ?? new System.Diagnostics.StackFrame[0])
+            { var m = f.GetMethod(); if (m != null && m.DeclaringType != null && m.DeclaringType != typeof(Surface)) return m.DeclaringType.Name + "." + m.Name; }
+            return "?";
         }
 
         // Before drawing a new frame: move off the buffer Windows was last handed. keep = carry its picture over (partial redraws).
