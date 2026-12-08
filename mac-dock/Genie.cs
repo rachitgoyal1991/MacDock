@@ -123,6 +123,7 @@ namespace MacDock
 
         static void Run()
         {
+            Perf.NameThread("genie hooks");
             try
             {
                 Application.ThreadException += (s, e) => { Program.Log(e.Exception); AbortHere(); }; // per thread

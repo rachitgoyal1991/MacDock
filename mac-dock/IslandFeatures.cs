@@ -30,15 +30,15 @@ namespace MacDock
             DateTime now = DateTime.Now;
             if ((now - lastFeatureTick).TotalMilliseconds < 250) return;
             lastFeatureTick = now;
-            TickActivities();
-            TickExtraTimers();
-            TickStrip();
-            LoadClipPins();
-            TickPinned();
-            TickLenovo();
-            if (CalendarOn) CalendarFeed.Ensure();
-            if (WeatherIdleOn && Visible && !Fullscreen.Active) WeatherFeed.Ensure();
-            compact = PickCompact();
+            Program.Mark = "island.features:activities"; TickActivities();
+            Program.Mark = "island.features:timers"; TickExtraTimers();
+            Program.Mark = "island.features:strip"; TickStrip();
+            Program.Mark = "island.features:clips"; LoadClipPins();
+            Program.Mark = "island.features:pinned"; TickPinned();
+            Program.Mark = "island.features:lenovo"; TickLenovo();
+            Program.Mark = "island.features:calendar"; if (CalendarOn) CalendarFeed.Ensure();
+            Program.Mark = "island.features:weather"; if (WeatherIdleOn && Visible && !Fullscreen.Active) WeatherFeed.Ensure();
+            Program.Mark = "island.features:compact"; compact = PickCompact();
             if (compact == Compact.None && !PrivacyActive && IdleShape == "time" && !(ShelfOn && shelf.Count > 0)) compact = Compact.Time;
             // When something starts playing, the stack turns to Now Playing.
             bool playing = MediaCardOn && Feed.Media != null && Feed.Media.Playing;

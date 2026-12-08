@@ -191,6 +191,7 @@ namespace MacDock
 
         void Loop()
         {
+            Perf.NameThread("vsync " + owner.GetType().Name);
             timeBeginPeriod(1);
             long prev = 0;
             while (!closing)

@@ -61,6 +61,7 @@ namespace MacDock
         {
             var t = new Thread(() =>
             {
+                Perf.NameThread("DockScan");
                 while (true)
                 {
                     wake.WaitOne(1000);
@@ -194,6 +195,7 @@ namespace MacDock
 
         static void Loop(Control ui)
         {
+            Perf.NameThread("IconWorker");
             while (true)
             {
                 Job j;

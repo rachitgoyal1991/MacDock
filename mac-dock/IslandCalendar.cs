@@ -76,6 +76,7 @@ namespace MacDock
 
         static void Loop()
         {
+            Perf.NameThread("IslandCalendar");
             while (true)
             {
                 try { Refresh(); }

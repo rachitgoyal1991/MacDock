@@ -439,7 +439,14 @@ namespace MacDock
             if (!popping && !editing && !tabMoving && (mode != lastRaiseMode || (DateTime.Now - lastRaise).TotalMilliseconds > 40)) { lastRaiseMode = mode; Raise(); }
             if (popPending) StartPop();
             if (popping) { StepPop(); if (popping) return; }
-            if (chores && !editing && !tabMoving) { CheckPower(); CheckExtras(); TickFeatures(); CheckTools(); }
+            if (chores && !editing && !tabMoving)
+            {
+                Program.Mark = "island.power"; CheckPower();
+                Program.Mark = "island.extras"; CheckExtras();
+                Program.Mark = "island.features"; TickFeatures();
+                Program.Mark = "island.tools"; CheckTools();
+                Program.Mark = "island.step";
+            }
 
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
@@ -647,6 +654,7 @@ namespace MacDock
         {
             if (!IsHandleCreated) return;
             Perf.Count("island.redraw");
+            Program.Mark = "island.redraw";
             if (surface == null) surface = IslandCfg.NewSurface(WinW, WinH);
             float us = IslandCfg.Scale;
             double paintStart = IslandTime.Now;

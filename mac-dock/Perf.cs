@@ -21,7 +21,7 @@ namespace MacDock
         static Dictionary<string, int> counts = new Dictionary<string, int>();
         static int stalls, slows; static long stallMs, slowMs;
         static System.Threading.Timer hourly; // held so it is not collected
-        static TimeSpan cpu0; static DateTime at0;
+        static TimeSpan cpu0; static DateTime at0; static readonly int[] gc0 = new int[3];
 
         // A timer handler that names itself and is timed: timer.Tick += Perf.Tick("bar.tick", Tick);
         public static EventHandler Tick(string name, Action work) { return (s, e) => Run(name, work); }
@@ -54,6 +54,28 @@ namespace MacDock
             lock (gate) { int n; counts.TryGetValue(name, out n); counts[name] = n + 1; }
         }
 
+        // Long-lived threads name themselves so the PERF line can show where background CPU goes (Windows lists threads by id only).
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> threadNames = new System.Collections.Concurrent.ConcurrentDictionary<int, string>();
+        static readonly Dictionary<int, double> threadCpu0 = new Dictionary<int, double>();
+        public static void NameThread(string name) { threadNames[(int)GetCurrentThreadId()] = name; }
+
+
+        // CPU seconds per named thread since the last report; unnamed threads are summed as "other".
+        static string ThreadReport(Process p)
+        {
+            var sums = new Dictionary<string, double>();
+            foreach (ProcessThread t in p.Threads)
+            {
+                double ms;
+                try { ms = t.TotalProcessorTime.TotalMilliseconds; } catch { continue; }
+                double before; threadCpu0.TryGetValue(t.Id, out before); threadCpu0[t.Id] = ms;
+                string name; if (!threadNames.TryGetValue(t.Id, out name)) name = "other";
+                double s; sums.TryGetValue(name, out s); sums[name] = s + (ms - before);
+            }
+            return string.Join(", ", sums.OrderByDescending(kv => kv.Value).Where(kv => kv.Value >= 500).Select(kv => kv.Key + "=" + (kv.Value / 1000).ToString("0.0") + "s"));
+        }
+
         public static void Stall(long ms) { lock (gate) { stalls++; stallMs += ms; } }
         public static void Slow(long ms) { lock (gate) { slows++; slowMs += ms; } }
 
@@ -62,7 +84,8 @@ namespace MacDock
         {
             Application.AddMessageFilter(new Labeler());
             Application.Idle += (s, e) => Program.Mark = "idle";
-            try { cpu0 = Process.GetCurrentProcess().TotalProcessorTime; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            try { var p = Process.GetCurrentProcess(); cpu0 = p.TotalProcessorTime; ThreadReport(p); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            NameThread("UI");
             at0 = DateTime.UtcNow;
             hourly = new System.Threading.Timer(_ => Report(), null, TimeSpan.FromMinutes(10), TimeSpan.FromHours(1)); // the first after 10 minutes, for quick feedback after a start
         }
@@ -77,14 +100,19 @@ namespace MacDock
                     j = jobs; c = counts; st = stalls; sl = slows; stMs = stallMs; slMs = slowMs;
                     jobs = new Dictionary<string, Job>(); counts = new Dictionary<string, int>(); stalls = slows = 0; stallMs = slowMs = 0;
                 }
-                TimeSpan cpu = Process.GetCurrentProcess().TotalProcessorTime; DateTime now = DateTime.UtcNow;
+                Process proc = Process.GetCurrentProcess();
+                TimeSpan cpu = proc.TotalProcessorTime; DateTime now = DateTime.UtcNow;
+                string threads = ThreadReport(proc);
+                int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+                string gc = "gc " + (g0 - gc0[0]) + "/" + (g1 - gc0[1]) + "/" + (g2 - gc0[2]) + " (gen0/1/2), managed heap " + (GC.GetTotalMemory(false) >> 20) + " MB";
+                gc0[0] = g0; gc0[1] = g1; gc0[2] = g2;
                 double wall = (now - at0).TotalMilliseconds, used = (cpu - cpu0).TotalMilliseconds;
                 cpu0 = cpu; at0 = now;
                 string top = string.Join("; ", j.OrderByDescending(kv => kv.Value.Ms).Take(10)
                     .Select(kv => kv.Key + " n=" + kv.Value.N + " >50ms=" + kv.Value.Over50 + " total=" + kv.Value.Ms + "ms max=" + kv.Value.Max + "ms"));
                 string cnt = string.Join(", ", c.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
-                Program.Log(string.Format("PERF {0:0} min: stalls {1} ({2} ms), slow {3} ({4} ms), cpu {5:0.0}% of one core; counts: {6}; jobs: {7}",
-                    wall / 60000, st, stMs, sl, slMs, wall > 0 ? used / wall * 100 : 0, cnt, top));
+                Program.Log(string.Format("PERF {0:0} min: stalls {1} ({2} ms), slow {3} ({4} ms), cpu {5:0.0}% of one core, working set {8} MB, {10}; threads: {9}; counts: {6}; jobs: {7}",
+                    wall / 60000, st, stMs, sl, slMs, wall > 0 ? used / wall * 100 : 0, cnt, top, proc.WorkingSet64 >> 20, threads, gc));
             }
             catch (Exception ex) { Program.Log(ex); }
         }

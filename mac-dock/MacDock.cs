@@ -426,6 +426,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             var uiThread = System.Threading.Thread.CurrentThread; long lastDump = 0, dumpedStall = -1;
             var t = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("StallWatch");
                 long lastPong = Environment.TickCount, lastLoop = Environment.TickCount; bool logged = false; long stallStart = 0;
                 var seen = new Dictionary<string, int>(); // breadcrumbs sampled every 500 ms while the UI thread is stuck
                 while (true)
@@ -459,6 +460,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             // Watchdog: any UI-thread operation over 200 ms is logged with its breadcrumb; past 500 ms also its stack (at most once a minute).
             var w = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("UiWatchdog");
                 var answered = new System.Threading.ManualResetEventSlim(false); int dumpedAt = 0; bool dumped = false;
                 while (true)
                 {
@@ -467,13 +469,13 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     {
                         if (ui.IsDisposed) return;
                         if (!ui.IsHandleCreated) continue;
-                        answered.Reset(); var sw = Stopwatch.StartNew();
+                        answered.Reset(); var sw = Stopwatch.StartNew(); int gcA = GC.CollectionCount(2), gcB = GC.CollectionCount(0);
                         ui.BeginInvoke((Action)(() => answered.Set()));
                         if (answered.Wait(200)) continue;
                         string mark = Mark;
                         if (!answered.Wait(300) && (!dumped || unchecked(Environment.TickCount - dumpedAt) > 10000)) { dumped = true; dumpedAt = Environment.TickCount; DumpUiStack(uiThread); }
                         answered.Wait(60000);
-                        if (sw.ElapsedMilliseconds < 55000) { Perf.Slow(sw.ElapsedMilliseconds); Log("UI SLOW " + sw.ElapsedMilliseconds + " ms mark=" + mark); }
+                        if (sw.ElapsedMilliseconds < 55000) { Perf.Slow(sw.ElapsedMilliseconds); int g2 = GC.CollectionCount(2) - gcA, g0 = GC.CollectionCount(0) - gcB; Log("UI SLOW " + sw.ElapsedMilliseconds + " ms mark=" + mark + (g0 > 0 || g2 > 0 ? " (GC: " + g0 + " gen0, " + g2 + " gen2)" : "")); }
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
@@ -1118,7 +1120,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
             refreshTimer.Interval = 2000;
             refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
-            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (Widgets.AnyOn && Widgets.Tick(items)) Redraw(); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
+            { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (!Widgets.AnyOn) return; bool changed = false; Perf.Run("dock.widgets:tiles", () => changed = Widgets.Tick(items)); if (changed) Perf.Run("dock.widgets:redraw", Redraw); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
             { var warm = new Timer { Interval = 4000 }; warm.Tick += (s, e) => { warm.Stop(); warm.Dispose(); Item fo = items.FirstOrDefault(x => x.Kind == Kind.Folder); if (fo != null) DownloadsFan.Warm(Environment.ExpandEnvironmentVariables(fo.Target)); }; warm.Start(); } // first folder click opens without a cold start
             CaptureCleanup.Start(); // auto delete of old captures
             Saver.Start(); // screensaver idle check
