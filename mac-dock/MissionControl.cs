@@ -272,7 +272,7 @@ namespace MacDock
             try { spare = new MissionControl(Page.Apps, true); } catch { spare = null; return; } Program.Slow("MC prewarm ctor", swP);
             // Let the icons arrive, redraw the hidden frame once with them, then hand its memory back to Windows.
             var rt = new System.Windows.Forms.Timer { Interval = 2500 };
-            rt.Tick += (s, e) => { rt.Stop(); rt.Dispose(); MissionControl sp = spare; if (sp == null || sp.IsDisposed || sp.disposedFlag || current != null) return; var swR = System.Diagnostics.Stopwatch.StartNew(); try { sp.lastStaticKey = int.MinValue; sp.Render(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } Program.Slow("MC prewarm render", swR); MemTrim.Soon(500); };
+            rt.Tick += (s, e) => { if (!Warmup.Calm) { rt.Interval = Warmup.RetryMs; return; } rt.Stop(); rt.Dispose(); Warmup.Done(); MissionControl sp = spare; if (sp == null || sp.IsDisposed || sp.disposedFlag || current != null) return; var swR = System.Diagnostics.Stopwatch.StartNew(); try { sp.lastStaticKey = int.MinValue; sp.Render(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } Program.Slow("MC prewarm render", swR); MemTrim.Soon(500); };
             rt.Start();
         }
         public static void PrewarmSoon(int ms)
@@ -280,7 +280,7 @@ namespace MacDock
             if (spareTimer != null) { spareTimer.Stop(); spareTimer.Dispose(); }
             spareTimer = new System.Windows.Forms.Timer { Interval = ms };
             // Building the spare holds the UI thread for a few hundred ms: never while a panel or menu is moving.
-            spareTimer.Tick += (s, e) => { if (PopAnim.Busy) return; spareTimer.Stop(); if (current == null) Prewarm(); };
+            spareTimer.Tick += (s, e) => { if (!Warmup.Calm) { spareTimer.Interval = Warmup.RetryMs; return; } spareTimer.Stop(); if (current == null) Prewarm(); Warmup.Done(); };
             spareTimer.Start();
         }
         void WakeFromSpare(long tt)

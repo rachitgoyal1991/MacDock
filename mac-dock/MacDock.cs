@@ -319,7 +319,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 try
                 {
                     T("pre-localsend"); LocalSend.EnsureStarted(); T("localsend-started");
-                    { var lsT = new Timer { Interval = 4000 }; lsT.Tick += (s3, e3) => { lsT.Stop(); lsT.Dispose(); try { LocalSend.EnsureVerb(); LocalSend.EnsureSendTo(); } catch (Exception ex3) { Log(ex3); } }; lsT.Start(); } // shell integration: after the dock is up
+                    { var lsT = new Timer { Interval = 4000 }; lsT.Tick += (s3, e3) => { lsT.Stop(); lsT.Dispose(); var lsW = new System.Threading.Thread(() => { try { LocalSend.EnsureVerb(); LocalSend.EnsureSendTo(); } catch (Exception ex3) { Log(ex3); } }) { IsBackground = true, Name = "shell integration" }; lsW.SetApartmentState(System.Threading.ApartmentState.STA); lsW.Start(); }; /* off the UI thread: the shortcut check binds "dynamic" COM calls (~2 s the first time) */ lsT.Start(); } // shell integration: after the dock is up
                     LocalSend.WatchSends(id => bar.OpenPanel(id), bar);
                     T("pre-bar"); bar.Show(); T("bar-shown");
                     island.Show(); if (!IslandForm.Enabled) island.ApplyEnabled(); // handle must exist so it can be re-shown live; ApplyEnabled hides it once the handle exists

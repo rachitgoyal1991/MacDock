@@ -74,6 +74,7 @@ namespace MacDock
         // After the dock is up; a failure here never reaches the dock.
         public static void Start()
         {
+            ReadIdsAhead();
             var wait = new System.Windows.Forms.Timer { Interval = 2500 };
             wait.Tick += (s, e) =>
             {
@@ -101,7 +102,7 @@ namespace MacDock
             var warm = new System.Windows.Forms.Timer { Interval = 4000 };
             warm.Tick += (s, e) =>
             {
-                if (PopAnim.Busy) return; // not under a running animation: next time round
+                if (!Warmup.Calm) { warm.Interval = Warmup.RetryMs; return; } // not under an animation or while in use: soon again
                 warm.Dispose();
                 try
                 {
@@ -110,6 +111,7 @@ namespace MacDock
                     DeskGallery.Warm();
                     DeskDim.Warm();
                     Program.Log("Desktop widgets: gallery and stack editor warmed in " + cost.ElapsedMilliseconds + " ms");
+                    Warmup.Done();
                 }
                 catch (Exception ex) { Program.Log("Desktop widgets warm-up: " + ex.Message); }
             };
