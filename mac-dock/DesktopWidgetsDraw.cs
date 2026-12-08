@@ -97,7 +97,7 @@ namespace MacDock
                 else if (t == "battery") battery = true;
             }
             foreach (DeskWindow w in windows) FeedMore(w.Item.Face().Type, second);
-            if (system && second % 2 == 0) { SystemInfo.UpdateFast(); SystemInfo.UpdateExtra(SystemInfo.DiskPct == 0 || second % 60 == 0, true, false); }
+            if (system && second % 2 == 0) { SystemInfo.UpdateFast(); SystemInfo.PollSlow(false, SystemInfo.DiskPct == 0 || second % 60 == 0, true, false); }
             if (battery && second % 5 == 0) SystemInfo.UpdateFast();
             if (battery && unchecked(Environment.TickCount - batteryAt) > 60000)
             {
