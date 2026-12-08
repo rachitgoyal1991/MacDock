@@ -103,7 +103,7 @@ namespace MacDock
                 if (fg == IntPtr.Zero || Native.IsIconic(fg) || !Native.IsWindowVisible(fg)) return;
                 Native.GetWindowThreadProcessId(fg, out pid); if (pid == self) return;
                 long now = Environment.TickCount;
-                if (fg == lastFg && now - lastAt < 6000) return;
+                if (fg == lastFg && now - lastAt < 30000) return; // a new window in front is taken at once; the same one every 30 s (each shot costs 150-350 ms of CPU)
                 lastFg = fg; lastAt = now;
                 Capture(fg, true);
             }
