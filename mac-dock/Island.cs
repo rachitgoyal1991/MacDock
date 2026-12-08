@@ -151,7 +151,7 @@ namespace MacDock
             Feed.Changed += () => { frame = 0; };
 
             timer.Interval = 50;
-            timer.Tick += (s, e) => SlowTick();
+            timer.Tick += Perf.Tick("island.tick", SlowTick);
             timer.Start();
 
             vd = new VsyncDriver(this, Step); // per-monitor vblank pacing (follows the monitor the island is on)
@@ -400,7 +400,9 @@ namespace MacDock
         // reads the pointer, so near the pill every tick is a full step and hover opens as fast as before.
         void SlowTick()
         {
-            if (mode == Mode.Idle && !animating && landed && !dragDirty && frame >= 3 && Visible && IslandTime.Now - stepStart < 0.19 && !RestDue && !PointerNear())
+            // Idle and the pointer far away: a full step (chores, z-order, placement) twice a second is enough; it ran about
+            // five times a second, on top of a 25 Hz poll.
+            if (mode == Mode.Idle && !animating && landed && !dragDirty && frame >= 3 && Visible && IslandTime.Now - stepStart < 0.5 && !RestDue && !PointerNear())
             {
                 if (loopDrawn && BarsOnly) PaintBars();
                 return;
@@ -592,7 +594,8 @@ namespace MacDock
             if (mode == Mode.Idle)
                 for (int i = 0, n = Math.Min(3, Feed.History.Count); i < n; i++)
                     if (!iconCache.ContainsKey((Feed.History[i].AppId ?? Feed.History[i].App) ?? "")) { IconFor(Feed.History[i]); break; }
-            timer.Interval = mode == Mode.Idle ? 40 : 60;
+            // Idle: poll at 10 Hz while the pointer is away and 25 Hz once it comes near, so hover still reacts at once.
+            timer.Interval = mode == Mode.Idle ? (PointerNear() ? 40 : 100) : 60;
             timer.Start();
         }
 
@@ -643,6 +646,7 @@ namespace MacDock
         void Redraw(bool cached = false)
         {
             if (!IsHandleCreated) return;
+            Perf.Count("island.redraw");
             if (surface == null) surface = IslandCfg.NewSurface(WinW, WinH);
             float us = IslandCfg.Scale;
             double paintStart = IslandTime.Now;
