@@ -88,6 +88,7 @@ namespace MacDock
 
         static void Loop(Queue<Job> q)
         {
+            Perf.NameThread("AppInfo");
             while (true)
             {
                 Job j;

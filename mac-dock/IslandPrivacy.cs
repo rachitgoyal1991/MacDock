@@ -23,39 +23,58 @@ namespace MacDock
         static readonly string[] Caps = { "microphone", "webcam", "graphicsCaptureProgrammatic", "graphicsCaptureWithoutBorder" };
         static readonly Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        // What the ConsentStore says is in use: kind, and a packaged app's name or an exe path. Reading it costs ~15 ms of
+        // CPU and the menu bar asks every 1.5 s, so it is read again only when the ConsentStore changes (ConsentWatch).
+        sealed class Entry { public int Kind; public string Package, Exe; }
+        static readonly object regGate = new object();
+        static List<Entry> regEntries; static int regVersion, regAt;
+
+        static List<Entry> Registered()
+        {
+            lock (regGate)
+            {
+                int v = ConsentWatch.Version;
+                if (regEntries != null && v == regVersion && unchecked(Environment.TickCount - regAt) < ConsentWatch.MaxAgeMs) return regEntries;
+                var list = new List<Entry>();
+                for (int i = 0; i < Caps.Length; i++)
+                {
+                    try
+                    {
+                        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(ConsentWatch.Path + "\\" + Caps[i]))
+                        {
+                            if (k == null) continue;
+                            foreach (string n in k.GetSubKeyNames())
+                                using (RegistryKey s = k.OpenSubKey(n))
+                                {
+                                    if (s == null) continue;
+                                    if (n != "NonPackaged") { if (Busy(s)) list.Add(new Entry { Kind = Math.Min(i, 2), Package = n }); continue; }
+                                    foreach (string m in s.GetSubKeyNames())
+                                        using (RegistryKey t = s.OpenSubKey(m))
+                                            if (t != null && Busy(t)) list.Add(new Entry { Kind = Math.Min(i, 2), Exe = m.Replace('#', '\\') });
+                                }
+                        }
+                    }
+                    catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                }
+                regEntries = list; regVersion = v; regAt = Environment.TickCount;
+                return list;
+            }
+        }
+
         public static List<CapUse> Run()
         {
             var list = new List<CapUse>();
-            for (int i = 0; i < Caps.Length; i++)
+            foreach (Entry e in Registered())
             {
-                try
-                {
-                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\" + Caps[i]))
-                    {
-                        if (k == null) continue;
-                        foreach (string n in k.GetSubKeyNames())
-                            using (RegistryKey s = k.OpenSubKey(n))
-                            {
-                                if (s == null) continue;
-                                if (n != "NonPackaged") { if (Busy(s)) Add(list, Math.Min(i, 2), PackageName(n)); continue; }
-                                foreach (string m in s.GetSubKeyNames())
-                                    using (RegistryKey t = s.OpenSubKey(m))
-                                    {
-                                        if (t == null || !Busy(t)) continue;
-                                        string exe = m.Replace('#', '\\');
-                                        // An app that crashed can leave its entry "in use": list it only while it runs.
-                                        if (Running(exe)) Add(list, Math.Min(i, 2), ExeName(exe));
-                                    }
-                            }
-                    }
-                }
-                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                if (e.Package != null) Add(list, e.Kind, PackageName(e.Package));
+                // An app that crashed can leave its entry "in use": list it only while it runs.
+                else if (Running(e.Exe)) Add(list, e.Kind, ExeName(e.Exe));
             }
-            PrivacyLive.Scan((kind, pid) =>
+            Perf.Bg("privacy.audio", () => PrivacyLive.Scan((kind, pid) =>
             {
                 string exe = DockForm.ProcessPath(pid);
                 if (exe != null) Add(list, kind, ExeName(exe));
-            });
+            }));
             return list;
         }
 
@@ -70,11 +89,38 @@ namespace MacDock
             if (!list.Exists(u => u.Kind == kind && u.App == app)) list.Add(new CapUse { Kind = kind, App = app });
         }
 
+        // GetProcessesByName reads a snapshot of every process and thread (~18 ms), so its answer is kept for 10 s or until
+        // the ConsentStore changes. A kept "running" is checked against the process ids found (microseconds each), so an
+        // app that crashed or was killed, leaving its entry "in use", drops out at once.
+        sealed class Seen { public int At, Version; public uint[] Pids; }
+        static readonly Dictionary<string, Seen> running = new Dictionary<string, Seen>(StringComparer.OrdinalIgnoreCase);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        static bool Alive(uint pid)
+        {
+            IntPtr h = OpenProcess(0x1000 /*query limited information*/, false, pid);
+            if (h == IntPtr.Zero) return System.Runtime.InteropServices.Marshal.GetLastWin32Error() == 5; // access denied: it exists
+            try { uint code; return GetExitCodeProcess(h, out code) && code == 259 /*still active*/; }
+            finally { CloseHandle(h); }
+        }
+
         static bool Running(string exe)
         {
+            int v = ConsentWatch.Version;
+            Seen was;
+            lock (running) running.TryGetValue(exe, out was);
+            if (was != null && was.Version == v && unchecked(Environment.TickCount - was.At) < 10000)
+            {
+                if (was.Pids.Length == 0) return false;
+                foreach (uint pid in was.Pids) if (Alive(pid)) return true;
+            }
             Process[] p = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
-            foreach (Process x in p) x.Dispose();
-            return p.Length > 0;
+            var pids = new uint[p.Length];
+            for (int i = 0; i < p.Length; i++) { pids[i] = (uint)p[i].Id; p[i].Dispose(); }
+            lock (running) running[exe] = new Seen { At = Environment.TickCount, Version = v, Pids = pids };
+            return pids.Length > 0;
         }
 
         static string ExeName(string exe)
@@ -98,6 +144,55 @@ namespace MacDock
             string n = cut > 0 ? family.Substring(0, cut) : family;
             return Typography.Safe(n.Substring(n.LastIndexOf('.') + 1));
         }
+    }
+
+    // Tells when anything under the ConsentStore changed (an app started or stopped using the microphone, camera or screen
+    // capture), so readers of it can keep what they read until then. If the key can't be watched, Version changes on every
+    // read and readers read every time, as before. A read is also redone after MaxAgeMs in any case.
+    static class ConsentWatch
+    {
+        public const string Path = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+        public const int MaxAgeMs = 60000;
+        [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+        static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, Microsoft.Win32.SafeHandles.SafeWaitHandle ev, bool async);
+
+        static readonly object gate = new object();
+        static RegistryKey key; static System.Threading.AutoResetEvent signal; static bool tried, watching;
+        static int version = 1, fallback;
+
+        public static int Version
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (!tried) { tried = true; Start(); }
+                    return watching ? System.Threading.Volatile.Read(ref version) : ++fallback;
+                }
+            }
+        }
+
+        static void Start()
+        {
+            try
+            {
+                key = Registry.CurrentUser.OpenSubKey(Path);
+                if (key == null) return;
+                signal = new System.Threading.AutoResetEvent(false);
+                if (!Arm()) return;
+                System.Threading.ThreadPool.RegisterWaitForSingleObject(signal, (s, timedOut) =>
+                {
+                    // Re-armed first, then counted: a change after this point signals again, one before it is in the next read.
+                    if (!Arm()) lock (gate) watching = false;
+                    System.Threading.Interlocked.Increment(ref version);
+                }, null, -1, false);
+                watching = true;
+            }
+            catch (Exception ex) { DockLog.Swallowed(ex); }
+        }
+
+        // Subtree; names and values; REG_NOTIFY_THREAD_AGNOSTIC so the watch outlives the pool thread that set it.
+        static bool Arm() { return RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 | 0x10000000, signal.SafeWaitHandle, true) == 0; }
     }
 
     static partial class IslandCfg

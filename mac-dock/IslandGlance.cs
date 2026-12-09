@@ -59,6 +59,7 @@ namespace MacDock
 
         static void Run()
         {
+            Perf.NameThread("IslandGlance");
             long lastIdle = 0, lastTotal = 0, rx0 = 0, tx0 = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             long lastAt = -100000, btAt = -100000;
@@ -80,13 +81,8 @@ namespace MacDock
                     }
                     var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
                     if (GlobalMemoryStatusEx(ref mem)) d.Ram = (int)mem.dwMemoryLoad;
-                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                    {
-                        // Only interfaces with a gateway: virtual adapters would count the same traffic twice.
-                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback
-                            || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel || ni.GetIPProperties().GatewayAddresses.Count == 0) continue;
-                        var st = ni.GetIPv4Statistics(); rx += st.BytesReceived; tx += st.BytesSent;
-                    }
+                    // Only interfaces with a gateway: virtual adapters would count the same traffic twice.
+                    NetAdapters.Totals(a => a.Type != NetworkInterfaceType.Tunnel && a.Gateway, out rx, out tx);
                     if (!fresh && now > lastAt && rx >= rx0 && tx >= tx0) { d.Down = (rx - rx0) * 1000 / (now - lastAt); d.Up = (tx - tx0) * 1000 / (now - lastAt); }
                     rx0 = rx; tx0 = tx; lastAt = now;
 

@@ -5,19 +5,25 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace MacDock
 {
     static class PrivacyLive
     {
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IEnum { [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IDevices d); }
+        interface IEnum { [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IDevices d); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDev d); }
 
         [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IDevices { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IDev d); }
 
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDev { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        interface IDev
+        {
+            [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+            [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        }
 
         [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IMgr2
@@ -117,31 +123,62 @@ namespace MacDock
             }
         }
 
+        // The session managers of the active capture devices. Making them was most of the ~15 ms of CPU a scan cost, and a
+        // kept one still sees sessions that start later (tested), so they are kept and made again every 30 s or when the
+        // default microphone changes (a headset plugged in). Kept only for threads of the multithreaded apartment, where
+        // every thread may use them (all the regular callers); any other thread makes its own each time.
+        static readonly object mgrGate = new object();
+        static List<IMgr2> mgrs; static int mgrAt; static string mgrMic; static IEnum keptEnum;
+
+        static List<IMgr2> Managers(IEnum en)
+        {
+            var list = new List<IMgr2>();
+            IDevices devices;
+            if (en.EnumAudioEndpoints(1 /* capture */, 1 /* active */, out devices) != 0) return list;
+            int n; devices.GetCount(out n);
+            for (int d = 0; d < n; d++)
+            {
+                IDev dev; if (devices.Item(d, out dev) != 0) continue;
+                Guid iid = typeof(IMgr2).GUID; object o;
+                if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) == 0) list.Add((IMgr2)o);
+            }
+            return list;
+        }
+
+        static List<IMgr2> CaptureManagers()
+        {
+            if (Thread.CurrentThread.GetApartmentState() != ApartmentState.MTA) return Managers((IEnum)CoreAudio.NewEnumerator());
+            lock (mgrGate)
+            {
+                if (keptEnum == null) keptEnum = (IEnum)CoreAudio.NewEnumerator();
+                string mic = null; IDev dev;
+                if (keptEnum.GetDefaultAudioEndpoint(1 /* capture */, 0, out dev) == 0 && dev != null) dev.GetId(out mic);
+                if (mgrs == null || mic != mgrMic || unchecked(Environment.TickCount - mgrAt) > 30000)
+                {
+                    mgrs = Managers(keptEnum); mgrMic = mic; mgrAt = Environment.TickCount;
+                }
+                return mgrs;
+            }
+        }
+
         // Calls add(kind, process id): 0 microphone, 1 camera.
         public static void Scan(Action<int, uint> add)
         {
             try
             {
-                IDevices devices;
-                if (((IEnum)CoreAudio.NewEnumerator()).EnumAudioEndpoints(1 /* capture */, 1 /* active */, out devices) == 0)
+                foreach (IMgr2 mgr in CaptureManagers())
                 {
-                    int n; devices.GetCount(out n);
-                    for (int d = 0; d < n; d++)
+                    ISessions list;
+                    if (mgr.GetSessionEnumerator(out list) != 0) { lock (mgrGate) mgrs = null; continue; } // device gone: make them again
+                    int m; list.GetCount(out m);
+                    for (int i = 0; i < m; i++)
                     {
-                        IDev dev; if (devices.Item(d, out dev) != 0) continue;
-                        Guid iid = typeof(IMgr2).GUID; object o;
-                        if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) continue;
-                        ISessions list; if (((IMgr2)o).GetSessionEnumerator(out list) != 0) continue;
-                        int m; list.GetCount(out m);
-                        for (int i = 0; i < m; i++)
-                        {
-                            ISession s; int state; uint pid;
-                            if (list.GetSession(i, out s) == 0 && s.GetState(out state) == 0 && state == 1 && s.GetProcessId(out pid) >= 0 && pid != 0) add(0, pid);
-                        }
+                        ISession s; int state; uint pid;
+                        if (list.GetSession(i, out s) == 0 && s.GetState(out state) == 0 && state == 1 && s.GetProcessId(out pid) >= 0 && pid != 0) add(0, pid);
                     }
                 }
             }
-            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); lock (mgrGate) { mgrs = null; keptEnum = null; } }
             StartCamera();
             var streaming = new List<uint>();
             lock (cameras) foreach (var pids in cameras.Values) streaming.AddRange(pids);

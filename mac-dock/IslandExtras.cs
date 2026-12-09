@@ -163,6 +163,7 @@ namespace MacDock
             pollStarted = true;
             var t = new System.Threading.Thread(delegate ()
             {
+                Perf.NameThread("IslandPoller");
                 int tick = 0;
                 while (!closing)
                 {

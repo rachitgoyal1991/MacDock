@@ -865,6 +865,7 @@ namespace MacDock
 
         void Paint()
         {
+            Perf.NameThread("genie-draw");
             while (true)
             {
                 paintGo.WaitOne();

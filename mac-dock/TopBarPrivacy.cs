@@ -23,7 +23,7 @@ namespace MacDock
             if (System.Threading.Interlocked.Exchange(ref privacyPolling, 1) == 1) return;
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { privacyUses = PrivacyScan.Run().Where(u => u.Kind < 2).OrderBy(u => u.Kind).ToList(); }
+                try { Perf.Bg("privacy", () => privacyUses = PrivacyScan.Run().Where(u => u.Kind < 2).OrderBy(u => u.Kind).ToList()); }
                 finally { privacyPolling = 0; }
             });
         }

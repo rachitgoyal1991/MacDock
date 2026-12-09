@@ -167,6 +167,7 @@ namespace MacDock
 
         static void Work()
         {
+            Perf.NameThread("Displays");
             Watch();
             while (true)
             {

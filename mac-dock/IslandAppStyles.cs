@@ -37,6 +37,19 @@ namespace MacDock
         }
 
 
+        // Process.ProcessName reads a snapshot of every process and thread on the PC (~15 ms of CPU and a lot of garbage);
+        // this runs every second, so the name comes from the image path and is kept while the same process is in front.
+        static uint frontPid; static string frontName;
+        static string FrontName(uint pid)
+        {
+            if (pid == 0) return null;
+            if (pid == frontPid) return frontName;
+            string exe = DockForm.ProcessPath(pid);
+            if (exe == null) return null; // not kept: asked again next time
+            frontPid = pid; frontName = System.IO.Path.GetFileNameWithoutExtension(exe);
+            return frontName;
+        }
+
         // Playing media wins over the active window.
         public static void Poll(bool on)
         {
@@ -51,8 +64,7 @@ namespace MacDock
             {
                 uint pid;
                 Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
-                string name = null;
-                try { using (Process p = Process.GetProcessById((int)pid)) name = p.ProcessName; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                string name = FrontName(pid);
                 if (name != null)
                     foreach (var kv in list)
                         if (string.Equals(name, kv.Key, StringComparison.OrdinalIgnoreCase)) { match = kv.Value; break; }

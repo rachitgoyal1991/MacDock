@@ -15,6 +15,7 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 
 namespace MacDock
 {
@@ -39,6 +40,45 @@ namespace MacDock
         static float down, up, read, write;
         static long rx, tx; static long netAt = -1;
         static PerformanceCounter readCounter, writeCounter; static bool noDisk;
+        static long diskRead, diskWritten, diskAt = -1;
+
+        // Bytes read and written so far by all physical disks, asked of the disks (IOCTL_DISK_PERFORMANCE, no admin rights
+        // needed): ~0 ms, where the PhysicalDisk performance counters cost ~3 ms of CPU a second. The disks are listed
+        // again every minute (a USB disk plugged in); "changed" says the list differs, so the totals don't compare.
+        // False when no disk answers: the performance counters are used then, as before.
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr inBuf, int inSize, IntPtr outBuf, int outSize, out int returned, IntPtr overlapped);
+        static readonly List<SafeFileHandle> disks = new List<SafeFileHandle>();
+        static string diskList; static int disksAt; static IntPtr perfBuf;
+
+        static bool DiskTotals(out long readBytes, out long writtenBytes, out bool changed)
+        {
+            readBytes = 0; writtenBytes = 0; changed = false;
+            if (diskList == null || unchecked(Environment.TickCount - disksAt) > 60000)
+            {
+                foreach (SafeFileHandle h in disks) h.Dispose();
+                disks.Clear(); disksAt = Environment.TickCount;
+                var names = new System.Text.StringBuilder();
+                for (int i = 0; i < 32; i++)
+                {
+                    SafeFileHandle h = CreateFile(@"\\.\PhysicalDrive" + i, 0, 3 /*share read, write*/, IntPtr.Zero, 3 /*open existing*/, 0, IntPtr.Zero);
+                    if (h.IsInvalid) { h.Dispose(); continue; }
+                    disks.Add(h); names.Append(i).Append(',');
+                }
+                changed = diskList != names.ToString(); diskList = names.ToString();
+            }
+            if (perfBuf == IntPtr.Zero) perfBuf = Marshal.AllocHGlobal(256);
+            bool any = false;
+            foreach (SafeFileHandle h in disks)
+            {
+                int got;
+                if (!DeviceIoControl(h, 0x70020 /*IOCTL_DISK_PERFORMANCE*/, IntPtr.Zero, 0, perfBuf, 256, out got, IntPtr.Zero) || got < 16) continue;
+                readBytes += Marshal.ReadInt64(perfBuf, 0); writtenBytes += Marshal.ReadInt64(perfBuf, 8); any = true;
+            }
+            return any;
+        }
         public static bool DiskMissing { get { return noDisk; } }
 
         // UI thread. At most once per 0.9 s, however many callers ask.
@@ -69,7 +109,7 @@ namespace MacDock
             Count++;
             // Interface and disk counters can take milliseconds (seconds the first time): off the UI thread.
             if (Interlocked.CompareExchange(ref reading, 1, 0) == 0)
-                ThreadPool.QueueUserWorkItem(_ => { try { ReadIo(); } finally { reading = 0; } });
+                ThreadPool.QueueUserWorkItem(_ => { try { Perf.Bg("activity.io", ReadIo); } finally { reading = 0; } });
         }
 
         static void ReadIo()
@@ -78,12 +118,8 @@ namespace MacDock
             {
                 try
                 {
-                    long r = 0, t = 0;
-                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                    {
-                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                        var st = ni.GetIPv4Statistics(); r += st.BytesReceived; t += st.BytesSent;
-                    }
+                    long r, t;
+                    NetAdapters.Totals(a => a.Type != NetworkInterfaceType.Tunnel, out r, out t);
                     long at = clock.ElapsedMilliseconds;
                     double secs = (at - netAt) / 1000.0;
                     if (netAt >= 0 && secs > 0.2) { down = (float)Math.Max(0, (r - rx) / secs); up = (float)Math.Max(0, (t - tx) / secs); }
@@ -91,6 +127,19 @@ namespace MacDock
                 }
                 catch (Exception e) { Program.Log(e); }
                 if (noDisk) return;
+                try
+                {
+                    long dr, dw; bool changed;
+                    if (DiskTotals(out dr, out dw, out changed))
+                    {
+                        long at = clock.ElapsedMilliseconds;
+                        double secs = (at - diskAt) / 1000.0;
+                        if (diskAt >= 0 && !changed && secs > 0.2) { read = (float)Math.Max(0, (dr - diskRead) / secs); write = (float)Math.Max(0, (dw - diskWritten) / secs); }
+                        diskRead = dr; diskWritten = dw; diskAt = at;
+                        return;
+                    }
+                }
+                catch (Exception e) { Program.Log(e); }
                 try
                 {
                     if (readCounter == null)
@@ -115,6 +164,8 @@ namespace MacDock
                     if (readCounter != null) readCounter.Dispose();
                     if (writeCounter != null) writeCounter.Dispose();
                     readCounter = writeCounter = null; netAt = -1; down = up = read = write = 0;
+                    foreach (SafeFileHandle h in disks) h.Dispose();
+                    disks.Clear(); diskList = null; diskAt = -1;
                 }
             });
         }

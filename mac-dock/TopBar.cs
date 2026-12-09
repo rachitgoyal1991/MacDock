@@ -784,6 +784,7 @@ namespace MacDock
             }
             hoverTitle = hover;
             if (Visible) HoverPrivacy(local);
+            PrefetchUnder(local);
             if (popup != null && hover >= 0 && hover != openMenu) OpenMenu(hover); // slide between menus like macOS
 
             // Only values that are drawn belong in the key: CPU and RAM change on almost every poll, and with their readouts
@@ -800,6 +801,28 @@ namespace MacDock
         }
 
         static bool mutedNow;
+
+        // Resting on the Control Center icon with nothing open: its glass is captured now, so the click opens it sooner.
+        // Only for the first PrefetchRestMs of a rest (a pointer parked there for hours would otherwise re-capture the screen
+        // every ~1.2 s); leaving the icon without a click drops the capture.
+        const int PrefetchRestMs = 3000;
+        int prefetchAt = Environment.TickCount - 1000, restStart; Point restAt; bool overControl;
+        void PrefetchUnder(Point local)
+        {
+            RectangleF r;
+            if (panel != null || popup != null || CcEditor.Showing || !Visible || !iconRects.TryGetValue("control", out r) || !r.Contains(local.X, local.Y))
+            {
+                if (overControl && panel == null) Panels.ForgetPrefetch();
+                overControl = false;
+                return;
+            }
+            int now = Environment.TickCount;
+            if (!overControl || Math.Abs(local.X - restAt.X) + Math.Abs(local.Y - restAt.Y) > 3) { restStart = now; restAt = local; }
+            overControl = true;
+            if (unchecked(now - restStart) > PrefetchRestMs || unchecked(now - prefetchAt) < 400) return;
+            prefetchAt = now;
+            Panels.PrefetchControl(new Point(Left + (int)((r.Left + r.Width / 2) * K), Top + BarHeight));
+        }
 
         // Bluetooth status icon: 0 off (or no radio), 1 on, 2 a device is connected.
         internal static volatile int BtState = 1;

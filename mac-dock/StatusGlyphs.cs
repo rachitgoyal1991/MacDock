@@ -64,14 +64,13 @@ namespace MacDock
         void PollLinks()
         {
             if (System.Threading.Interlocked.Exchange(ref linkPolling, 1) == 1) return;
-            System.Threading.Tasks.Task.Run(() =>
+            System.Threading.Tasks.Task.Run(() => Perf.Bg("links", () =>
             {
                 try
                 {
                     bool vpn = false;
-                    foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
-                        if (n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                            && (n.NetworkInterfaceType == NetworkInterfaceType.Ppp || VpnAdapter.IsMatch(n.Name + " " + n.Description))) vpn = true;
+                    foreach (NetAdapters.Adapter a in NetAdapters.Up())
+                        if (a.Type == NetworkInterfaceType.Ppp || VpnAdapter.IsMatch(a.Ni.Name + " " + a.Ni.Description)) vpn = true;
                     vpnOn = vpn;
                     using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState"))
                         airplaneOn = k != null && Equals(k.GetValue(""), 1);
@@ -80,7 +79,7 @@ namespace MacDock
                 }
                 catch (Exception e) { Program.Log(e); }
                 finally { linkPolling = 0; }
-            });
+            }));
         }
 
         // Everything these glyphs show beyond what the bar's redraw key already has.

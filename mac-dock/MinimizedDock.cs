@@ -67,7 +67,7 @@ namespace MacDock
         public static void Capture(IntPtr hwnd) { Capture(hwnd, false); }
         static void Capture(IntPtr hwnd, bool quiet)
         {
-            ThreadPool.QueueUserWorkItem(_ =>
+            ThreadPool.QueueUserWorkItem(_ => Perf.Bg(quiet ? "mindock.snapshot" : "mindock.capture", () =>
             {
                 try
                 {
@@ -87,13 +87,17 @@ namespace MacDock
                     if (!quiet) { var d = DockForm.Instance; if (d != null && d.IsHandleCreated) d.BeginInvoke((Action)d.RebuildSoon); }
                 }
                 catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            });
+            }));
         }
 
-        static IntPtr lastFg; static long lastAt; static readonly uint self = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        static IntPtr lastFg; static long lastAt; static uint lastInput; static readonly uint self = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
 
         // By the time Windows reports a minimize the window is often already gone, so the window in front is snapshotted
-        // now and then (on a worker); a minimize then has a recent picture to show.
+        // now and then (on a worker); a minimize then has a recent picture to show. A new window in front is taken at once;
+        // the same one again after 30 s, and only if there was keyboard or mouse input since: left alone, it most likely
+        // still looks the same (a shot costs ~100 ms of CPU).
         public static void Track()
         {
             try
@@ -103,16 +107,19 @@ namespace MacDock
                 if (fg == IntPtr.Zero || Native.IsIconic(fg) || !Native.IsWindowVisible(fg)) return;
                 Native.GetWindowThreadProcessId(fg, out pid); if (pid == self) return;
                 long now = Environment.TickCount;
-                if (fg == lastFg && now - lastAt < 30000) return; // a new window in front is taken at once; the same one every 30 s (each shot costs 150-350 ms of CPU)
-                lastFg = fg; lastAt = now;
+                var li = new LastInput { Size = 8 }; uint input = GetLastInputInfo(ref li) ? li.Time : 0;
+                if (fg == lastFg && (now - lastAt < 30000 || input == lastInput)) return;
+                lastFg = fg; lastAt = now; lastInput = input;
                 Capture(fg, true);
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
 
         // Windows gives no picture of a window that is already minimized, so every open window without one is snapshotted
-        // while it still can be (also ones never in front, e.g. minimized all at once). Two per call; a failure is retried.
-        static readonly Dictionary<IntPtr, int> tried = new Dictionary<IntPtr, int>();
+        // while it still can be (also ones never in front, e.g. minimized all at once). Two per call. A failure is retried
+        // after 10 s, then 20, 40... up to 5 min: some windows never give a picture (blank frames), and each try costs
+        // ~100 ms of CPU. A window that comes to the front is still taken at once (Track).
+        static readonly Dictionary<IntPtr, int> tried = new Dictionary<IntPtr, int>(), wait = new Dictionary<IntPtr, int>();
         public static void Fill(IEnumerable<IntPtr> windows)
         {
             int left = 2, now = Environment.TickCount;
@@ -120,10 +127,13 @@ namespace MacDock
             {
                 if (Native.IsIconic(h) || !Native.IsWindowVisible(h)) continue;
                 lock (shots) if (shots.ContainsKey(h)) continue;
-                int at; if (tried.TryGetValue(h, out at) && unchecked(now - at) < 10000) continue;
+                int at, gap;
+                if (!wait.TryGetValue(h, out gap)) gap = 10000;
+                if (tried.TryGetValue(h, out at)) { if (unchecked(now - at) < gap) continue; wait[h] = Math.Min(300000, gap * 2); }
                 tried[h] = now; Capture(h, true);
-                if (--left == 0) return;
+                if (--left == 0) break;
             }
+            if (tried.Count > 200) { foreach (IntPtr h in new List<IntPtr>(tried.Keys)) if (!Native.IsWindow(h)) { tried.Remove(h); wait.Remove(h); } }
         }
 
         // The pictures of minimized windows are also kept on disk, so a restarted (updated) dock still has them.
@@ -190,9 +200,6 @@ namespace MacDock
         [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
         [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
-        [DllImport("gdi32.dll")] static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr old);
-        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
         [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref DibHeader bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [StructLayout(LayoutKind.Sequential)] struct DibHeader { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
 
@@ -202,34 +209,29 @@ namespace MacDock
             return CreateDIBSection(IntPtr.Zero, ref bi, 0, out bits, IntPtr.Zero, 0);
         }
 
+        [DllImport("gdi32.dll")] static extern bool GdiFlush();
+
         static Bitmap Shot(IntPtr hwnd, int w, int h, out string why)
         {
             why = null;
             float s = Math.Min(160f / w, 160f / h);
             int sw = Math.Max(1, (int)(w * s)), sh = Math.Max(1, (int)(h * s));
-            IntPtr bigBits, smallBits, big = Dib(w, h, out bigBits), little = Dib(sw, sh, out smallBits);
-            IntPtr dc1 = CreateCompatibleDC(IntPtr.Zero), dc2 = CreateCompatibleDC(IntPtr.Zero);
+            IntPtr bigBits, big = Dib(w, h, out bigBits);
+            IntPtr dc1 = CreateCompatibleDC(IntPtr.Zero);
             try
             {
-                if (big == IntPtr.Zero || little == IntPtr.Zero || dc1 == IntPtr.Zero || dc2 == IntPtr.Zero) { why = "out of GDI memory"; return null; }
-                IntPtr old1 = SelectObject(dc1, big), old2 = SelectObject(dc2, little);
-                try
-                {
-                    if (!PrintWindow(hwnd, dc1, 2 /*PW_RENDERFULLCONTENT*/)) { why = "PrintWindow failed"; return null; }
-                    if (Blank(bigBits, w, h)) { why = "blank frame"; return null; } // already minimized: Windows gave an empty frame
-                    SetStretchBltMode(dc2, 4 /*HALFTONE*/); SetBrushOrgEx(dc2, 0, 0, IntPtr.Zero);
-                    StretchBlt(dc2, 0, 0, sw, sh, dc1, 0, 0, w, h, 0x00CC0020 /*SRCCOPY*/);
-                }
-                finally { SelectObject(dc1, old1); SelectObject(dc2, old2); }
-                var small = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb);
-                using (var view = new Bitmap(sw, sh, sw * 4, PixelFormat.Format32bppRgb, smallBits)) // GDI leaves alpha 0: read it as opaque
-                using (Graphics g = Graphics.FromImage(small)) g.DrawImageUnscaled(view, 0, 0);
-                return small;
+                if (big == IntPtr.Zero || dc1 == IntPtr.Zero) { why = "out of GDI memory"; return null; }
+                IntPtr old1 = SelectObject(dc1, big);
+                try { if (!PrintWindow(hwnd, dc1, 2 /*PW_RENDERFULLCONTENT*/)) { why = "PrintWindow failed"; return null; } }
+                finally { SelectObject(dc1, old1); }
+                GdiFlush();
+                if (Blank(bigBits, w, h)) { why = "blank frame"; return null; } // already minimized: Windows gave an empty frame
+                return FastBlur.ShrinkFrame(bigBits, w, h, sw, sh); // GDI leaves alpha undefined: the thumbnail is opaque
             }
             finally
             {
-                if (dc1 != IntPtr.Zero) DeleteDC(dc1); if (dc2 != IntPtr.Zero) DeleteDC(dc2);
-                if (big != IntPtr.Zero) DeleteObject(big); if (little != IntPtr.Zero) DeleteObject(little);
+                if (dc1 != IntPtr.Zero) DeleteDC(dc1);
+                if (big != IntPtr.Zero) DeleteObject(big);
             }
         }
 
@@ -358,7 +360,7 @@ namespace MacDock
                 foreach (IntPtr h in new List<IntPtr>(shots.Keys))
                     if (!Native.IsWindow(h))
                     {
-                        shots[h].Dispose(); shots.Remove(h); composed.Remove(h); tried.Remove(h);
+                        shots[h].Dispose(); shots.Remove(h); composed.Remove(h); tried.Remove(h); wait.Remove(h);
                         try { if (Directory.Exists(cache)) foreach (string f in Directory.GetFiles(cache, h.ToInt64() + "_*.png")) File.Delete(f); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     }
         }

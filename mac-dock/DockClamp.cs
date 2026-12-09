@@ -40,6 +40,7 @@ namespace MacDock
             if (worker != null) return;
             worker = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("DockClamp");
                 try
                 {
                     timer = new Timer { Interval = 350 };

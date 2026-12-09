@@ -37,19 +37,20 @@ namespace MacDock
             hubStarted = true;
             var t = new Thread(delegate ()
             {
+                Perf.NameThread("IslandHub");
                 int tick = 0;
                 while (!closing)
                 {
                     if (Enabled)
                     {
                         // Each watcher is isolated: one failing never stops the others.
-                        try { if (DownloadWatch.Poll(HubCfg.Downloads)) Interlocked.Increment(ref hubVersion); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { if (tick % 2 == 0 && MeetingWatch.Poll(HubCfg.Meeting)) Interlocked.Increment(ref hubVersion); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { AppStyles.Poll(HubCfg.Styles); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { if (HubCfg.Battery) BatteryWatch.Poll(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { if (tick % 5 == 0 && HubCfg.Launcher) LaunchData.Poll(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { FocusTimer.Poll(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                        try { DevicePopPoll(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { Perf.Bg("hub.downloads", () => { if (DownloadWatch.Poll(HubCfg.Downloads)) Interlocked.Increment(ref hubVersion); }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { if (tick % 2 == 0) Perf.Bg("hub.meeting", () => { if (MeetingWatch.Poll(HubCfg.Meeting)) Interlocked.Increment(ref hubVersion); }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { Perf.Bg("hub.styles", () => AppStyles.Poll(HubCfg.Styles)); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { if (HubCfg.Battery) Perf.Bg("hub.battery", BatteryWatch.Poll); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { if (tick % 5 == 0 && HubCfg.Launcher) Perf.Bg("hub.launcher", LaunchData.Poll); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { Perf.Bg("hub.focus", FocusTimer.Poll); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                        try { Perf.Bg("hub.devices", DevicePopPoll); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     }
                     tick++;
                     Thread.Sleep(1000);

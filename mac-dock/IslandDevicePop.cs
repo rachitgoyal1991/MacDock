@@ -62,12 +62,11 @@ namespace MacDock
 
             if (DevPopCfg.AudioOut)
             {
-                string def;
-                var outs = Audio.Outputs(out def);
+                string def = Audio.DefaultOutputId(), now; // the names are listed only when it changed
                 if (def != null)
                 {
                     if (devAudioSeen && devAudioId != null && def != devAudioId)
-                        foreach (var kv in outs)
+                        foreach (var kv in Audio.Outputs(out now))
                             if (kv.Key == def) { DevToast(Typography.Safe(kv.Value), "Audio output", "speakerwave", Color.FromArgb(48, 209, 88)); break; }
                     devAudioId = def;
                     devAudioSeen = true;

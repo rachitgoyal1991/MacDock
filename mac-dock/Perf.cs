@@ -49,6 +49,22 @@ namespace MacDock
             }
         }
 
+        // Work off the UI thread, timed in CPU of the thread running it (Windows counts that in clock ticks of ~15.6 ms, so
+        // single runs are coarse; the totals over many runs are what count). Listed in the PERF line under "background".
+        // Work timed inside other timed work is counted in the outer one only.
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+        [ThreadStatic] static int bgDepth;
+        public static void Bg(string name, Action work)
+        {
+            if (bgDepth > 0) { work(); return; }
+            long c, e, k0, u0, k1, u1; IntPtr t = GetCurrentThread();
+            GetThreadTimes(t, out c, out e, out k0, out u0);
+            bgDepth++;
+            try { work(); }
+            finally { bgDepth--; GetThreadTimes(t, out c, out e, out k1, out u1); Record("bg." + name, (k1 - k0 + u1 - u0) / 10000); }
+        }
+
         public static void Count(string name)
         {
             lock (gate) { int n; counts.TryGetValue(name, out n); counts[name] = n + 1; }
@@ -61,19 +77,70 @@ namespace MacDock
         public static void NameThread(string name) { threadNames[(int)GetCurrentThreadId()] = name; }
 
 
-        // CPU seconds per named thread since the last report; unnamed threads are summed as "other".
+        // CPU seconds per named thread since the last report. Unnamed threads are summed by the module their thread starts in:
+        // "other:clr" is managed code (thread pool, Task.Run, unnamed threads of ours), "other:ntdll" the Windows thread pool
+        // (COM, WinRT and audio callbacks, timers), anything else that module's own threads.
         static string ThreadReport(Process p)
         {
             var sums = new Dictionary<string, double>();
+            List<KeyValuePair<long, KeyValuePair<long, string>>> mods = null;
+            var seen = new HashSet<int>();
             foreach (ProcessThread t in p.Threads)
             {
+                seen.Add(t.Id);
                 double ms;
                 try { ms = t.TotalProcessorTime.TotalMilliseconds; } catch { continue; }
                 double before; threadCpu0.TryGetValue(t.Id, out before); threadCpu0[t.Id] = ms;
-                string name; if (!threadNames.TryGetValue(t.Id, out name)) name = "other";
+                string name;
+                if (!threadNames.TryGetValue(t.Id, out name))
+                {
+                    if (!startModule.TryGetValue(t.Id, out name))
+                    {
+                        if (mods == null) mods = Modules(p);
+                        startModule[t.Id] = name = "other:" + StartModule(t.Id, mods);
+                    }
+                }
                 double s; sums.TryGetValue(name, out s); sums[name] = s + (ms - before);
             }
+            // Thread ids are reused: forget what was learnt about threads that have exited.
+            foreach (int gone in startModule.Keys.Where(id => !seen.Contains(id)).ToList()) startModule.Remove(gone);
+            foreach (int gone in threadCpu0.Keys.Where(id => !seen.Contains(id)).ToList()) threadCpu0.Remove(gone);
+            foreach (int gone in threadNames.Keys.Where(id => !seen.Contains(id)).ToList()) { string n; threadNames.TryRemove(gone, out n); }
             return string.Join(", ", sums.OrderByDescending(kv => kv.Value).Where(kv => kv.Value >= 500).Select(kv => kv.Key + "=" + (kv.Value / 1000).ToString("0.0") + "s"));
+        }
+
+        static readonly Dictionary<int, string> startModule = new Dictionary<int, string>(); // report thread only
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr OpenThread(int access, bool inherit, int id);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtQueryInformationThread(IntPtr thread, int cls, out IntPtr info, int size, IntPtr ret);
+
+        static List<KeyValuePair<long, KeyValuePair<long, string>>> Modules(Process p)
+        {
+            var l = new List<KeyValuePair<long, KeyValuePair<long, string>>>();
+            try
+            {
+                p.Refresh();
+                foreach (ProcessModule m in p.Modules)
+                    l.Add(new KeyValuePair<long, KeyValuePair<long, string>>(m.BaseAddress.ToInt64(), new KeyValuePair<long, string>(m.BaseAddress.ToInt64() + m.ModuleMemorySize, System.IO.Path.GetFileNameWithoutExtension(m.ModuleName).ToLowerInvariant())));
+            }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            return l;
+        }
+
+        static string StartModule(int id, List<KeyValuePair<long, KeyValuePair<long, string>>> mods)
+        {
+            IntPtr h = OpenThread(0x0040, false, id); // THREAD_QUERY_INFORMATION
+            if (h == IntPtr.Zero) return "?";
+            try
+            {
+                IntPtr start;
+                if (NtQueryInformationThread(h, 9, out start, IntPtr.Size, IntPtr.Zero) != 0) return "?"; // ThreadQuerySetWin32StartAddress
+                long a = start.ToInt64();
+                foreach (var m in mods) if (a >= m.Key && a < m.Value.Key) return m.Value.Value;
+                return "?";
+            }
+            finally { CloseHandle(h); }
         }
 
         public static void Stall(long ms) { lock (gate) { stalls++; stallMs += ms; } }
@@ -108,8 +175,11 @@ namespace MacDock
                 gc0[0] = g0; gc0[1] = g1; gc0[2] = g2;
                 double wall = (now - at0).TotalMilliseconds, used = (cpu - cpu0).TotalMilliseconds;
                 cpu0 = cpu; at0 = now;
-                string top = string.Join("; ", j.OrderByDescending(kv => kv.Value.Ms).Take(10)
+                string top = string.Join("; ", j.Where(kv => !kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Ms).Take(10)
                     .Select(kv => kv.Key + " n=" + kv.Value.N + " >50ms=" + kv.Value.Over50 + " total=" + kv.Value.Ms + "ms max=" + kv.Value.Max + "ms"));
+                string bg = string.Join("; ", j.Where(kv => kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Ms).Take(12)
+                    .Select(kv => kv.Key.Substring(3) + " n=" + kv.Value.N + " cpu=" + kv.Value.Ms + "ms"));
+                if (bg.Length > 0) top += "; background (cpu): " + bg;
                 string cnt = string.Join(", ", c.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
                 Program.Log(string.Format("PERF {0:0} min: stalls {1} ({2} ms), slow {3} ({4} ms), cpu {5:0.0}% of one core, working set {8} MB, {10}; threads: {9}; counts: {6}; jobs: {7}",
                     wall / 60000, st, stMs, sl, slMs, wall > 0 ? used / wall * 100 : 0, cnt, top, proc.WorkingSet64 >> 20, threads, gc));

@@ -97,6 +97,7 @@ namespace MacDock
         {
             var thread = new System.Threading.Thread(() =>
             {
+                Perf.NameThread("Touchpad");
                 try
                 {
                     var reader = new TouchpadReader(recognizer, drag, configure);
