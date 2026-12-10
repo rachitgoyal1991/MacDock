@@ -138,6 +138,7 @@ namespace MacDock
                 foreach (var range in new[] { new[] { EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND }, new[] { EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND }, new[] { EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUEND },
                     new[] { EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE }, new[] { EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE } })
                     ownHooks.Add(SetWinEventHook(range[0], range[1], IntPtr.Zero, proc, self, 0, WINEVENT_OUTOFCONTEXT));
+                hooksAlive = hook != IntPtr.Zero && moveHook != IntPtr.Zero && fgHook != IntPtr.Zero;
                 overlay = o;
                 o.Prepare();
                 var keys = new Timer { Interval = 15 };
@@ -146,7 +147,8 @@ namespace MacDock
                 Ready(Native.GetForegroundWindow());
                 Application.Run();
             }
-            catch (Exception ex) { Program.Log(ex); }
+            catch (Exception ex) { hooksAlive = false; Program.Log(ex); }
+            hooksAlive = false; // the hook thread's loop ended
         }
         // Windows starts its own minimize animation before we hear about the minimize, and it cannot be cancelled afterwards, so
         // it has to be off for the window in advance: a window that is about to be minimized is the foreground one.
@@ -157,12 +159,20 @@ namespace MacDock
         // Where a window was last seen on screen.
         internal static bool LastSeen(IntPtr hwnd, out Rectangle at) { return seenAt.TryGetValue(hwnd, out at); }
 
+        // For the dock's quiet refresh: bumped when a running app window moves or resizes, is minimized or restored
+        // (GeomVersion), or the foreground window changes (FgVersion). HooksAlive: the events are being heard at all.
+        public static int GeomVersion, FgVersion;
+        static volatile bool hooksAlive;
+        public static bool HooksAlive { get { return hooksAlive; } }
+
         static void Note(IntPtr hwnd)
         {
             if (!seenAt.ContainsKey(hwnd) && GetAncestor(hwnd, 2) != hwnd) return; // top-level windows only
             Rectangle at, was;
             if (!VisibleRect(hwnd, out at) || at.X < -30000 || (seenAt.TryGetValue(hwnd, out was) && was == at)) return;
             seenAt[hwnd] = at;
+            var sn = DockScan.Latest;
+            if (sn == null || sn.Handles.Contains(hwnd)) System.Threading.Interlocked.Increment(ref GeomVersion);
             var o = overlay;
             if (o != null) o.Moved(hwnd, at);
         }
@@ -365,6 +375,8 @@ namespace MacDock
                 if (ev == EVENT_SYSTEM_MENUSTART) { if (idObject == -1) { menuOpen = true; HoldOver(hwnd); } return; } // OBJID_SYSMENU
                 if (ev == EVENT_SYSTEM_MENUEND) { if (menuOpen) { menuOpen = false; letGo = Environment.TickCount + 150; } return; }
                 if (idObject != 0 || hwnd == IntPtr.Zero) return;
+                if (ev == EVENT_SYSTEM_FOREGROUND) System.Threading.Interlocked.Increment(ref FgVersion);
+                if (ev == EVENT_SYSTEM_MINIMIZESTART || ev == EVENT_SYSTEM_MINIMIZEEND) System.Threading.Interlocked.Increment(ref GeomVersion);
                 // A window closed (or hidden) under the stand-in: Windows would draw a grey placeholder with an icon in it.
                 if (ev == EVENT_OBJECT_DESTROY || ev == EVENT_OBJECT_HIDE) { if (idChild == 0 && overlay != null) overlay.Gone(hwnd); return; }
                 if (ev == EVENT_OBJECT_SHOW) return;

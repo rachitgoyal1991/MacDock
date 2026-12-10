@@ -598,6 +598,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         // so previousState still holds the user's own setting for /restore.
         public static void Reapply()
         {
+            trays = null; // a new Explorer: new taskbar windows
             if (!hidden) return;
             IntPtr tray = FindWindow("Shell_TrayWnd", null);
             if (tray == IntPtr.Zero) return;
@@ -647,9 +648,16 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             return d;
         }
 
+        // Called 16 times a second: the taskbar windows are looked up again every 2 s, or at once when one of them is gone
+        // (Explorer restarted). Whether each is visible is still checked on every call.
+        static List<IntPtr> trays; static int traysAt;
+        public static void ForgetTrays() { trays = null; } // displays changed: a new monitor may have its own taskbar
         static void HideWindows()
         {
-            foreach (IntPtr h in TrayWindows())
+            bool stale = trays == null || trays.Count == 0 || unchecked(Environment.TickCount - traysAt) > 2000;
+            if (!stale) foreach (IntPtr h in trays) if (!NativeMethods.IsWindow(h)) { stale = true; break; }
+            if (stale) { trays = TrayWindows(); traysAt = Environment.TickCount; }
+            foreach (IntPtr h in trays)
                 if (NativeMethods.IsWindowVisible(h)) NativeMethods.ShowWindowAsync(h, SW_HIDE);
         }
 
@@ -1098,6 +1106,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             if (ShowDockOn && !AutoHideOn && IsHandleCreated) ReserveBottom();
             if (bigger && IsHandleCreated) BeginInvoke(new Action(RefreshIcons));
             Invalidate();
+            if (IsHandleCreated) Redraw(); // a layered window ignores Invalidate
         }
 
         public DockForm()
@@ -1195,6 +1204,11 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             Motion.Refresh();
             ThemeFade.Switch(Theme.Read()); // redraws everything when light/dark changed
             Wallpapers.Sync();
+            fpLast = null;
+            // A setting may have moved the work area (taskbar size or auto-hide, another app bar): place the dock again now,
+            // as the 30 s full rebuild used to within half a minute.
+            if (dragItem == null && !PopAnim.Busy) FitCanvas();
+            else lastFullRebuild = DateTime.MinValue; // mid-drag or animation: the next 2 s refresh rebuilds and refits in full
             Redraw();
         }
 
@@ -1248,11 +1262,13 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         {
             if (m.Msg == 0x02E0) // WM_DPICHANGED: the window is laid out by FitCanvas, not by the suggested rectangle
             {
-                try { VsyncDriver.DisplaysChanged(); FitCanvas(); Redraw(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                displayVersion++;
+                try { VsyncDriver.DisplaysChanged(); TaskbarControl.ForgetTrays(); FitCanvas(); Redraw(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 return;
             }
             if (m.Msg == 0x0312) { int id = m.WParam.ToInt32(); if (id == HK_TOGGLE) { if (kbIndex >= 0) KbExit(); else KbEnter(); } else KbKey(id); return; }
             if (dockReserved && m.Msg == (int)Win32.RegisterWindowMessage("MacDockDockBar") && IsHandleCreated) { BeginInvoke(new Action(() => PopAnim.WhenStill(UpdateReservation))); } // Search covering the screen sends this mid-animation
+            if (m.Msg == 0x001A || m.Msg == 0x007E || m.Msg == 0x02E0) displayVersion++; // settings, displays, scale: work areas may differ
             if (m.Msg == 0x001A) { BeginInvoke(new Action(OnSystemSettingChanged)); }
             if (m.Msg == (int)TaskbarCreatedMsg && IsHandleCreated) { BeginInvoke(new Action(OnExplorerRestarted)); }
             base.WndProc(ref m);
@@ -1347,15 +1363,20 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             dirty.Intersect(new Rectangle(0, 0, Width, Height));
             if (dirty.Width <= 0 || dirty.Height <= 0) return;
             Perf.Count("dock.redraw-tiles");
-            using (Graphics g = surface.BeginRegion(dirty))
+            Graphics g = null;
+            Perf.Run("dock.tiles:begin", () => g = surface.BeginRegion(dirty));
+            using (g)
             {
                 g.SetClip(dirty);
-                DrawDock(g);
+                RectangleF cull = dirty; cull.Offset(0, -dy); // DrawDock moves everything down by dy
+                Perf.Run("dock.tiles:draw", () => DrawDock(g, cull));
             }
-            surface.Present(Handle, Left, Top, 255, dirty);
+            Perf.Run("dock.tiles:present", () => surface.Present(Handle, Left, Top, 255, dirty));
         }
 
-        void DrawDock(Graphics g)
+        // "cull": only part of the dock is being repainted (clipped to it); items that draw nothing inside it are skipped.
+        // Their draws would be fully clipped anyway, so the pixels are the same.
+        void DrawDock(Graphics g, RectangleF? cull = null)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             // Icons are stored at IconSource px and pre-scaled per drawn size (DrawIcon). High-quality bilinear
@@ -1384,6 +1405,15 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 for (int i = 0; i < items.Count; i++)
                 {
                     Item it = items[i];
+                    if (cull.HasValue && it != dragItem)
+                    {
+                        // Everything this item draws: the icon in its rect, the drop highlight around it, the running dot
+                        // down to the pill's bottom edge, and the divider to its left.
+                        float sep = (Gap + GroupGap) / 2f + Px(2);
+                        var ext = RectangleF.FromLTRB(it.Rect.Left - Math.Max(sep, Px(8)), Math.Min(it.Rect.Top, pillRect.Top) - Px(8),
+                                                      it.Rect.Right + Px(8), Math.Max(it.Rect.Bottom, pillRect.Bottom) + Px(8));
+                        if (!ext.IntersectsWith(cull.Value)) continue;
+                    }
 
                     if (it.SepBefore && i > 0)
                     {
@@ -1586,6 +1616,28 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 UpdateCombine();
             }
 
+            // Settled, with the pointer off the dock: no icon would move, magnify or be hovered this tick and nothing would be
+            // drawn, so the per-frame pass (arrays, springs, layout) is skipped; it ran 16 times a second while idle. Taken only
+            // when every icon is exactly at rest: a slide, bounce or launch started from elsewhere still gets the full pass.
+            if (!wasBusy && hoverIndex < 0 && pressItem == null && dragItem == null && kbIndex < 0 && dropIndex < 0 && popup == null
+                && preview == null && !ClientRectangle.Contains(local) && hideSpring.IsSettled(away ? 1 : 0, 0.003) && AllAtRest())
+            {
+                Perf.Count("dock.step-idle");
+                hideSpring.Snap(away ? 1 : 0);
+                smoothX = local.X; smoothTk = System.Diagnostics.Stopwatch.GetTimestamp(); clock.Reset();
+                if ((DateTime.UtcNow - speedAt).TotalMilliseconds >= 80)
+                {
+                    cursorSlow = Math.Abs(local.X - speedPt.X) + Math.Abs(local.Y - speedPt.Y) < 4;
+                    speedPt = local; speedAt = DateTime.UtcNow;
+                    if (!cursorSlow) hoverSince = DateTime.UtcNow;
+                }
+                if (away && hideSpring.Value >= 0.999) Hide();
+                if (vsync.Active) vsync.Sleep();
+                animTimer.Interval = 50;
+                if (!animTimer.Enabled) animTimer.Start();
+                return;
+            }
+
             int n = items.Count;
             double[] ones = new double[n];
             for (int i = 0; i < n; i++) ones[i] = 1;
@@ -1713,6 +1765,17 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 animTimer.Interval = 50;
                 if (!animTimer.Enabled) animTimer.Start();
             }
+        }
+
+        // Every icon at its resting size and place, not bouncing, launching or waiting to take focus (settled springs are
+        // snapped to exact values, so exact comparisons hold after one full idle pass).
+        bool AllAtRest()
+        {
+            foreach (Item it in items)
+                if (it.Goal != 1 || it.ScaleSpring.Value != 1 || it.ScaleSpring.Velocity != 0 || it.Shift.Value != 0 || it.Shift.Velocity != 0
+                    || it.BounceHeight != 0 || it.BounceVelocity != 0 || it.LaunchStart != DateTime.MinValue || it.FocusUntil != DateTime.MinValue
+                    || it.RefocusAt != DateTime.MinValue) return false;
+            return true;
         }
 
         // Bouncing ball. While an app is launching, rounds of bounces repeat until its window appears.
@@ -1954,6 +2017,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
         void EndDrag()
         {
+            fpLast = null; // the order on screen changed: the next refresh builds
             Item moved = dragItem;
             dragItem = null;
             pressItem = null;
@@ -2057,6 +2121,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         // After sleep, unlock or a display change: re-place the dock, hide the taskbar again and redraw.
         internal void Reassert()
         {
+            TaskbarControl.ForgetTrays(); // a display change can add or remove a taskbar
             if (hideTaskbar) TaskbarControl.EnsureHidden();
             Genie.Abort(); // an effect in flight was laid out for the old display
             UpdateReservation(); // moves the reserved strip to the display that is main now
@@ -2082,9 +2147,12 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             }
             int width = Math.Min(area.Width, (int)Math.Ceiling(total + 2 * PadX + CanvasSlack));
             Rectangle bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - FormHeight, width, FormHeight);
-            if (Bounds == bounds) return;
+            // The items are laid out again here, even when the window keeps its bounds (the scale can change alone): the idle
+            // Step skips layout while nothing moves, so a size, scale or screen change must not wait for the pointer.
+            if (Bounds == bounds) { LayoutItems(); return; }
             if (bounds.Y == Top && bounds.Height == Height) CarryPicture(bounds);
             Bounds = bounds;
+            LayoutItems();
         }
 
         // The dock gets wider or narrower (a minimized window's tile, an app opening): Windows would show the old picture
@@ -2129,6 +2197,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             Program.Mark = "RebuildItems:config";
             // For the first two minutes the dock is up many icons are still loading: it shows placeholders and swaps them in, never waits.
             iconWaitMs = Visible && (DateTime.Now - startedAt).TotalSeconds < 120 ? 0 : items.Count == 0 ? 600 : 150;
+            int scanV = System.Threading.Thread.VolatileRead(ref DockScan.Version); // before the snapshot: a scan landing mid-build is seen next time
             DockScan.Snap snap = DockScan.Latest;
             bool reloaded = false;
             if (snap != null && snap.ConfigStamp != DateTime.MinValue && snap.ConfigStamp != configStamp)
@@ -2139,6 +2208,22 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 ApplyDockMode();
             }
             Program.Mark = "RebuildItems:taskbar"; if (hideTaskbar) TaskbarControl.EnsureHidden();
+
+            // The 2 s refresh rebuilt the whole list (~10 ms) only to find, nearly always, that nothing had changed. When no
+            // input of the build has changed since the last one (see QuietFp), it stops here. Anything it cannot see cheaply
+            // keeps building as before (QuietDirty), and the 5-minute full rebuild still runs.
+            Program.Mark = "RebuildItems:fingerprint";
+            QuietFp fp = snap != null ? TakeFp(snap, scanV) : null;
+            if (quietRefresh && !reloaded && fp != null && (DateTime.UtcNow - lastFullRebuild).TotalSeconds < 300 && fp.Same(fpLast) && !QuietDirty())
+            {
+                SurfaceUac(snap.Running);
+                if (fp.MinOn) MinimizedDock.Fill(snap.Running.Values.SelectMany(v => v)); // pictures of windows not in front, for a later minimize
+                refreshTimer.Interval = items.Any(i => i.LaunchStart != DateTime.MinValue || i.FocusUntil != DateTime.MinValue) ? 500 : 2000;
+                Perf.Count("dock.rebuild-skipped");
+                Program.Mark = "idle (after RebuildItems, skipped)";
+                return;
+            }
+            buildIconDue = DateTime.MaxValue; buildIconMiss = false; buildMinWaiting = false;
 
             // Open windows come from the background scan (DockScan): enumerating them here could block on a frozen app.
             Program.Mark = "RebuildItems:enum"; var swp = Stopwatch.StartNew(); Dictionary<string, List<IntPtr>> running = DockScan.RunningCopy(); Program.Slow("RebuildItems.EnumerateRunningWindows", swp); swp.Restart();
@@ -2187,11 +2272,12 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     if (icons.Count < 2) continue;
                     var si = new Item { Kind = Kind.Split, Section = 1, Members = mem, Label = string.Join(" + ", names.ToArray()), Handles = grp,
                         Target = "split|" + string.Join("|", grp.Select(x => x.ToInt64().ToString()).ToArray()) };
-                    si.Icon = SnapGroups.Compose(icons);
+                    si.Icon = SplitTile(si.Target, icons);
                     list.Add(si);
                 }
             }
             catch (Exception ex) { Program.Log(ex); }
+            foreach (string gone in splitTiles.Keys.Where(k => !list.Any(x => x.Kind == Kind.Split && x.Target == k)).ToList()) splitTiles.Remove(gone);
             list.AddRange(rightItems);
 
             // Dock widgets (Settings > Widgets): live tiles between the apps and the minimized windows.
@@ -2223,7 +2309,8 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                             var ttl = new System.Text.StringBuilder(256); Win32.GetWindowText(h, ttl, ttl.Capacity);
                             var mi = new Item { Kind = Kind.Minimized, Section = 3, Target = "min|" + h.ToInt64(), Handles = new List<IntPtr> { h },
                                 Label = ttl.Length > 0 ? ttl.ToString() : (owner != null ? owner.Label : "Window") };
-                            mi.Icon = MinimizedDock.Tile(h, owner != null ? owner.Icon : null) ?? Logo();
+                            mi.Icon = MinimizedDock.Tile(h, owner != null ? owner.Icon : null) ?? (minLogo != null && minLogo.Width == IconSource ? minLogo : (minLogo = Logo())); // one kept logo: same picture, same object
+                            if (MinimizedDock.Waiting(h)) buildMinWaiting = true;
                             list.Add(mi);
                         }
                 }
@@ -2236,12 +2323,24 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 list.Add(NewItem(Kind.Trash, RecycleBin.Target, null, null, 3, running));
 
             // The 2 s refresh used to lay out and repaint the whole dock every time (463 slow rebuilds a day, up to 3.2 s).
-            // When the rebuilt list shows exactly what is on screen, keep the items on screen and skip the layout and repaint.
-            // Scans, new icons and settings changes rebuild in full as before; so does this refresh at least every 30 s.
-            if (quietRefresh && !reloaded && (DateTime.UtcNow - lastFullRebuild).TotalSeconds < 30 && SameAsShown(list))
+            // When the rebuilt list shows exactly what is on screen, keep the items on screen and skip the layout and repaint;
+            // when only pictures changed (a minimized window's new snapshot, a folder's icons), swap them in and repaint just
+            // those tiles. Every tile's picture is compared by object (they are kept and reused while unchanged), except
+            // widgets, which repaint themselves. Scans, settings changes and anything else rebuild in full as before; so does
+            // this refresh every 5 minutes, as a safety net (it was every 30 s: ~120 full layouts and repaints an hour).
+            List<int> repainted;
+            if (quietRefresh && !reloaded && (DateTime.UtcNow - lastFullRebuild).TotalSeconds < 300 && SameAsShown(list, out repainted))
             {
                 refreshTimer.Interval = items.Any(i => i.LaunchStart != DateTime.MinValue || i.FocusUntil != DateTime.MinValue) ? 500 : 2000;
-                Perf.Count("dock.rebuild-unchanged");
+                if (repainted.Count > 0)
+                {
+                    var changed = new List<Item>();
+                    foreach (int i in repainted) { items[i].Icon = list[i].Icon; items[i].Members = list[i].Members; changed.Add(items[i]); }
+                    Perf.Count("dock.rebuild-pictures");
+                    RedrawTiles(changed);
+                }
+                else Perf.Count("dock.rebuild-unchanged");
+                FpCommit(fp, list);
                 Program.Mark = "idle (after RebuildItems, unchanged)";
                 return;
             }
@@ -2300,14 +2399,17 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 }
             if (slid) { LayoutItems(); animTimer.Interval = 16; if (!animTimer.Enabled) animTimer.Start(); }
             Program.Mark = "RebuildItems:redraw"; Redraw();
+            FpCommit(fp, list);
             Program.Mark = "idle (after RebuildItems)";
         }
 
-        // True when a freshly built list would draw the same dock as the items on screen: same items in the same order, the
-        // same icons, labels, windows and dividers. Tiles that are re-made on every build (split groups, minimized windows,
-        // widgets, app folders) are compared by what they show, not by bitmap; widgets update themselves every second.
-        bool SameAsShown(List<Item> list)
+        // True when a freshly built list would lay out the same dock as the items on screen: same items in the same order,
+        // labels, windows, dividers and folder or group members. "pictures" lists the items whose picture alone differs
+        // (compared by object: icons, folder, split and minimized tiles are kept and reused while unchanged); widgets are
+        // left out, they repaint themselves every second.
+        bool SameAsShown(List<Item> list, out List<int> pictures)
         {
+            pictures = new List<int>();
             if (list.Count != items.Count) return false;
             for (int i = 0; i < list.Count; i++)
             {
@@ -2316,11 +2418,112 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                     || a.Label != b.Label || a.Aumid != b.Aumid || (a.WinIcon == null) != (b.WinIcon == null)) return false;
                 bool div = a.Entry != null && a.Entry.SepBefore;
                 if (div != b.Div) return false;
-                bool remade = a.Kind == Kind.Split || a.Kind == Kind.Minimized || a.Kind == Kind.Widget || a.Kind == Kind.AppFolder;
-                if (!remade && !ReferenceEquals(a.Icon, b.Icon)) return false;
                 if (!a.Handles.SequenceEqual(b.Handles)) return false;
+                if (!SameMembers(a.Members, b.Members)) return false;
+                if (a.Kind != Kind.Widget && !ReferenceEquals(a.Icon, b.Icon)) pictures.Add(i);
             }
             return true;
+        }
+
+        // Everything a quiet rebuild reads, as counters and references (cheap to take: ~0.1 ms). Two equal fingerprints
+        // mean the build would produce what is on screen. Inputs and where they are counted:
+        //   open windows, Recycle Bin, file stamps, dock.txt stamp ... DockScan.Version (each changed snapshot)
+        //   minimized state, titles, tile filter of each window ...... Win (hashed here, polled)
+        //   window moves and resizes (snap layouts) .................. Genie.GeomVersion; focus (z-order) when 2+ snap candidates
+        //   minimized window pictures ................................ MinimizedDock.Version
+        //   Start-menu apps; web-app lookups; icons .................. AppDirectory.Version; webLookupVersion; iconVersion
+        //   settings; entries; items on screen; icon size; displays .. SetCfg.Version; references; IconSource; displayVersion
+        // Not counted, so QuietDirty keeps building: icon refresh due, an icon or picture still missing, a folder icon retry,
+        // the first 15 s after a new window (its app id and window icon arrive late), and no window events at all.
+        sealed class QuietFp
+        {
+            public int Scan, Cfg, AppDir, Min, Web, Icon, Geom, Fg, Display, IconSrc, ItemCount;
+            public object Entries, Items; public bool MinOn; public long Win;
+            public bool Same(QuietFp o)
+            {
+                return o != null && Scan == o.Scan && Cfg == o.Cfg && AppDir == o.AppDir && Min == o.Min && Web == o.Web && Icon == o.Icon
+                    && Geom == o.Geom && Fg == o.Fg && Display == o.Display && IconSrc == o.IconSrc && MinOn == o.MinOn && Win == o.Win
+                    && ReferenceEquals(Entries, o.Entries) && ReferenceEquals(Items, o.Items) && ItemCount == o.ItemCount;
+            }
+        }
+        QuietFp fpLast;
+        static int webLookupVersion;
+        int iconVersion, displayVersion;
+        DateTime nextIconDue = DateTime.MaxValue, buildIconDue = DateTime.MaxValue;
+        bool iconMissPending, buildIconMiss, minWaiting, buildMinWaiting; int lastBuildTick;
+        List<string> shownFolders = new List<string>();
+        readonly System.Text.StringBuilder fpTitle = new System.Text.StringBuilder(256);
+
+        QuietFp TakeFp(DockScan.Snap snap, int scanV)
+        {
+            bool minOn = MinimizedDock.On;
+            var f = new QuietFp
+            {
+                Scan = scanV, Cfg = SetCfg.Version, AppDir = AppDirectory.Version, Min = System.Threading.Thread.VolatileRead(ref MinimizedDock.Version),
+                Web = System.Threading.Thread.VolatileRead(ref webLookupVersion), Icon = iconVersion,
+                Geom = System.Threading.Thread.VolatileRead(ref Genie.GeomVersion),
+                Fg = SnapGroups.LastCandidates >= 2 ? System.Threading.Thread.VolatileRead(ref Genie.FgVersion) : 0,
+                Display = displayVersion, IconSrc = IconSource, MinOn = minOn, Entries = entries, Items = items, ItemCount = items.Count
+            };
+            const long P = 1099511628211L; long w = unchecked((long)14695981039346656037UL);
+            foreach (var kv in snap.Running)
+                foreach (IntPtr h in kv.Value)
+                {
+                    bool ic = NativeMethods.IsIconic(h);
+                    int bits = (ic ? 1 : 0) | (Native.IsZoomed(h) ? 2 : 0);
+                    if (minOn && (ic || MinimizedDock.Expected(h)) && !StageManager.Owns(h))
+                    {
+                        bits |= 4;
+                        fpTitle.Length = 0; Win32.GetWindowText(h, fpTitle, fpTitle.Capacity);
+                        for (int i = 0; i < fpTitle.Length; i++) w = unchecked((w ^ fpTitle[i]) * P);
+                    }
+                    w = unchecked((w ^ h.ToInt64()) * P); w = unchecked((w ^ bits) * P);
+                }
+            f.Win = w;
+            return f;
+        }
+
+        bool QuietDirty()
+        {
+            if (DateTime.UtcNow >= nextIconDue) return true;                                  // the 10-minute icon refresh
+            if (iconMissPending && unchecked(Environment.TickCount - lastBuildTick) >= 2000) return true; // a stand-in icon is showing
+            if (minWaiting) return true;                                                      // a minimized window has no picture yet
+            foreach (string f in shownFolders) if (FolderArt.Due(f)) return true;             // a folder icon retry
+            if (unchecked(Environment.TickCount - DockScan.NewHandleTick) < 15000) return true; // a new window: app id and icon come late
+            if (!Genie.HooksAlive) return true;                                               // no window events: always build
+            return false;
+        }
+
+        // A build finished: its inputs are the baseline the next quiet refresh compares against.
+        void FpCommit(QuietFp fp, List<Item> list)
+        {
+            if (fp != null) { fp.Items = items; fp.ItemCount = items.Count; fp.Icon = iconVersion; }
+            fpLast = fp;
+            nextIconDue = buildIconDue; iconMissPending = buildIconMiss; minWaiting = buildMinWaiting;
+            lastBuildTick = Environment.TickCount;
+            shownFolders = list.Where(x => x.Kind == Kind.Folder).Select(x => x.Target).ToList();
+        }
+
+        static bool SameMembers(List<Item> a, List<Item> b)
+        {
+            if (a == null || b == null) return (a == null) == (b == null);
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!string.Equals(a[i].Target, b[i].Target, StringComparison.OrdinalIgnoreCase) || a[i].Label != b[i].Label || !ReferenceEquals(a[i].Icon, b[i].Icon)) return false;
+            return true;
+        }
+
+        // A snap group's tile, composed once for its windows and their icons and reused while both stay the same, so the
+        // 2 s refresh can tell an unchanged group by its picture object.
+        readonly Dictionary<string, KeyValuePair<List<Bitmap>, Bitmap>> splitTiles = new Dictionary<string, KeyValuePair<List<Bitmap>, Bitmap>>();
+        static Bitmap minLogo;
+        Bitmap SplitTile(string target, List<Bitmap> icons)
+        {
+            KeyValuePair<List<Bitmap>, Bitmap> hit;
+            if (splitTiles.TryGetValue(target, out hit) && hit.Key.Count == icons.Count && hit.Key.Zip(icons, ReferenceEquals).All(x => x)) return hit.Value;
+            Bitmap tile = SnapGroups.Compose(icons);
+            splitTiles[target] = new KeyValuePair<List<Bitmap>, Bitmap>(new List<Bitmap>(icons), tile);
+            return tile;
         }
 
         void AddEntryItem(List<Item> list, Entry e, Dictionary<string, List<IntPtr>> running, HashSet<string> pinnedApps)
@@ -2416,6 +2619,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 }
                 catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 lock (CmdCache) { CmdCache[pid] = r; CmdPending.Remove(pid); }
+                System.Threading.Interlocked.Increment(ref webLookupVersion);
             });
             return "";
         }
@@ -2456,6 +2660,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     lock (AppLnkCache) { AppLnkCache[name] = scanned; AppLnkPending.Remove(name); }
+                    System.Threading.Interlocked.Increment(ref webLookupVersion);
                 });
                 return null;
             }
@@ -2951,6 +3156,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
         // Re-reads every icon, e.g. after the icon pack changed.
         public void RefreshIcons()
         {
+            iconVersion++; fpLast = null;
             foreach (Bitmap b in iconCache.Values) b.Dispose();
             iconCache.Clear();
             items = new List<Item>(); // drop references to the disposed bitmaps before rebuilding
@@ -3511,6 +3717,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                         iconStamp[key] = new KeyValuePair<long, DateTime>(stamp, DateTime.UtcNow);
                         IconWorker.Request(this, key, it, disk, true, 0);
                     }
+                    if (iconStamp.TryGetValue(key, out st) && st.Value.AddMinutes(10) < buildIconDue) buildIconDue = st.Value.AddMinutes(10);
                 }
                 if (it.Kind == Kind.Folder && FolderArt.RetryDue(it.Target)) IconWorker.Request(this, key, it, false, true, 0);
                 return bmp;
@@ -3526,6 +3733,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 iconStamp[key] = new KeyValuePair<long, DateTime>(DockScan.Stamp(it.Target), DateTime.UtcNow);
                 return bmp;
             }
+            buildIconMiss = true; // a stand-in is showing: keep building until the real icon arrives
             if (it.Kind == Kind.Folder) return FolderColor.Apply(it.Target, FolderArt.Draw(IconSource));
             return placeholder ?? (placeholder = Tile(Logo()));
         }
@@ -3535,6 +3743,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
 
         void IconReady(string key, Bitmap bmp)
         {
+            iconVersion++;
             iconCache[key] = bmp; // a replaced bitmap is left to the GC: an item on screen may still draw it
             iconStamp[key] = new KeyValuePair<long, DateTime>(DockScan.Stamp(key.StartsWith("@") ? null : key), DateTime.UtcNow);
             // Icons finish in bursts: one rebuild for the lot, not one each (they added up to seconds of blocked UI).

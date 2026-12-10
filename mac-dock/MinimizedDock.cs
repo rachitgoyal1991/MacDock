@@ -23,6 +23,16 @@ namespace MacDock
         static readonly Dictionary<IntPtr, Bitmap> composed = new Dictionary<IntPtr, Bitmap>();
 
         public static bool On { get { return SetCfg.GetBool("minimize-to-dock", true); } }
+        public static int Version; // bumped whenever a window's picture changes (the dock's quiet refresh compares it)
+        // Still owed a picture: none yet, and fewer than 3 failed reads (a window drawn all black, or protected, never gives
+        // one; it must not keep the dock rebuilding every 2 s). UI thread only, like FromDwm.
+        static readonly Dictionary<IntPtr, int> misses = new Dictionary<IntPtr, int>();
+        public static bool Waiting(IntPtr h)
+        {
+            lock (shots) if (composed.ContainsKey(h)) return false;
+            int n; return !misses.TryGetValue(h, out n) || n < 3;
+        }
+        static void Missed(IntPtr h) { int n; misses.TryGetValue(h, out n); misses[h] = n + 1; }
 
         // With the genie effect the tile's slot is made before the window flies into it ("expected": the window may not be
         // minimized yet), its picture stays hidden while the effect draws that window, and tiles stay in the order the
@@ -56,7 +66,7 @@ namespace MacDock
                 {
                     Bitmap old; if (shots.TryGetValue(hwnd, out old)) old.Dispose();
                     shots[hwnd] = small;
-                    composed.Remove(hwnd);
+                    composed.Remove(hwnd); System.Threading.Interlocked.Increment(ref Version);
                 }
                 if (Native.IsIconic(hwnd)) Save(hwnd);
             }
@@ -82,6 +92,7 @@ namespace MacDock
                         Bitmap old; if (shots.TryGetValue(hwnd, out old)) old.Dispose(); else if (quiet) Program.Log("MINDOCK snapshot of front window " + hwnd + " " + w + "x" + h);
                         shots[hwnd] = small;
                         composed.Remove(hwnd); // rebuilt on next use; the old tile may still be on screen, so it is not disposed here
+                        System.Threading.Interlocked.Increment(ref Version);
                     }
                     if (Native.IsIconic(hwnd)) Save(hwnd);
                     if (!quiet) { var d = DockForm.Instance; if (d != null && d.IsHandleCreated) d.BeginInvoke((Action)d.RebuildSoon); }
@@ -284,7 +295,7 @@ namespace MacDock
                 Rectangle all = SystemInformation.VirtualScreen;
                 host = new OffScreen { Bounds = new Rectangle(all.Left - 2000, all.Top, 160, 160) };
                 THUMBSIZE src;
-                if (DwmRegisterThumbnail(host.Handle, hwnd, out thumb) != 0 || DwmQueryThumbnailSourceSize(thumb, out src) != 0 || src.cx < 40 || src.cy < 40) { done(); return; }
+                if (DwmRegisterThumbnail(host.Handle, hwnd, out thumb) != 0 || DwmQueryThumbnailSourceSize(thumb, out src) != 0 || src.cx < 40 || src.cy < 40) { Missed(hwnd); done(); return; }
                 float s = Math.Min(160f / src.cx, 160f / src.cy);
                 int w = Math.Max(1, (int)(src.cx * s)), h = Math.Max(1, (int)(src.cy * s));
                 host.Show();
@@ -304,11 +315,11 @@ namespace MacDock
                             IntPtr dc = g.GetHdc();
                             try { ok = PrintWindow(host.Handle, dc, 2 /*PW_RENDERFULLCONTENT*/); } finally { g.ReleaseHdc(dc); }
                         }
-                        if (!ok || Blank(shot)) { shot.Dispose(); return; } // tried again on a later rebuild
+                        if (!ok || Blank(shot)) { shot.Dispose(); Missed(hwnd); return; } // tried again on a later rebuild
                         lock (shots)
                         {
                             if (shots.ContainsKey(hwnd)) { shot.Dispose(); return; }
-                            shots[hwnd] = shot; composed.Remove(hwnd);
+                            shots[hwnd] = shot; composed.Remove(hwnd); System.Threading.Interlocked.Increment(ref Version);
                         }
                         Save(hwnd);
                         dock.RebuildSoon();
@@ -360,7 +371,7 @@ namespace MacDock
                 foreach (IntPtr h in new List<IntPtr>(shots.Keys))
                     if (!Native.IsWindow(h))
                     {
-                        shots[h].Dispose(); shots.Remove(h); composed.Remove(h); tried.Remove(h); wait.Remove(h);
+                        shots[h].Dispose(); shots.Remove(h); composed.Remove(h); tried.Remove(h); wait.Remove(h); misses.Remove(h); System.Threading.Interlocked.Increment(ref Version);
                         try { if (Directory.Exists(cache)) foreach (string f in Directory.GetFiles(cache, h.ToInt64() + "_*.png")) File.Delete(f); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     }
         }

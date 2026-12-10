@@ -484,7 +484,7 @@ namespace MacDock
         readonly Dictionary<string, RectangleF> iconRects = new Dictionary<string, RectangleF>();
         readonly uint self;
 
-        static int volumePercent;
+        static volatile int volumePercent;
 
         Surface surface;
         MenuPopup popup;
@@ -755,12 +755,7 @@ namespace MacDock
                 SystemInfo.UpdateFast();
                 // The level only draws the sound icon's waves: no Core Audio call (it re-finds the default device each second)
                 // while that icon is hidden.
-                if (!BarLayout.Hidden().Contains("sound"))
-                {
-                    float volume = Audio.Volume;
-                    volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
-                    mutedNow = volume >= 0 && Audio.Muted; // read here, not on every tick: each read is a call into the audio service
-                }
+                if (!BarLayout.Hidden().Contains("sound")) ReadVolumeSoon();
             }
             if (tick % 50 == 1) { PollBluetooth(); PollLinks(); }
             if (tick % 15 == 0) PollPrivacy();
@@ -800,7 +795,40 @@ namespace MacDock
             }
         }
 
-        static bool mutedNow;
+        static volatile bool mutedNow;
+
+        // Level and mute are calls into the audio service (and re-find the default device each second): they run on one
+        // long-lived worker, not the UI thread, which only compares the result in its redraw key a tick later. One thread,
+        // not pool threads: Audio keeps its device enumerator per thread.
+        static System.Threading.AutoResetEvent volumeWanted;
+        static void ReadVolumeSoon()
+        {
+            if (volumeWanted == null)
+            {
+                volumeWanted = new System.Threading.AutoResetEvent(false);
+                var t = new System.Threading.Thread(() =>
+                {
+                    while (true)
+                    {
+                        volumeWanted.WaitOne();
+                        try
+                        {
+                            Perf.Bg("bar.volume", () =>
+                            {
+                                float volume = Audio.Volume;
+                                bool muted = volume >= 0 && Audio.Muted;
+                                volumePercent = volume < 0 ? 0 : (int)Math.Round(volume * 100);
+                                mutedNow = muted;
+                            });
+                        }
+                        catch (Exception ex) { DockLog.Swallowed(ex); }
+                    }
+                }) { IsBackground = true, Name = "bar volume" };
+                t.SetApartmentState(System.Threading.ApartmentState.MTA);
+                t.Start();
+            }
+            volumeWanted.Set();
+        }
 
         // Resting on the Control Center icon with nothing open: its glass is captured now, so the click opens it sooner.
         // Only for the first PrefetchRestMs of a rest (a pointer parked there for hours would otherwise re-capture the screen

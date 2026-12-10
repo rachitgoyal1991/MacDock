@@ -314,9 +314,15 @@ namespace MacDock
         [ThreadStatic] static string endpointId;
         [ThreadStatic] static int checkedAt;
 
+        // Bumped by SetDefault: each thread keeps its own endpoint (the bar reads it on a worker), and all must look again.
+        static int defaultGen;
+        [ThreadStatic] static int seenGen;
+
         static IAudioEndpointVolume Endpoint()
         {
-            if (endpoint != null && unchecked(Environment.TickCount - checkedAt) < 1000) return endpoint;
+            int gen = System.Threading.Volatile.Read(ref defaultGen);
+            if (endpoint != null && gen == seenGen && unchecked(Environment.TickCount - checkedAt) < 1000) return endpoint;
+            seenGen = gen;
             try
             {
                 IMMDevice device;
@@ -373,6 +379,7 @@ namespace MacDock
                 var policy = (IPolicyConfig)new PolicyConfigCom();
                 for (int role = 0; role < 3; role++) policy.SetDefaultEndpoint(deviceId, role);
                 checkedAt = unchecked(Environment.TickCount - 1000);
+                System.Threading.Interlocked.Increment(ref defaultGen);
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }

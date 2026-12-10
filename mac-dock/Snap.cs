@@ -48,9 +48,12 @@ namespace MacDock
 
         static List<List<IntPtr>> known = new List<List<IntPtr>>();
 
+        public static int LastCandidates; // windows that passed the snapped-window test in the last Find
+
         public static List<List<IntPtr>> Find(List<IntPtr> ordered)
         {
             var groups = new List<List<IntPtr>>();
+            int candidates = 0;
             var byScreen = new Dictionary<string, List<KeyValuePair<IntPtr, Rectangle>>>();
             foreach (IntPtr h in ordered)
             {
@@ -68,7 +71,7 @@ namespace MacDock
                     if (!edge) continue;
                     List<KeyValuePair<IntPtr, Rectangle>> l;
                     if (!byScreen.TryGetValue(s.DeviceName, out l)) byScreen[s.DeviceName] = l = new List<KeyValuePair<IntPtr, Rectangle>>();
-                    l.Add(new KeyValuePair<IntPtr, Rectangle>(h, b));
+                    l.Add(new KeyValuePair<IntPtr, Rectangle>(h, b)); candidates++;
                 }
                 catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             }
@@ -96,6 +99,7 @@ namespace MacDock
                 foreach (var c in chosen) g.Add(c.Key);
                 groups.Add(g);
             }
+            LastCandidates = candidates;
             return groups;
         }
 

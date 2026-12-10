@@ -99,13 +99,48 @@ namespace MacDock
         // (PaintBars), the time shows minutes, weather and charge change slowly.
         bool SlowCompact { get { return compact == Compact.Media && BarsOnly || compact == Compact.Time || compact == Compact.Weather || compact == Compact.Charging; } }
 
+        // What the resting compact pill shows, as a number (plus the data object it came from), for the pills with a cheap
+        // exact key; long.MinValue for every other state, which keeps the age-based pace.
+        long paintedKey = long.MinValue; object paintedOf;
+        long RestKey(out object of)
+        {
+            of = null;
+            if (!CompactShown) return long.MinValue;
+            long k = CompactValue(out of);
+            return k == long.MinValue ? k : k * 64 + (int)compact; // which pill is part of the key
+        }
+
+        long CompactValue(out object of)
+        {
+            of = null;
+            switch (compact)
+            {
+                case Compact.Time: { DateTime n = DateTime.Now; return n.Hour * 60 + n.Minute; }
+                case Compact.Charging: return SystemInfo.BatteryPercent;
+                case Compact.Weather:
+                    Weather w = WeatherFeed.Current;
+                    if (w == null) return long.MinValue;
+                    of = w;
+                    return (long)w.Temp * 100000 + w.Code * 2 + (w.Day ? 1 : 0);
+                default: return long.MinValue;
+            }
+        }
+
         bool RestDue
         {
             get
             {
                 double age = IslandTime.Now - lastPaint;
                 if (PrivacyActive || HubLive) return age >= 0.24;
-                if (CompactShown) return age >= (SlowCompact ? 1.0 : 0.32); // counters with seconds need the quick pace
+                if (CompactShown)
+                {
+                    // Time, weather and charge pills: repainted when what they show changes (seen within one ~110 ms tick), with
+                    // a repaint every 3 s anyway for anything outside the key (a setting, the theme). They were repainted every
+                    // second, ~3,600 times an hour, mostly with nothing new.
+                    object of; long k = RestKey(out of);
+                    if (k != long.MinValue) return age >= 3 || k != paintedKey || !ReferenceEquals(of, paintedOf);
+                    return age >= (SlowCompact ? 1.0 : 0.32); // counters with seconds need the quick pace
+                }
                 if (mode != Mode.Idle) return age >= 0.45;
                 return PomoActive && age >= 1;
             }

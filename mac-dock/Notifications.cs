@@ -236,14 +236,17 @@ namespace MacDock
         // An app was just uninstalled: leave it out now and read the list again at the next Refresh.
         public static void Forget(string id)
         {
-            lock (Names) { Apps.RemoveAll(a => a.Value == id); Names.Remove(id); }
+            lock (Names) { Apps.RemoveAll(a => a.Value == id); Names.Remove(id); Version++; }
             startMenuChanged = true;
         }
+
+        public static volatile int Version; // bumped whenever the list changes (the dock's quiet refresh compares it)
 
         static void Apply(List<KeyValuePair<string, string>> list)
         {
             lock (Names)
             {
+                Version++;
                 Names.Clear();
                 Apps.Clear();
                 foreach (KeyValuePair<string, string> app in list)

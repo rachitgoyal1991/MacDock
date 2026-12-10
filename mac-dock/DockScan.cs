@@ -22,7 +22,13 @@ namespace MacDock
             public Dictionary<string, long> Stamps;
             public DateTime ConfigStamp;
             public string Sig;
+            public HashSet<IntPtr> Handles = new HashSet<IntPtr>(); // every running window in this snapshot
         }
+
+        // Bumped each time a snapshot that differs from the last one is published (the dock's quiet refresh compares it),
+        // and the time a window not in the previous snapshot last appeared (its app id and icon can arrive a little later).
+        public static int Version;
+        public static int NewHandleTick = unchecked(Environment.TickCount - 60000);
 
         static volatile Snap latest;
         static int scanStart; static volatile bool scanning;
@@ -49,11 +55,11 @@ namespace MacDock
         public static void ScanNow(string cfg)
         {
             configPath = cfg;
-            var t = new Thread(() => { try { var s = Scan(); lock (wake) if (latest == null || latest.Sig == "") latest = s; } catch (Exception ex) { Program.Log(ex); } });
+            var t = new Thread(() => { try { var s = Scan(); lock (wake) if (latest == null || latest.Sig == "") { latest = s; Interlocked.Increment(ref Version); } } catch (Exception ex) { Program.Log(ex); } });
             t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
             if (t.Join(500)) return;
             var f = new Snap { Running = new Dictionary<string, List<IntPtr>>(StringComparer.OrdinalIgnoreCase), Kinds = new Dictionary<string, Kind?>(StringComparer.OrdinalIgnoreCase), Stamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase), Sig = "" };
-            lock (wake) if (latest == null) latest = f;
+            lock (wake) if (latest == null) { latest = f; Interlocked.Increment(ref Version); }
             Program.Log("DockScan: first scan still running, starting from cached app details");
         }
 
@@ -74,7 +80,11 @@ namespace MacDock
                         latest = s;
                         if (sw.ElapsedMilliseconds >= 1000) Program.Log("SLOW DockScan (background, dock unaffected) " + sw.ElapsedMilliseconds + " ms");
                         if (old == null || old.Sig != s.Sig || old.TrashFull != s.TrashFull || old.ConfigStamp != s.ConfigStamp || !SameStamps(old, s))
+                        {
+                            if (old == null || s.Handles.Any(h => !old.Handles.Contains(h))) NewHandleTick = Environment.TickCount;
+                            Interlocked.Increment(ref Version);
                             if (ui.IsHandleCreated) ui.BeginInvoke(changed);
+                        }
                     }
                     catch (Exception ex) { Program.Log(ex); }
                 }
@@ -94,6 +104,7 @@ namespace MacDock
             {
                 var s = new Snap();
                 s.Running = DockForm.EnumerateRunningWindows();
+                foreach (var kv in s.Running) foreach (IntPtr h in kv.Value) s.Handles.Add(h);
                 long now = Environment.TickCount;
                 if (trashAt == 0 || now - trashAt > 3000) { trashFull = RecycleBin.IsFull(); trashAt = now == 0 ? 1 : now; } // looks at every drive, so not on every scan
                 s.TrashFull = trashFull;

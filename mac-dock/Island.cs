@@ -578,7 +578,13 @@ namespace MacDock
             else if (settled && !dirty && frame >= 3 && content == null && BarsOnly && !RestDue) PaintBars();
             // !landed: the springs can reach their target (or hit the idle clamp) in the very step that settles them, and
             // without this last paint the window keeps the in-between shape (an oval, or a wide strip behind the dot).
-            else if (dirty || !settled || !landed || content != null || frame < 3 || LoopDue || RestDue) Redraw(cached);
+            else if (dirty || !settled || !landed || content != null || frame < 3 || LoopDue || RestDue)
+            {
+                // Why the island repaints, counted in the PERF line (island.why:...), so idle repaints can be traced.
+                if (mode == Mode.Idle)
+                    Perf.Count("island.why:" + (dirty ? "dirty" : !settled ? "moving" : !landed ? "landing" : content != null ? "content" : frame < 3 ? "first" : LoopDue ? "loop" : "rest-" + compact));
+                Redraw(cached);
+            }
             if (settled) { PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
             if (perf != null) { perf.Frame(0); if (still) { perf.End(vsyncDt); perf = null; } }
             Pace(settled ? null : tabMoving ? "tabs" : editing ? EditKind() : slid ? "swipe" : cached ? "open/resize, cached" : mode == Mode.Idle ? "close" : effects ? "effects" : "content moving");
@@ -649,8 +655,11 @@ namespace MacDock
 
         // ---------- drawing ----------
 
-        // "cached": the panel is only changing size, so its content is blitted from the cache instead of drawn.
-        void Redraw(bool cached = false)
+        // "cached": the panel is only changing size, so its content is blitted from the cache instead of drawn. Timed as
+        // "island.paint" (inside island.tick when the tick paints).
+        void Redraw(bool cached = false) { Perf.Run("island.paint", () => PaintIsland(cached)); }
+
+        void PaintIsland(bool cached)
         {
             if (!IsHandleCreated) return;
             Perf.Count("island.redraw");
@@ -658,6 +667,7 @@ namespace MacDock
             if (surface == null) surface = IslandCfg.NewSurface(WinW, WinH);
             float us = IslandCfg.Scale;
             double paintStart = IslandTime.Now;
+            object keyOf; long key = RestKey(out keyOf); // what this paint shows, read before drawing it
             loopDrawn = false;
             barsRect = RectangleF.Empty;
 
@@ -797,6 +807,7 @@ namespace MacDock
             if (!noPresent) surface.Present(Handle, Left, Top, 255, pixels);
             lastPaint = IslandTime.Now;
             paintCost = frameCost = lastPaint - paintStart;
+            paintedKey = key; paintedOf = keyOf;
         }
 
         static Color A(Color c, int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, c.A * alpha / 255)), c); }

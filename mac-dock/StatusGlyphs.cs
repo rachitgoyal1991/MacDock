@@ -132,7 +132,7 @@ namespace MacDock
         // 18 px wide: speaker with 0-3 waves by level (unused ones faint), or red with a slash when muted.
         static void DrawVolume(Graphics g, float x)
         {
-            bool muted = Audio.Muted;
+            bool muted = mutedNow; // kept by the volume worker: no audio-service call while drawing
             Color c = muted ? Color.FromArgb(255, 105, 97) : Ink;
             const float cy = MidY;
             if (muted) x += 2;
