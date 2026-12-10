@@ -1,4 +1,4 @@
-// Island extras: Pomodoro, water and stand-up reminders, volume HUD, Caps/Num Lock toast, and the Focus tab.
+﻿// Island extras: Pomodoro, water and stand-up reminders, volume HUD, Caps/Num Lock toast, and the Focus tab.
 // Settings keys (dock.txt): island-pomo-focus, island-pomo-break, island-water, island-water-goal, island-water-every,
 // island-stand, island-stand-every, island-locks, island-volume. Water count: island-water-count "yyyyMMdd:n".
 
@@ -93,6 +93,40 @@ namespace MacDock
 
         static IEndpointVol ep;
         static DateTime fetched = DateTime.MinValue;
+
+        // The island's volume pop-up polls ~7 times a second; each read is two calls into the audio service (~1.6 ms), so
+        // they run on one long-lived worker (the endpoint above is used from that thread only). Latest returns the last
+        // reading at once and asks for a fresh one; a change shows one poll later (~50-140 ms).
+        static volatile bool hasReading, readOk, readMuted; static float readLevel; static readonly object readGate = new object();
+        static System.Threading.AutoResetEvent wanted;
+        public static bool Latest(out float level, out bool muted)
+        {
+            if (wanted == null)
+            {
+                wanted = new System.Threading.AutoResetEvent(true);
+                var t = new System.Threading.Thread(() =>
+                {
+                    Perf.NameThread("IslandVolume");
+                    while (true)
+                    {
+                        wanted.WaitOne();
+                        try
+                        {
+                            Perf.Bg("island.volume", () =>
+                            {
+                                float l; bool m; bool ok = Read(out l, out m);
+                                lock (readGate) { readLevel = l; readMuted = m; readOk = ok; hasReading = true; }
+                            });
+                        }
+                        catch (Exception ex) { Program.Log(ex); }
+                    }
+                }) { IsBackground = true, Name = "island volume" };
+                t.SetApartmentState(System.Threading.ApartmentState.MTA);
+                t.Start();
+            }
+            wanted.Set();
+            lock (readGate) { level = readLevel; muted = readMuted; return hasReading && readOk; }
+        }
 
         public static bool Read(out float level, out bool muted)
         {
@@ -366,9 +400,12 @@ namespace MacDock
         void CheckExtras()
         {
             DateTime now = DateTime.Now;
+            long lap = Perf.Now();
             if (!pollStarted) StartPoller();
             CheckHub();
+            lap = Perf.Lap("island.extras:hub", lap);
             CheckBrightness();
+            lap = Perf.Lap("island.extras:brightness", lap);
 
             int d = dnd;
             if (d >= 0 && d != lastDnd)
@@ -389,9 +426,12 @@ namespace MacDock
                     else if (num != lastNum) ShowToast("Num Lock", num ? "On" : "Off", num ? Color.FromArgb(255, 214, 10) : Color.White, 2, -1, 1.8, num ? "number.fill" : "number", null);
                 }
                 lastCaps = caps; lastNum = num;
+                lap = Perf.Lap("island.extras:locks", lap);
 
                 float vol; bool muted;
-                if (MasterVol.Read(out vol, out muted))
+                bool read = MasterVol.Latest(out vol, out muted);
+                lap = Perf.Lap("island.extras:volume", lap);
+                if (read)
                 {
                     if (!volInit) { volInit = true; lastVol = vol; lastMuted = muted; }
                     else if (Math.Abs(vol - lastVol) > 0.004f || muted != lastMuted)
@@ -406,6 +446,7 @@ namespace MacDock
             // Pomodoro, water and stand-up are time based: checked once a second.
             if ((now - lastExtras).TotalMilliseconds < 1000) return;
             lastExtras = now;
+            Perf.Lap("island.extras:to-timers", lap);
 
             FocusClock.Check();
             PomoState ended = FocusClock.Ended;

@@ -1328,6 +1328,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         {
             if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
             Perf.Count("dock.redraw");
+            long lap = Perf.Now();
             if (surface == null || surface.Width != Width || surface.Height != Height)
             {
                 if (surface != null) surface.Dispose();
@@ -1336,13 +1337,17 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
             using (Graphics g = surface.Begin())
             {
-                DrawDock(g);
+                lap = Perf.Lap("dock.redraw:begin", lap);
+                DrawDock(g, null, true);
+                lap = Perf.Now();
             }
             // The live blur is the pill's exact shape, including its slide out of sight.
-            RectangleF glass = pillRect; glass.Offset(0, (float)(hideSpring.Value * HideDistance));
+            RectangleF glass = PillDrawn((float)(hideSpring.Value * HideDistance)); // where DrawPill put it, in whole pixels
             LiveBlur.Set(this, new GlassShape(RectangleF.Inflate(glass, -0.5f, -0.5f), PillRadius));
             LiveBlur.Wide(this);
+            lap = Perf.Lap("dock.redraw:blur", lap);
             surface.Present(Handle, Left, Top);
+            Perf.Lap("dock.redraw:present", lap);
         }
 
         // A widget tile changes about once a second (the Activity graph): repaint and send only those tiles' squares, not the
@@ -1376,8 +1381,9 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
         // "cull": only part of the dock is being repainted (clipped to it); items that draw nothing inside it are skipped.
         // Their draws would be fully clipped anyway, so the pixels are the same.
-        void DrawDock(Graphics g, RectangleF? cull = null)
+        void DrawDock(Graphics g, RectangleF? cull = null, bool timed = false)
         {
+            long lap = timed ? Perf.Now() : 0;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             // Icons are stored at IconSource px and pre-scaled per drawn size (DrawIcon). High-quality bilinear
             // pre-filters when shrinking and costs about half of bicubic, which keeps hover animation light.
@@ -1386,8 +1392,60 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             Typography.Prepare(g);
             g.TranslateTransform(0, (float)(hideSpring.Value * HideDistance));
 
-            // Glass pill, same material as the bar and panels: a faint cool tint, a soft sheen that fades
-            // downward, and a thin rim that is brightest along the top edge (the specular highlight).
+            DrawPill(g);
+            if (timed) lap = Perf.Lap("dock.redraw:pill", lap);
+            DrawDockItems(g, cull, timed, lap);
+        }
+
+        // The pill changes width on every frame of a magnify; drawing it (~5 ms) and its rim (~6 ms: a new width misses the
+        // rim cache) cost ~12 ms a frame. It is drawn once at a narrow width and stretched: the two rounded ends are copied
+        // and one column of the straight middle is repeated across, which is the same picture (the tint, sheen and rim
+        // only change from top to bottom there). Whole device pixels, like the rim always was.
+        Bitmap pillRef; string pillRefKey; int pillCap;
+        // The pill as DrawPill places it (whole device pixels), for the live blur behind it to match it exactly.
+        RectangleF PillDrawn(float dy)
+        {
+            return new RectangleF((float)Math.Round(pillRect.Left), (float)Math.Round(pillRect.Top + dy), (float)Math.Round(pillRect.Width), (float)Math.Round(pillRect.Height));
+        }
+        void DrawPill(Graphics g)
+        {
+            int h = (int)Math.Round(pillRect.Height), r = PillRadius, w = (int)Math.Round(pillRect.Width);
+            // The rounded end plus the deepest the rim reaches inside the edge (30 px at 3.14 per px, the light table's).
+            int cap = r + (int)Math.Ceiling(30 / (3.14 / Math.Max(0.5f, Sc)) + 1) + 4;
+            float dx, dy;
+            using (Matrix m = g.Transform) { float[] t = m.Elements; if (t[0] != 1 || t[1] != 0 || t[2] != 0 || t[3] != 1) { DrawPillShape(g, pillRect); return; } dx = t[4]; dy = t[5]; }
+            if (w < 2 * cap + 8) { DrawPillShape(g, pillRect); return; }
+            string key = h + " " + r + " " + Sc + " " + GlassRim.On;
+            if (pillRef == null || pillRefKey != key)
+            {
+                if (pillRef != null) pillRef.Dispose();
+                int rw = 2 * cap + 8;
+                pillRef = new Bitmap(rw + 4, h + 4, PixelFormat.Format32bppPArgb);
+                using (Graphics pg = Graphics.FromImage(pillRef))
+                {
+                    pg.SmoothingMode = SmoothingMode.AntiAlias;
+                    pg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    pg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    DrawPillShape(pg, new RectangleF(2, 2, rw, h));
+                }
+                pillRefKey = key; pillCap = cap;
+            }
+            int x0 = (int)Math.Round(pillRect.Left + dx) - 2, y0 = (int)Math.Round(pillRect.Top + dy) - 2;
+            int end = pillCap + 2, H = pillRef.Height, mid = w + 4 - 2 * end;
+            GraphicsState st = g.Save();
+            g.ResetTransform();
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(pillRef, new Rectangle(x0, y0, end, H), 0, 0, end, H, GraphicsUnit.Pixel);
+            g.DrawImage(pillRef, new Rectangle(x0 + end, y0, mid, H), end + 2, 0, 1, H, GraphicsUnit.Pixel);
+            g.DrawImage(pillRef, new Rectangle(x0 + end + mid, y0, end, H), pillRef.Width - end, 0, end, H, GraphicsUnit.Pixel);
+            g.Restore(st);
+        }
+
+        // Glass pill, same material as the bar and panels: a faint cool tint, a soft sheen that fades
+        // downward, and a thin rim that is brightest along the top edge (the specular highlight).
+        void DrawPillShape(Graphics g, RectangleF pillRect)
+        {
             using (GraphicsPath pill = RoundedRect(pillRect, PillRadius))
             using (var baseFill = new SolidBrush(Color.FromArgb(70, 40, 48, 62))) // translucent tint; nothing sits underneath
             using (var sheen = new LinearGradientBrush(pillRect, Color.FromArgb(38, 255, 255, 255), Color.FromArgb(8, 255, 255, 255), LinearGradientMode.Vertical))
@@ -1398,6 +1456,10 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 g.FillPath(sheen, pill);
                 if (!GlassRim.Around(g, pillRect, PillRadius, 1f, Sc)) g.DrawPath(rim, pill);
             }
+        }
+
+        void DrawDockItems(Graphics g, RectangleF? cull, bool timed, long lap)
+        {
 
             using (var dot = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
             using (var sepPen = new Pen(Color.FromArgb(90, 255, 255, 255)))
@@ -1445,6 +1507,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     DrawIcon(g, dragItem, r);
                 }
             }
+            if (timed) lap = Perf.Lap("dock.redraw:icons", lap);
 
             if (hoverIndex >= 0 && hoverIndex < items.Count)
             {
@@ -1465,6 +1528,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 using (var tb = new SolidBrush(Color.White))
                     g.DrawStringAA(Typography.Safe(shown), Typography.FontFor(labelFont, Typography.Safe(shown)), tb, new RectangleF(x, y, w, h), Typography.Format(StringAlignment.Center));
             }
+            if (timed) Perf.Lap("dock.redraw:label", lap);
         }
 
         // While a folder's fan is open its dock slot turns into a dark tile with a chevron (click it to fold the fan back);
@@ -1489,16 +1553,67 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         // The resized copies belong to the item alone (drawn only here), so they can be freed at once.
         static void DropScaled(Item it) { foreach (Bitmap b in it.Scaled.Values) b.Dispose(); it.Scaled.Clear(); }
 
+        // Timed by path (PERF dock.icon:...): which kind of draw the icons' time goes to.
+        string iconPath;
         void DrawIcon(Graphics g, Item it, RectangleF r)
         {
-            if (it.Kind == Kind.Minimized && it.Handles.Count > 0 && MinimizedDock.Hidden(it.Handles[0])) return; // its window is flying
+            long t = Perf.Now(); iconPath = "exact";
+            DrawIcon0(g, it, r);
+            Perf.Lap("dock.icon:" + iconPath, t);
+        }
+
+        void DrawIcon0(Graphics g, Item it, RectangleF r)
+        {
+            if (it.Kind == Kind.Minimized && it.Handles.Count > 0 && MinimizedDock.Hidden(it.Handles[0])) { iconPath = "hidden"; return; } // its window is flying
             int sz = (int)Math.Round(Math.Min(r.Width, r.Height));
+            long tg = Perf.Now();
             Bitmap icon = it.Kind == Kind.Minimized || it.Kind == Kind.Widget ? it.Icon : IconGlass.Of(it.Icon); // window pictures and widgets keep their look
-            if (icon == null || sz < 4 || sz > 320) { if (icon != null) g.DrawImage(icon, r); return; }
-            if (it.ScaledFrom != icon) { DropScaled(it); it.ScaledFrom = icon; }
+            Perf.Lap("dock.icon-glass", tg);
+            if (icon == null || sz < 4 || sz > 320) { iconPath = "unscaled"; if (icon != null) g.DrawImage(icon, r); return; }
+            // A widget's copies are made with high-quality bilinear (~1.2 ms), not bicubic (~3-5 ms): the Activity graph is a new
+            // picture every second, so its copy is remade then and on each new size of a magnify. Widgets that don't change
+            // (most) are drawn from their copy (~0.06 ms) like app icons. Magnified past the 128 px tile: bicubic, to stay sharp.
+            if (it.Kind == Kind.Widget)
+            {
+                iconPath = "widget";
+                if (it.ScaledFrom != icon) { DropScaled(it); it.ScaledFrom = icon; }
+                Bitmap wb;
+                if (!it.Scaled.TryGetValue(sz, out wb))
+                {
+                    iconPath = "widget-make";
+                    if (it.Scaled.Count > 64) DropScaled(it);
+                    wb = new Bitmap(sz, sz, PixelFormat.Format32bppPArgb);
+                    using (Graphics bg = Graphics.FromImage(wb))
+                    {
+                        bg.InterpolationMode = sz > icon.Width ? InterpolationMode.HighQualityBicubic : InterpolationMode.HighQualityBilinear;
+                        bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        bg.DrawImage(icon, new Rectangle(0, 0, sz, sz));
+                    }
+                    it.Scaled[sz] = wb;
+                }
+                g.DrawImage(wb, new Rectangle((int)Math.Round(r.Left + (r.Width - sz) / 2f), (int)Math.Round(r.Top + (r.Height - sz) / 2f), sz, sz));
+                return;
+            }
+            if (it.ScaledFrom != icon) { if (it.ScaledFrom != null) Perf.Count("dock.icon-drop"); DropScaled(it); it.ScaledFrom = icon; }
             Bitmap b;
+            // In motion (a magnify passes through ~45 sizes per icon), a size not made yet is drawn from the nearest one that
+            // is (a few pixels of this surface's bilinear scaling, for one frame) instead of a high-quality resize from the
+            // source (~5-10 ms each, several per frame after a start). The exact size is made once the dock comes to rest.
+            if (wasBusy && !it.Scaled.ContainsKey(sz) && it.Scaled.Count > 0)
+            {
+                Bitmap near = null; int best = int.MaxValue;
+                foreach (var kv in it.Scaled) { int d = Math.Abs(kv.Key - sz) * 2 + (kv.Key < sz ? 1 : 0); if (d < best) { best = d; near = kv.Value; } } // ties: the larger one
+                if (near != null && best <= 24)
+                {
+                    Perf.Count("dock.icon-near"); iconPath = "near";
+                    g.DrawImage(near, new Rectangle((int)Math.Round(r.Left + (r.Width - sz) / 2f), (int)Math.Round(r.Top + (r.Height - sz) / 2f), sz, sz));
+                    return;
+                }
+            }
             if (!it.Scaled.TryGetValue(sz, out b))
             {
+                long miss = Perf.Now(); iconPath = "miss";
+                Perf.Count(it.Kind == Kind.Widget ? "dock.icon-miss:widget" : it.Kind == Kind.Minimized ? "dock.icon-miss:minimized" : "dock.icon-miss:app");
                 if (it.Scaled.Count > 64) DropScaled(it);
                 b = new Bitmap(sz, sz, PixelFormat.Format32bppPArgb);
                 using (Graphics bg = Graphics.FromImage(b))
@@ -1508,6 +1623,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                     bg.DrawImage(icon, new Rectangle(0, 0, sz, sz));
                 }
                 it.Scaled[sz] = b;
+                Perf.Lap("dock.icon-scale", miss);
             }
             g.DrawImage(b, new Rectangle((int)Math.Round(r.Left + (r.Width - sz) / 2f), (int)Math.Round(r.Top + (r.Height - sz) / 2f), sz, sz));
         }
@@ -1565,7 +1681,9 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         // Runs each tick: reads the cursor, eases each icon toward its target size, and redraws only when something moved.
         void Step()
         {
+            long lap = Perf.Now();
             if (hideTaskbar) TaskbarControl.EnsureHidden(); // Explorer can re-show it at any time
+            lap = Perf.Lap("dock.step:taskbar", lap);
 
             // Dock switched off and already out of sight: nothing to poll, draw or react to until it is switched on again.
             if (!ShowDockOn && !Visible)
@@ -1575,10 +1693,12 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 return;
             }
 
-            if (++fullscreenTick % 5 == 0) Fullscreen.Update(); // ~4 times a second is plenty
-            if (fullscreenTick % 5 == 0) hideForApp = HideForFrontApp();
+            lap = Perf.Now();
+            if (++fullscreenTick % 5 == 0) { Fullscreen.Update(); lap = Perf.Lap("dock.step:fullscreen", lap); } // ~4 times a second is plenty
+            if (fullscreenTick % 5 == 0) { hideForApp = HideForFrontApp(); lap = Perf.Lap("dock.step:front-app", lap); }
             bool autoAway = !ShowDockOn || ((AutoHideOn || hideForApp) && AutoHideAway()); // auto-hide polls the cursor; off, it costs nothing
             bool away = Fullscreen.Active || autoAway;
+            lap = Perf.Lap("dock.step:auto-hide", lap);
 
             if (!Visible)
             {
@@ -1593,6 +1713,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 return;
             }
 
+            lap = Perf.Now();
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
             Point local = PointToClient(new Point(p.X, p.Y));
@@ -1615,6 +1736,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 ContinueDrag();
                 UpdateCombine();
             }
+            lap = Perf.Lap("dock.step:input", lap);
 
             // Settled, with the pointer off the dock: no icon would move, magnify or be hovered this tick and nothing would be
             // drawn, so the per-frame pass (arrays, springs, layout) is skipped; it ran 16 times a second while idle. Taken only
@@ -1635,8 +1757,10 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 if (vsync.Active) vsync.Sleep();
                 animTimer.Interval = 50;
                 if (!animTimer.Enabled) animTimer.Start();
+                Perf.Lap("dock.step:idle", lap);
                 return;
             }
+            lap = Perf.Lap("dock.step:idle-test", lap);
 
             int n = items.Count;
             double[] ones = new double[n];
@@ -1711,6 +1835,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             }
             else hideSpring.Snap(hideTarget);
             wasBusy = busy;
+            lap = Perf.Lap("dock.step:springs", lap);
 
             // Cursor speed gate: under 4 px over the last ~80 ms counts as resting; fast sweeps restart the hover delay.
             if ((DateTime.UtcNow - speedAt).TotalMilliseconds >= 80)
@@ -1748,9 +1873,11 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             else if (hover >= 0 && preview == null && popup == null && dragItem == null && pressItem == null &&
                      ((DateTime.UtcNow - hoverSince).TotalMilliseconds > (items[hover].Kind == Kind.Folder ? 120 : SystemInformation.MouseHoverTime) || (DateTime.UtcNow - lastPreviewClose).TotalMilliseconds < 120) && cursorSlow && items[hover].Key != hoverMute)
                 { if (HoverOpens(items[hover])) ShowPreview(items[hover]); else hoverSince = DateTime.MaxValue; }
+            lap = Perf.Lap("dock.step:hover-preview", lap);
             LayoutItems();
+            lap = Perf.Lap("dock.step:layout", lap);
 
-            if (busy || hoverChanged) Redraw();
+            if (busy || hoverChanged) { Redraw(); lap = Perf.Lap("dock.step:redraw", lap); }
             if (away && hideSpring.Value >= 0.999)
             {
                 Hide(); // fully out of sight: stop drawing and stop catching clicks
@@ -2167,7 +2294,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 g.CompositingMode = CompositingMode.SourceCopy;
                 g.DrawImage(surface.Bitmap, new Rectangle(Left - to.Left, 0, Width, Height), 0, 0, Width, Height, GraphicsUnit.Pixel);
             }
-            RectangleF glass = pillRect; glass.Offset(Left - to.Left, (float)(hideSpring.Value * HideDistance));
+            RectangleF glass = PillDrawn((float)(hideSpring.Value * HideDistance)); glass.Offset(Left - to.Left, 0);
             LiveBlur.Set(this, new GlassShape(RectangleF.Inflate(glass, -0.5f, -0.5f), PillRadius));
             LiveBlur.Wide(this);
             surface.Dispose();

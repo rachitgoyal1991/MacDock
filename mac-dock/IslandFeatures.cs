@@ -73,6 +73,10 @@ namespace MacDock
 
         double CompactW { get { return compact == Compact.Media && PillLyrics != null ? 340 : compact == Compact.None ? IdleW : Math.Min(300, IdleH * (compact == Compact.Weather ? 3.4 : compact == Compact.Time ? 3.6 : compact == Compact.Media ? 4.6 : compact == Compact.Timer ? 4.05 : 5.2)); } }
         bool CompactShown { get { return mode == Mode.Idle && compact != Compact.None; } }
+        // The compact pill's trailing text and the clock (made once: a new format on every paint went to the finalizer).
+        static readonly StringFormat CompactFar = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+        static readonly StringFormat CompactCenter = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+
 
         // Leading glyph (or album art) and a trailing value, like the real island's compact activities.
         bool DrawCompact(Graphics g, RectangleF pill, int alpha)
@@ -80,7 +84,7 @@ namespace MacDock
             if (compact == Compact.None) { liveGlyph = null; return false; }
             float h = pill.Height, cy = pill.Top + h / 2f, lead = pill.Left + h / 2f + 2, gs = (h - 8) / 24f;
             var trail = new RectangleF(pill.Left + h + 2, pill.Top, pill.Width - h - 12, h + 1);
-            var fmt = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+            StringFormat fmt = CompactFar;
             string glyph = null, text = null;
             Color c = Color.White;
             switch (compact)
@@ -90,7 +94,7 @@ namespace MacDock
                     glyph = "target"; c = Color.FromArgb(48, 209, 88);
                     text = Typography.Safe(LiveActivity.Detail.Length > 0 && LiveActivity.Detail.Length <= 12 ? LiveActivity.Detail : LiveActivity.Percent + "%"); break;
                 case Compact.Time:
-                    fmt.Alignment = StringAlignment.Center;
+                    fmt = CompactCenter;
                     using (var tb = new SolidBrush(A(Color.White, alpha))) g.DrawStringAA(DateTime.Now.ToString("h:mm"), nameFont, tb, new RectangleF(pill.Left, pill.Top, pill.Width, h + 1), fmt);
                     return true;
                 case Compact.Media:

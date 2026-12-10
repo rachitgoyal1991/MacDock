@@ -187,7 +187,7 @@ namespace MacDock
                 gc0[0] = g0; gc0[1] = g1; gc0[2] = g2;
                 double wall = (now - at0).TotalMilliseconds, used = (cpu - cpu0).TotalMilliseconds;
                 cpu0 = cpu; at0 = now;
-                string top = string.Join("; ", j.Where(kv => !kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Us).Take(24)
+                string top = string.Join("; ", j.Where(kv => !kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Us).Take(60)
                     .Select(kv => kv.Key + " n=" + kv.Value.N + " >50ms=" + kv.Value.Over50 + " total=" + kv.Value.Us / 1000 + "ms max=" + kv.Value.Max + "ms"));
                 string bg = string.Join("; ", j.Where(kv => kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Us).Take(12)
                     .Select(kv => kv.Key.Substring(3) + " n=" + kv.Value.N + " cpu=" + kv.Value.Us / 1000 + "ms"));
