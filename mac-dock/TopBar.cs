@@ -725,12 +725,17 @@ namespace MacDock
         void Tick()
         {
             tick++;
+            long lap = Perf.Now();
             Rectangle screen = BarScreen().Bounds;
             if (screen.Width != Width || screen.Left != Left) Reposition();
+            lap = Perf.Lap("bar.tick:screen", lap);
 
             SyncVisibility();
+            lap = Perf.Lap("bar.tick:visibility", lap);
             // Step aside while a fullscreen app is in front (the dock does the same).
-            if (FullscreenStep()) return;
+            bool stepAside = FullscreenStep();
+            lap = Perf.Lap("bar.tick:fullscreen", lap);
+            if (stepAside) return;
 
             // While a panel, menu or Search is moving: no polling and no repaint between its frames (they cost 5-15 ms).
             bool moving = PopAnim.Busy;
@@ -746,27 +751,34 @@ namespace MacDock
                 return;
             }
 
+            lap = Perf.Now();
             if (tick % 600 == 0)
             {
                 ThemeFade.Switch(Theme.Read());
+                lap = Perf.Lap("bar.poll:theme", lap);
             }
             if (tick % 5 == 0)
             {
-                SystemInfo.UpdateFast();
+                SystemInfo.UpdateFastSoon(); // read on a worker; the redraw check sees the values on a later tick
+                lap = Perf.Lap("bar.poll:fast", lap);
                 // The level only draws the sound icon's waves: no Core Audio call (it re-finds the default device each second)
                 // while that icon is hidden.
                 if (!BarLayout.Hidden().Contains("sound")) ReadVolumeSoon();
+                lap = Perf.Lap("bar.poll:volume", lap);
             }
-            if (tick % 50 == 1) { PollBluetooth(); PollLinks(); }
-            if (tick % 15 == 0) PollPrivacy();
-            if (tick % 5 == 0) PollWeatherItem();
+            if (tick % 50 == 1) { PollBluetooth(); lap = Perf.Lap("bar.poll:bluetooth", lap); PollLinks(); lap = Perf.Lap("bar.poll:links", lap); }
+            if (tick % 15 == 0) { PollPrivacy(); lap = Perf.Lap("bar.poll:privacy", lap); }
+            if (tick % 5 == 0) { PollWeatherItem(); lap = Perf.Lap("bar.poll:weather", lap); }
             if (tick % 5 == 0)
             {
                 bool xd = SetCfg.GetBool("stats-disk", false), xn = SetCfg.GetBool("stats-net", false), xt = SetCfg.GetBool("stats-temp", false);
                 SystemInfo.PollSlow(tick % 50 == 0, xd, xn, xt); // on a worker: listing the adapters can take ~300 ms
                 if (SetCfg.GetBool("stats-weather", false)) SystemInfo.UpdateWeather();
+                lap = Perf.Lap("bar.poll:slow", lap);
             }
+            lap = Perf.Lap("bar.tick:polls-rest", lap);
             UpdateForeground();
+            lap = Perf.Lap("bar.tick:foreground", lap);
 
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
@@ -779,20 +791,57 @@ namespace MacDock
             }
             hoverTitle = hover;
             if (Visible) HoverPrivacy(local);
-            PrefetchUnder(local);
+            lap = Perf.Lap("bar.tick:hover", lap);
+            PrefetchUnderTimed(local);
+            lap = Perf.Now();
             if (popup != null && hover >= 0 && hover != openMenu) OpenMenu(hover); // slide between menus like macOS
 
-            // Only values that are drawn belong in the key: CPU and RAM change on almost every poll, and with their readouts
-            // switched off they made the bar repaint twice a second for nothing.
-            bool showCpu = SetCfg.GetBool("stats-cpu", true), showRam = SetCfg.GetBool("stats-ram", true);
-            string key = string.Join("|", DateTime.Now.ToString("ddd d MMM h:mm tt"), appName, hoverTitle, openMenu,
-                showCpu ? SystemInfo.Cpu : -1, showRam ? SystemInfo.Ram : -1, SystemInfo.BatteryPercent, SystemInfo.Charging, SystemInfo.OnAc,
-                SystemInfo.Net, ScreenCapture.RecKey, ExtraStatsKey(), Feed.Unread, volumePercent, TrayIcons.BarOn ? TrayIcons.Cached.Count : -1, TrayIcons.Arrow, TrayIcons.Collapsible, TrayIcons.Collapsed, BtState, StatusKey(), PrivacyText(), weatherKey);
-            if (key != lastKey && (Visible || barMode == BarMode.Always))
+            bool changed = (Visible || barMode == BarMode.Always) && BarChanged(); // hidden: nothing is noted, so showing it repaints what changed
+            lap = Perf.Lap("bar.tick:check", lap);
+            if (changed)
             {
-                lastKey = key;
+                lastKey = "drawn";
                 Redraw();
+                Perf.Lap("bar.tick:redraw", lap);
             }
+        }
+
+        void PrefetchUnderTimed(Point local) { long t = Perf.Now(); PrefetchUnder(local); Perf.Lap("bar.tick:prefetch", t); }
+
+        // Whether anything the bar draws changed since the last repaint. Only values that are drawn count: CPU and RAM change
+        // on almost every poll, and with their readouts off they made the bar repaint twice a second for nothing.
+        // Values that can change on any tick (the minute, the app in front, hover, open menu, system readouts, worker results)
+        // are compared as plain fields every tick. The part built from settings and slower polls (extra readouts, status
+        // glyphs, privacy text, tray settings) is a string rebuilt only every 5th tick, when those polls run, or when a
+        // setting changes; building all of it on every tick (~9 a second) cost ~15 locked settings reads, culture date
+        // formatting and a 23-value string join. lastKey == null (set by many callers) still forces a repaint.
+        string slowKey; int slowCfg = int.MinValue, slowTick = int.MinValue;
+        bool kShowCpu, kShowRam, kTrayOn;
+        long kMinute; string kApp, kRec, kWeather, kSlow; object kPrivacy;
+        int kHover, kMenu, kCpu, kRam, kBattery, kUnread, kVolume, kBt, kTray; bool kCharging, kOnAc, kMuted; NetKind kNet;
+
+        bool BarChanged()
+        {
+            int cfg = SetCfg.Version;
+            if (slowKey == null || cfg != slowCfg || tick % 5 == 0 || unchecked(tick - slowTick) >= 5)
+            {
+                slowCfg = cfg; slowTick = tick;
+                kShowCpu = SetCfg.GetBool("stats-cpu", true); kShowRam = SetCfg.GetBool("stats-ram", true); kTrayOn = TrayIcons.BarOn;
+                slowKey = string.Join("|", kShowCpu, kShowRam, ExtraStatsKey(), kTrayOn, TrayIcons.Arrow, TrayIcons.Collapsible, TrayIcons.Collapsed, StatusKey(), PrivacyText());
+            }
+            long minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute; // the clock and date show minutes at most
+            int cpu = kShowCpu ? SystemInfo.Cpu : -1, ram = kShowRam ? SystemInfo.Ram : -1, tray = kTrayOn ? TrayIcons.Cached.Count : -1;
+            string rec = ScreenCapture.RecKey;
+            object privacy = privacyUses;
+            bool same = lastKey != null && minute == kMinute && appName == kApp && hoverTitle == kHover && openMenu == kMenu
+                && cpu == kCpu && ram == kRam && SystemInfo.BatteryPercent == kBattery && SystemInfo.Charging == kCharging && SystemInfo.OnAc == kOnAc
+                && SystemInfo.Net == kNet && rec == kRec && Feed.Unread == kUnread && volumePercent == kVolume && mutedNow == kMuted && tray == kTray
+                && BtState == kBt && weatherKey == kWeather && ReferenceEquals(privacy, kPrivacy) && slowKey == kSlow;
+            if (same) return false;
+            kMinute = minute; kApp = appName; kHover = hoverTitle; kMenu = openMenu; kCpu = cpu; kRam = ram; kBattery = SystemInfo.BatteryPercent;
+            kCharging = SystemInfo.Charging; kOnAc = SystemInfo.OnAc; kNet = SystemInfo.Net; kRec = rec; kUnread = Feed.Unread; kVolume = volumePercent;
+            kMuted = mutedNow; kTray = tray; kBt = BtState; kWeather = weatherKey; kPrivacy = privacy; kSlow = slowKey;
+            return true;
         }
 
         static volatile bool mutedNow;

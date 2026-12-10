@@ -14,7 +14,7 @@ namespace MacDock
 {
     static class Perf
     {
-        sealed class Job { public int N, Over50; public long Ms, Max; }
+        sealed class Job { public int N, Over50; public long Us, Max; } // total in microseconds, max in ms
 
         static readonly object gate = new object();
         static Dictionary<string, Job> jobs = new Dictionary<string, Job>();
@@ -34,19 +34,31 @@ namespace MacDock
             try { work(); }
             finally
             {
-                Record(name, (Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency);
+                Record(name, (Stopwatch.GetTimestamp() - t0) * 1000000 / Stopwatch.Frequency);
                 if (Program.Mark == name) Program.Mark = before;
             }
         }
 
-        static void Record(string name, long ms)
+        // us: microseconds. Runs are summed exactly: most UI jobs take well under a millisecond, and rounding each run to
+        // whole milliseconds counted them as nothing.
+        static void Record(string name, long us)
         {
+            long ms = us / 1000;
             lock (gate)
             {
                 Job j;
                 if (!jobs.TryGetValue(name, out j)) jobs[name] = j = new Job();
-                j.N++; j.Ms += ms; if (ms > j.Max) j.Max = ms; if (ms > 50) j.Over50++;
+                j.N++; j.Us += us; if (ms > j.Max) j.Max = ms; if (ms > 50) j.Over50++;
             }
+        }
+
+        // Times parts of a job without wrapping each in a lambda: long t = Perf.Now(); ...; t = Perf.Lap("x:part", t);
+        public static long Now() { return Stopwatch.GetTimestamp(); }
+        public static long Lap(string name, long since)
+        {
+            long now = Stopwatch.GetTimestamp();
+            Record(name, (now - since) * 1000000 / Stopwatch.Frequency);
+            return now;
         }
 
         // Work off the UI thread, timed in CPU of the thread running it (Windows counts that in clock ticks of ~15.6 ms, so
@@ -62,7 +74,7 @@ namespace MacDock
             GetThreadTimes(t, out c, out e, out k0, out u0);
             bgDepth++;
             try { work(); }
-            finally { bgDepth--; GetThreadTimes(t, out c, out e, out k1, out u1); Record("bg." + name, (k1 - k0 + u1 - u0) / 10000); }
+            finally { bgDepth--; GetThreadTimes(t, out c, out e, out k1, out u1); Record("bg." + name, (k1 - k0 + u1 - u0) / 10); }
         }
 
         public static void Count(string name)
@@ -175,10 +187,10 @@ namespace MacDock
                 gc0[0] = g0; gc0[1] = g1; gc0[2] = g2;
                 double wall = (now - at0).TotalMilliseconds, used = (cpu - cpu0).TotalMilliseconds;
                 cpu0 = cpu; at0 = now;
-                string top = string.Join("; ", j.Where(kv => !kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Ms).Take(10)
-                    .Select(kv => kv.Key + " n=" + kv.Value.N + " >50ms=" + kv.Value.Over50 + " total=" + kv.Value.Ms + "ms max=" + kv.Value.Max + "ms"));
-                string bg = string.Join("; ", j.Where(kv => kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Ms).Take(12)
-                    .Select(kv => kv.Key.Substring(3) + " n=" + kv.Value.N + " cpu=" + kv.Value.Ms + "ms"));
+                string top = string.Join("; ", j.Where(kv => !kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Us).Take(24)
+                    .Select(kv => kv.Key + " n=" + kv.Value.N + " >50ms=" + kv.Value.Over50 + " total=" + kv.Value.Us / 1000 + "ms max=" + kv.Value.Max + "ms"));
+                string bg = string.Join("; ", j.Where(kv => kv.Key.StartsWith("bg.")).OrderByDescending(kv => kv.Value.Us).Take(12)
+                    .Select(kv => kv.Key.Substring(3) + " n=" + kv.Value.N + " cpu=" + kv.Value.Us / 1000 + "ms"));
                 if (bg.Length > 0) top += "; background (cpu): " + bg;
                 string cnt = string.Join(", ", c.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
                 Program.Log(string.Format("PERF {0:0} min: stalls {1} ({2} ms), slow {3} ({4} ms), cpu {5:0.0}% of one core, working set {8} MB, {10}; threads: {9}; counts: {6}; jobs: {7}",

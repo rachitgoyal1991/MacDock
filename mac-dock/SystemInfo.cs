@@ -50,7 +50,29 @@ namespace MacDock
         static long lastIdle, lastKernel, lastUser;
 
         // Battery, CPU and memory: a few cheap kernel calls.
+        // The same, on a worker: the three calls took ~1.4 ms together (the battery status asks the battery driver), on the
+        // UI thread twice a second. Callers that draw from the fields on a later tick use this; the panels that need the
+        // values right now call UpdateFast. One at a time.
+        static int fastBusy;
+        public static void UpdateFastSoon()
+        {
+            if (Interlocked.Exchange(ref fastBusy, 1) == 1) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Perf.Bg("sysinfo.fast", UpdateFast); }
+                catch (Exception ex) { Program.Log(ex); }
+                finally { fastBusy = 0; }
+            });
+        }
+
+        static readonly object fastGate = new object(); // the CPU sample keeps the last totals: one caller at a time
+
         public static void UpdateFast()
+        {
+            lock (fastGate) UpdateFast0();
+        }
+
+        static void UpdateFast0()
         {
             SYSTEM_POWER_STATUS p;
             if (GetSystemPowerStatus(out p))
