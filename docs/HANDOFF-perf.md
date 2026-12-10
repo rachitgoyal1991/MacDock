@@ -6,8 +6,9 @@ measured, and what is left.
 
 ## Where things stand
 
-- Branch `perf/cc-open`, 4 commits ahead of `main` (`a3169b2`). **Not pushed** yet. Push to the `fork` remote
-  (rachitgoyal1991/MacDock) and open a PR into `main` there. Never push to `origin` (gadgetcue).
+- Branch `perf/cc-open`, 5 commits ahead of `main` (`a3169b2`), pushed to the fork. Remotes: `origin` and `fork`
+  are both rachitgoyal1991/MacDock; `upstream` is gadgetcue/MacDock (never push there). Open the PR into `main`
+  on rachitgoyal1991/MacDock.
 - Working tree clean. Build passes, 39 tests pass, deployed and running on the dev PC.
 
 | Commit | What |
