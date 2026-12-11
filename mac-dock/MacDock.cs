@@ -1,4 +1,4 @@
-// MacDock - a lightweight macOS-style dock for Windows.
+﻿// MacDock - a lightweight macOS-style dock for Windows.
 //
 // dock.txt (in %APPDATA%\MacDock) controls what is pinned:
 //   - apps (.exe / .lnk), folders, files, websites (https://...), shell:/ms-settings: links, and [start]
@@ -1096,16 +1096,26 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         public const double MinMagnify = 1.0, MaxMagnify = 2.2;
         public void ApplyDockSize(int size, double magnify) { SetDockSize(size, magnify); }
 
+        Timer sizeSave; bool sizeSliding, sizeBigger;
+        void SaveSize()
+        {
+            try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+        }
+
         void SetDockSize(int size, double magnify)
         {
             BaseSize = Math.Max(28, Math.Min(88, size));
             MaxScale = Math.Max(1.0, Math.Min(2.2, magnify));
-            try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            // Writing the file on every slider move cost 20-60 ms a move; save once the slider pauses.
+            // While the size slider moves, icons of a size not made yet are drawn from the nearest one made (a high-quality resize of every icon is 100-190 ms a move); the exact sizes follow once it pauses.
+            sizeSliding = true;
+            if (sizeSave == null) { sizeSave = new Timer { Interval = 400 }; sizeSave.Tick += (s, e) => { sizeSave.Stop(); SaveSize(); sizeSliding = false; if (!IsHandleCreated) return; if (sizeBigger) { sizeBigger = false; RefreshIcons(); } Redraw(); }; }
+            sizeSave.Stop(); sizeSave.Start();
             Program.Mark = "Activate:closing-preview"; if (preview != null) preview.Close(); Program.Mark = "Activate:preview-closed";
             bool bigger = FitIconSource();
             FitCanvas();
             if (ShowDockOn && !AutoHideOn && IsHandleCreated) ReserveBottom();
-            if (bigger && IsHandleCreated) BeginInvoke(new Action(RefreshIcons));
+            if (bigger) sizeBigger = true; // sharper icon sources are loaded once the slider pauses (a second full repaint per move otherwise)
             Invalidate();
             if (IsHandleCreated) Redraw(); // a layered window ignores Invalidate
         }
@@ -1600,7 +1610,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             // In motion (a magnify passes through ~45 sizes per icon), a size not made yet is drawn from the nearest one that
             // is (a few pixels of this surface's bilinear scaling, for one frame) instead of a high-quality resize from the
             // source (~5-10 ms each, several per frame after a start). The exact size is made once the dock comes to rest.
-            if (wasBusy && !it.Scaled.ContainsKey(sz) && it.Scaled.Count > 0)
+            if ((wasBusy || sizeSliding) && !it.Scaled.ContainsKey(sz) && it.Scaled.Count > 0)
             {
                 Bitmap near = null; int best = int.MaxValue;
                 foreach (var kv in it.Scaled) { int d = Math.Abs(kv.Key - sz) * 2 + (kv.Key < sz ? 1 : 0); if (d < best) { best = d; near = kv.Value; } } // ties: the larger one
