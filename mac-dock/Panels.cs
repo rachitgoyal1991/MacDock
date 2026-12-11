@@ -1,4 +1,4 @@
-// Floating glass panels for the status icons (Wi-Fi, Bluetooth, Sound, Battery, Control Center, Profile).
+﻿// Floating glass panels for the status icons (Wi-Fi, Bluetooth, Sound, Battery, Control Center, Profile).
 // One GlassPanel class draws every panel from a list of rows, so they all share material, radius and motion.
 
 using System;
@@ -759,11 +759,11 @@ namespace MacDock
             r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx + 22, (int)by - 18, 40, 36), () => MediaFeed.Next()));
         }
 
-        void DrawGlassSlider(Graphics g, PanelRow r, bool hot)
+        void DrawGlassSlider(Graphics g, PanelRow r, bool hot, bool cardDrawn = false)
         {
             Rectangle rc = r.Rect;
             bool light = Theme.Light;
-            if (!mediaBare) GlassBase(g, rc, Sx(CcLayout.CardRadius), false);
+            if (!mediaBare && !cardDrawn) GlassBase(g, rc, Sx(CcLayout.CardRadius), false);
             Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White;
             var lf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
             using (var lb = new SolidBrush(fg))
@@ -851,10 +851,48 @@ namespace MacDock
                         case RowKind.Tile: DrawGlassTile(g, r, hot); break;
                         case RowKind.Round: DrawGlassRound(g, r, hot); break;
                         case RowKind.Media: DrawGlassMedia(g, r, hot); break;
-                        case RowKind.Slider: DrawGlassSlider(g, r, hot); break;
+                        case RowKind.Slider:
+                            if (r != skipRow) DrawGlassSlider(g, r, hot);
+                            else if (!mediaBare) GlassBase(g, r.Rect, Sx(CcLayout.CardRadius), false); // the rest is drawn by FastSlider
+                            break;
                     }
                 }
             }
+        }
+
+        // Dragging a slider: a full render takes 60-200 ms (every tile, glyph and card), so the drag crawled at 5-10 frames a second.
+        // The panel is rendered once with the dragged row's card but without its contents, and kept; each mouse move restores that
+        // strip from the copy and draws only the slider on it (a few ms).
+        PanelRow skipRow, fastRow;
+        Bitmap fastBase;
+
+        bool FastSlider(PanelRow r)
+        {
+            if (!glass || media != null || mediaFlat || content == null || closing) return false;
+            if (fastRow != r || fastBase == null || fastBase.Width != content.Width || fastBase.Height != content.Height)
+            {
+                if (fastBase != null) { fastBase.Dispose(); fastBase = null; }
+                fastRow = null;
+                skipRow = r;
+                try { RenderContent(); } finally { skipRow = null; }
+                fastBase = (Bitmap)content.Clone();
+                fastRow = r;
+            }
+            Rectangle rc = Rectangle.Inflate(r.Rect, Sx(24), Sx(24));
+            rc.Intersect(new Rectangle(0, 0, content.Width, content.Height));
+            using (Graphics g = Graphics.FromImage(content))
+            {
+                g.SetClip(rc);
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImage(fastBase, rc, rc, GraphicsUnit.Pixel);
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                Typography.Prepare(g);
+                DrawGlassSlider(g, r, rows.IndexOf(r) == hover && r.Interactive, true);
+            }
+            Compose();
+            return true;
         }
 
         // SF Symbols "pencil": a slanted body with a pointed tip.
@@ -886,6 +924,7 @@ namespace MacDock
         void RenderContent()
         {
             if (mediaFlat) return;
+            if (skipRow == null) fastRow = null; // any other render makes the saved copy stale
             if (content != null) content.Dispose();
             content = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb); // premultiplied = fastest to blit
             if (glass) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); RenderGlass(); renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; return; }
@@ -1415,13 +1454,14 @@ namespace MacDock
 
         // ---------- mouse ----------
 
-        void KnobFrame() { if (!IsDisposed && !closing) { RenderContent(); Compose(); } }
+        void KnobFrame() { if (!IsDisposed && !closing) { if (dragging != null && FastSlider(dragging)) return; RenderContent(); Compose(); } }
 
         void SetSlider(PanelRow r, int x)
         {
             Rectangle track = Track(r);
             r.Value = Math.Max(0, Math.Min(1, (x - track.Left) / (double)track.Width));
             if (r.ValueChanged != null) r.ValueChanged(r.Value);
+            if (FastSlider(r)) return;
             RenderContent();
             Compose();
         }
