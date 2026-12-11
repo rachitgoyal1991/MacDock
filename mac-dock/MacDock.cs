@@ -1096,7 +1096,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         public const double MinMagnify = 1.0, MaxMagnify = 2.2;
         public void ApplyDockSize(int size, double magnify) { SetDockSize(size, magnify); }
 
-        Timer sizeSave; bool sizeSliding, sizeBigger;
+        Timer sizeSave; bool sizeSliding, sizeBigger, sizeReserve;
         void SaveSize()
         {
             try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
@@ -1104,17 +1104,20 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
         void SetDockSize(int size, double magnify)
         {
-            BaseSize = Math.Max(28, Math.Min(88, size));
-            MaxScale = Math.Max(1.0, Math.Min(2.2, magnify));
+            int newBase = Math.Max(28, Math.Min(88, size));
+            double newMax = Math.Max(1.0, Math.Min(2.2, magnify));
+            if (newBase == BaseSize && newMax == MaxScale) return; // the slider moved less than a step
+            BaseSize = newBase; MaxScale = newMax;
             // Writing the file on every slider move cost 20-60 ms a move; save once the slider pauses.
             // While the size slider moves, icons of a size not made yet are drawn from the nearest one made (a high-quality resize of every icon is 100-190 ms a move); the exact sizes follow once it pauses.
             sizeSliding = true;
-            if (sizeSave == null) { sizeSave = new Timer { Interval = 400 }; sizeSave.Tick += (s, e) => { sizeSave.Stop(); SaveSize(); sizeSliding = false; if (!IsHandleCreated) return; if (sizeBigger) { sizeBigger = false; RefreshIcons(); } Redraw(); }; }
+            if (sizeSave == null) { sizeSave = new Timer { Interval = 400 }; sizeSave.Tick += (s, e) => { sizeSave.Stop(); SaveSize(); sizeSliding = false; if (!IsHandleCreated) return; if (sizeReserve) { sizeReserve = false; ReserveBottom(); FitCanvas(); } if (sizeBigger) { sizeBigger = false; RefreshIcons(); } Redraw(); }; }
             sizeSave.Stop(); sizeSave.Start();
             Program.Mark = "Activate:closing-preview"; if (preview != null) preview.Close(); Program.Mark = "Activate:preview-closed";
             bool bigger = FitIconSource();
             FitCanvas();
-            if (ShowDockOn && !AutoHideOn && IsHandleCreated) ReserveBottom();
+            // The screen reservation (three calls to Explorer) is made once the slider pauses, not on every move.
+            if (ShowDockOn && !AutoHideOn && IsHandleCreated) sizeReserve = true;
             if (bigger) sizeBigger = true; // sharper icon sources are loaded once the slider pauses (a second full repaint per move otherwise)
             Invalidate();
             if (IsHandleCreated) Redraw(); // a layered window ignores Invalidate
@@ -1614,10 +1617,13 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             {
                 Bitmap near = null; int best = int.MaxValue;
                 foreach (var kv in it.Scaled) { int d = Math.Abs(kv.Key - sz) * 2 + (kv.Key < sz ? 1 : 0); if (d < best) { best = d; near = kv.Value; } } // ties: the larger one
-                if (near != null && best <= 24)
+                if (near != null && (best <= 24 || sizeSliding)) // dragging the size slider: any made size, never a resize per icon
                 {
                     Perf.Count("dock.icon-near"); iconPath = "near";
+                    InterpolationMode keep = g.InterpolationMode; PixelOffsetMode keepPo = g.PixelOffsetMode; CompositingQuality keepCq = g.CompositingQuality;
+                    if (sizeSliding) { g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half; g.CompositingQuality = CompositingQuality.HighSpeed; } // fastest path while the slider moves (about 3x cheaper); the exact picture follows when it pauses
                     g.DrawImage(near, new Rectangle((int)Math.Round(r.Left + (r.Width - sz) / 2f), (int)Math.Round(r.Top + (r.Height - sz) / 2f), sz, sz));
+                    g.InterpolationMode = keep; g.PixelOffsetMode = keepPo; g.CompositingQuality = keepCq;
                     return;
                 }
             }
