@@ -1002,6 +1002,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
         {
             if (ShowDockOn && !AutoHideOn && IsHandleCreated) ReserveBottom();
             else ReleaseBottom();
+            DockSides.Place(dockReserved ? new Rectangle(DockScreen.Bounds.Left, DockScreen.Bounds.Bottom - dockReservedHeight, DockScreen.Bounds.Width, dockReservedHeight) : Rectangle.Empty); // the strip beside the dock reveals the desktop when clicked
         }
 
         // The lowest y a bar panel or menu may reach on a screen: above the dock at its largest (magnified icons too),

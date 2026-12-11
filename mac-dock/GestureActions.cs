@@ -341,6 +341,9 @@ namespace MacDock
             return c == "Progman" || c == "WorkerW" || pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         }
 
+        // A click on the bare wallpaper beside the dock (DockSides.cs).
+        internal static void RevealDesktop() { ToggleDesktop(); }
+
         static void ToggleDesktop()
         {
             desktopShown = !(desktopShown && DesktopInFront());
