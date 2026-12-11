@@ -583,6 +583,8 @@ namespace MacDock
             else if (tabMoving) PaintTabs();
             else if (slid) { }
             else if (gesture == Gesture.Pending && landed && !dirty && still) { } // fingers down, direction not known yet: nothing to repaint
+            // Dragging the volume slider on a panel at rest: repaint just the toggles band (a full paint is 75-105 ms, so the drag ran at ~10 fps).
+            else if (dirty && togDrag && mode == Mode.Panel && still && !iconBusy && !tabsBusy && !swipeBusy && frame >= 3 && !togBand.IsEmpty) PaintEffects(FxToggles);
             else if (effects && landed) PaintEffects(fx);
             else if (effects && content != null) Redraw(true);
             else if (settled && !dirty && frame >= 3 && content == null && BarsOnly && !RestDue) PaintBars();
