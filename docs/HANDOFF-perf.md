@@ -1,12 +1,12 @@
 # Handoff: MacDock responsiveness work (branch `perf/cc-open`)
 
-Last updated 2026-12-11. Spec: "MacDock responsiveness: spec and plan" (Claude Doc,
+Last updated 2026-12-12. Spec: "MacDock responsiveness: spec and plan" (Claude Doc,
 https://claude.ai/artifact/Nk2wxrpqSRnCZkad3SDLuT). This note covers what was done on this branch, how it was
 measured, and what is left.
 
 ## Where things stand
 
-- Branch `perf/cc-open`, 5 commits ahead of `main` (`a3169b2`), pushed to the fork. Remotes: `origin` and `fork`
+- Branch `perf/cc-open`, 9 commits ahead of `main` (`a3169b2`), pushed to the fork (PR #13). Remotes: `origin` and `fork`
   are both rachitgoyal1991/MacDock; `upstream` is gadgetcue/MacDock (never push there). Open the PR into `main`
   on rachitgoyal1991/MacDock.
 - Working tree clean. Build passes, 39 tests pass, deployed and running on the dev PC.
@@ -17,6 +17,9 @@ measured, and what is left.
 | `6830e40` | Less idle UI-thread work: skip unchanged dock rebuilds (C1), cheaper idle ticks |
 | `cbbc554` | Top bar: cheaper tick (C6); exact PERF timing (microseconds) |
 | `6c1cf19` | Smoother dock and island: fullscreen check and island volume off the UI thread, cached dock pill, widget tile copies, nearest-size icons in motion, island paint fixes |
+| `f2171e0` | Applications panel (search button / Win+Space): opens in ~0.3 s, no freeze, no colour flash |
+| `3ad3398` | Click the wallpaper beside the dock to reveal the desktop (first version, used a window over the strip) |
+| `c60cdc8` | Same feature without a window: a 16 ms poll of the left button (right-click menu now works) |
 
 Each commit message lists its changes in detail.
 
@@ -36,6 +39,28 @@ Note: before `cbbc554`, Perf rounded each run down to whole milliseconds, so old
 frequent short jobs (dock.step, island.tick, bar.tick) several times over. Compare only lines from builds after
 that commit.
 
+## Applications panel (search button) and dock sides
+
+Applications panel (`MissionControl.cs`, `LaunchpadPanel.cs`):
+- The hidden spare Mission Control instance no longer expires after 5 minutes (the age limit caused a cold build,
+  ~1 s, on the first click after idle). It is only dropped when the screen size or style changes.
+- The backdrop is grabbed on a worker (`BeginShot`): only the panel region, with the panel excluded from capture
+  (`SetWindowDisplayAffinity` 0x11, reset to 0 after). A full-screen `CopyFromScreen` froze the UI for 450-590 ms.
+- Until the blurred backdrop is ready the panel shows a flat grey sampled from the real screen (`SampleGlass`), so the
+  colour matches the finished panel. The grid area used a fixed dark fill before; that was the dark flash.
+- Measured with real clicks: first frame 280-420 ms (was over 1 s). The first open after a restart is slower (~540 ms).
+- Known costs left: the Toggle path on the UI thread (~250 ms: `WinUtil.Focus`, show, `RaiseChrome`), and building the
+  hidden spare after a close can block the UI for 0.3-3.5 s. `PresentFrame0` logs a `SEARCH first frame ...` line on every
+  open (diagnostic; can be trimmed).
+
+Dock sides (`DockSides.cs`): clicking bare wallpaper in the dock's reserved strip toggles Win+D (reveal / restore).
+- No window may lie over the strip: one swallowed right and middle clicks, so the desktop menu would not open with
+  windows showing (HTTRANSPARENT does not reach another process; replaying the click did not work either).
+- A timer (16 ms) reads the left button; a click counts when it starts and ends on the desktop (`SysListView32`,
+  `SHELLDLL_DefView`, `WorkerW`, `Progman`) inside the strip. Off with setting `click-wallpaper-reveals` = false.
+- Not measured: the timer's idle CPU cost. It only calls `GetAsyncKeyState` per tick; check the PERF line if worried.
+- The strip exists only while the dock reserves space (dock shown, not auto-hide).
+
 ## What is left (in order of what users feel)
 
 1. **Multi-second stalls.** 4-6 per 10 minutes ("stalls N (M ms)" in the PERF line), not traced yet. Start
@@ -52,6 +77,9 @@ that commit.
 
 - Build and test: `mac-dock\build.ps1 -Tests`, then run `out\tests\MacDock.Tests.exe` (39 tests).
 - Deploy to the running install: `mac-dock\bi.ps1` (CLAUDE.md: always deploy this way).
+- Real-click testing from the shell (scratch tools, not in the repo): a small C# exe that sets the cursor and calls
+  `mouse_event`, one that prints the window under a point (`WindowFromPoint`), and the `shot.exe` screenshot. A
+  capture-excluded window (the panel's first 330 ms) is invisible to screenshots. The shell menu can take over 1.6 s to appear.
 - PERF line: in `%LOCALAPPDATA%\MacDock\dock.log`, first 10 minutes after start, then hourly. It lists:
   - threads by CPU
   - counts (`Perf.Count`)
