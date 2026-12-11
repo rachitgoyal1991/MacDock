@@ -673,12 +673,8 @@ namespace MacDock
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             try
             {
-                long rx = 0, tx = 0;
-                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    var st = ni.GetIPv4Statistics(); rx += st.BytesReceived; tx += st.BytesSent;
-                }
+                long rx, tx;
+                NetAdapters.Totals(null, out rx, out tx);
                 double secs = (DateTime.UtcNow - pNetAt).TotalSeconds;
                 if (pNetAt != DateTime.MinValue && secs > 0.2) { down = Math.Max(0, (rx - pDown) / secs); up = Math.Max(0, (tx - pUp) / secs); }
                 pDown = rx; pUp = tx; pNetAt = DateTime.UtcNow;

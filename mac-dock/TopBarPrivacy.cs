@@ -19,11 +19,19 @@ namespace MacDock
 
         void PollPrivacy()
         {
-            if (BarLayout.Hidden().Contains("privacy")) { privacyUses = new List<CapUse>(); return; }
+            if (BarLayout.Hidden().Contains("privacy")) { if (privacyUses.Count != 0) privacyUses = new List<CapUse>(); return; }
             if (System.Threading.Interlocked.Exchange(ref privacyPolling, 1) == 1) return;
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { privacyUses = PrivacyScan.Run().Where(u => u.Kind < 2).OrderBy(u => u.Kind).ToList(); }
+                try
+                {
+                    Perf.Bg("privacy", () =>
+                    {
+                        var next = PrivacyScan.Run().Where(u => u.Kind < 2).OrderBy(u => u.Kind).ToList();
+                        // A new list only when what it shows changed: the bar's redraw check compares the list itself.
+                        if (!next.Select(PrivacyLine).SequenceEqual(privacyUses.Select(PrivacyLine))) privacyUses = next;
+                    });
+                }
                 finally { privacyPolling = 0; }
             });
         }

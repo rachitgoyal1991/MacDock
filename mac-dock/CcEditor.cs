@@ -138,6 +138,7 @@ namespace MacDock
         static CcEditSession session;
         public static bool Active { get { return session != null && !session.Closing; } }
         public static bool SheetShown { get { return session != null && session.SheetShown; } }
+        public static bool Showing { get { return session != null; } } // open or still animating away
 
         public static void Open(Point anchor, int barBottom)
         {

@@ -43,7 +43,6 @@ namespace MacDock
         public static int DiskPct;              // system drive used %
         public static long NetDownBps, NetUpBps; // bytes/s over all up interfaces
         public static int TempC = -1;            // -1 = not exposed by this PC
-        static NetworkInterface[] nics = new NetworkInterface[0];
         static long lastRx, lastTx, lastNetTick;
         static int tempTick;
         public static string Weather = "";       // e.g. "24°C Delhi"; empty until fetched
@@ -51,7 +50,29 @@ namespace MacDock
         static long lastIdle, lastKernel, lastUser;
 
         // Battery, CPU and memory: a few cheap kernel calls.
+        // The same, on a worker: the three calls took ~1.4 ms together (the battery status asks the battery driver), on the
+        // UI thread twice a second. Callers that draw from the fields on a later tick use this; the panels that need the
+        // values right now call UpdateFast. One at a time.
+        static int fastBusy;
+        public static void UpdateFastSoon()
+        {
+            if (Interlocked.Exchange(ref fastBusy, 1) == 1) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Perf.Bg("sysinfo.fast", UpdateFast); }
+                catch (Exception ex) { Program.Log(ex); }
+                finally { fastBusy = 0; }
+            });
+        }
+
+        static readonly object fastGate = new object(); // the CPU sample keeps the last totals: one caller at a time
+
         public static void UpdateFast()
+        {
+            lock (fastGate) UpdateFast0();
+        }
+
+        static void UpdateFast0()
         {
             SYSTEM_POWER_STATUS p;
             if (GetSystemPowerStatus(out p))
@@ -92,8 +113,11 @@ namespace MacDock
             {
                 try
                 {
-                    if (kind) UpdateNet();
-                    if (disk || net || temp) UpdateExtra(disk, net, temp);
+                    Perf.Bg("sysinfo", () =>
+                    {
+                        if (kind) UpdateNet();
+                        if (disk || net || temp) UpdateExtra(disk, net, temp);
+                    });
                 }
                 catch (Exception ex) { DockLog.Swallowed(ex); }
                 finally { Interlocked.Exchange(ref slowBusy, 0); }
@@ -112,13 +136,8 @@ namespace MacDock
                 }
                 if (net)
                 {
-                    if (nics.Length == 0) nics = NetworkInterface.GetAllNetworkInterfaces();
-                    long rx = 0, tx = 0;
-                    foreach (var ni in nics)
-                    {
-                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                        var st = ni.GetIPv4Statistics(); rx += st.BytesReceived; tx += st.BytesSent;
-                    }
+                    long rx, tx;
+                    NetAdapters.Totals(null, out rx, out tx);
                     long now = Environment.TickCount;
                     if (lastNetTick != 0 && now > lastNetTick && rx >= lastRx)
                     {
@@ -163,17 +182,14 @@ namespace MacDock
             NetKind kind = NetKind.None;
             try
             {
-                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                foreach (NetAdapters.Adapter a in NetAdapters.Up())
                 {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) { kind = NetKind.Wifi; break; }
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet && ni.GetIPProperties().GatewayAddresses.Count > 0)
-                        kind = NetKind.Ethernet;
+                    if (a.Type == NetworkInterfaceType.Wireless80211) { kind = NetKind.Wifi; break; }
+                    if (a.Type == NetworkInterfaceType.Ethernet && a.Gateway) kind = NetKind.Ethernet;
                 }
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             Net = kind;
-            nics = new NetworkInterface[0]; // re-read the adapter list next sample
         }
     }
 
@@ -237,6 +253,7 @@ namespace MacDock
 
         static void Loop()
         {
+            Perf.NameThread("Feed");
             while (true)
             {
                 List<NotificationInfo> added;

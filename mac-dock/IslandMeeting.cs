@@ -51,8 +51,22 @@ namespace MacDock
             m.MicMuted = !muted;
         }
 
-        // Process names (without .exe) or package ids currently holding the device.
+        // Process names (without .exe) or package ids currently holding the device. Read again only when the ConsentStore
+        // changed (ConsentWatch): this runs every 2 s.
+        static readonly Dictionary<string, KeyValuePair<int, List<string>>> users = new Dictionary<string, KeyValuePair<int, List<string>>>();
+        static int usersVersion, usersAt;
         static List<string> Users(string cap)
+        {
+            int v = ConsentWatch.Version;
+            if (v != usersVersion || unchecked(Environment.TickCount - usersAt) >= ConsentWatch.MaxAgeMs) { users.Clear(); usersVersion = v; usersAt = Environment.TickCount; }
+            KeyValuePair<int, List<string>> kept;
+            if (users.TryGetValue(cap, out kept)) return new List<string>(kept.Value);
+            List<string> read = ReadUsers(cap);
+            users[cap] = new KeyValuePair<int, List<string>>(v, read);
+            return new List<string>(read);
+        }
+
+        static List<string> ReadUsers(string cap)
         {
             var list = new List<string>();
             using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\" + cap))
@@ -199,7 +213,12 @@ namespace MacDock
         interface IEnum { [PreserveSig] int EnumAudioEndpoints(int f, int m, out IntPtr d); [PreserveSig] int GetDefaultAudioEndpoint(int f, int r, out IDev d); }
 
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDev { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        interface IDev
+        {
+            [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+            [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        }
 
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IVol
@@ -219,27 +238,46 @@ namespace MacDock
             [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
+        // The endpoint is kept per thread (a COM object made on one thread may not work on another) and made again when the
+        // default microphone changes, checked every 3 s: making it cost ~5 ms of CPU, and the island asks every second.
+        [ThreadStatic] static IEnum keptEnum;
+        [ThreadStatic] static IVol kept;
+        [ThreadStatic] static string keptId;
+        [ThreadStatic] static int keptAt;
+
         static IVol Open()
         {
-            var en = (IEnum)CoreAudio.NewEnumerator();
-            IDev dev;
-            if (en.GetDefaultAudioEndpoint(1, 2, out dev) != 0 || dev == null) return null; // capture, communications
+            if (kept != null && unchecked(Environment.TickCount - keptAt) < 3000) return kept;
+            if (keptEnum == null) keptEnum = (IEnum)CoreAudio.NewEnumerator();
+            IDev dev; string id;
+            if (keptEnum.GetDefaultAudioEndpoint(1, 2, out dev) != 0 || dev == null || dev.GetId(out id) != 0) return kept = null; // capture, communications
+            keptAt = Environment.TickCount;
+            if (kept != null && id == keptId) return kept;
             Guid iid = typeof(IVol).GUID;
             object o;
-            return dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 ? null : (IVol)o;
+            kept = dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 ? null : (IVol)o;
+            keptId = id;
+            return kept;
         }
 
         public static bool Get(out bool muted)
         {
             muted = false;
-            try { IVol v = Open(); return v != null && v.GetMute(out muted) == 0; }
-            catch { return false; }
+            try
+            {
+                IVol v = Open();
+                if (v == null) return false;
+                if (v.GetMute(out muted) == 0) return true;
+                kept = null; // device gone: made again next time
+                return false;
+            }
+            catch { kept = null; keptEnum = null; return false; }
         }
 
         public static void Set(bool muted)
         {
-            try { IVol v = Open(); Guid ctx = Guid.Empty; if (v != null) v.SetMute(muted, ref ctx); }
-            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            try { IVol v = Open(); Guid ctx = Guid.Empty; if (v != null && v.SetMute(muted, ref ctx) != 0) kept = null; }
+            catch (Exception ignoredEx) { kept = null; keptEnum = null; DockLog.Swallowed(ignoredEx); }
         }
     }
 

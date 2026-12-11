@@ -46,6 +46,7 @@ namespace MacDock
 
         void Run()
         {
+            Perf.NameThread("PointerGlide");
             var clock = Stopwatch.StartNew();
             while (true)
             {

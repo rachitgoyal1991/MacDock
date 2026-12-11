@@ -404,6 +404,7 @@ namespace MacDock
             // five times a second, on top of a 25 Hz poll.
             if (mode == Mode.Idle && !animating && landed && !dragDirty && frame >= 3 && Visible && IslandTime.Now - stepStart < 0.5 && !RestDue && !PointerNear())
             {
+                Perf.Count("island.tick-idle");
                 if (loopDrawn && BarsOnly) PaintBars();
                 return;
             }
@@ -423,30 +424,36 @@ namespace MacDock
         {
             frame++;
             stepStart = IslandTime.Now;
+            long lap = Perf.Now();
             bool chores = !popping && ChoresDue(); // the bell fade owns the UI thread for its 0.2 s
             if (chores) Fullscreen.Update();
+            lap = Perf.Lap("island.step:fullscreen", lap);
             if (Fullscreen.Active || IslandEntry.IsOpen || IslandSheet.TakesPill || ScreenCapture.Selecting) // the typing box takes the island's place
             {
                 if (Visible) Hide(); // step aside for the fullscreen app; the slow timer keeps polling
                 DropContentCache();
                 animating = moving = false; if (vd != null) vd.Sleep();
-                timer.Interval = Fullscreen.Active ? 250 : 80;
+                timer.Interval = Fullscreen.Active ? 125 : 80; // just over the sample throttle: back about one sample after it ends
                 timer.Start();
                 return;
             }
             if (!Visible) ShowFresh();
             if (chores && (IslandTime.Now - lastPlace >= 0.8 || frame < 3)) { lastPlace = IslandTime.Now; Reposition(); }
+            lap = Perf.Lap("island.step:place", lap);
             if (!popping && !editing && !tabMoving && (mode != lastRaiseMode || (DateTime.Now - lastRaise).TotalMilliseconds > 40)) { lastRaiseMode = mode; Raise(); }
+            lap = Perf.Lap("island.step:raise", lap);
             if (popPending) StartPop();
             if (popping) { StepPop(); if (popping) return; }
             if (chores && !editing && !tabMoving)
             {
-                Program.Mark = "island.power"; CheckPower();
-                Program.Mark = "island.extras"; CheckExtras();
-                Program.Mark = "island.features"; TickFeatures();
-                Program.Mark = "island.tools"; CheckTools();
+                lap = Perf.Now();
+                Program.Mark = "island.power"; CheckPower(); lap = Perf.Lap("island.step:power", lap);
+                Program.Mark = "island.extras"; CheckExtras(); lap = Perf.Lap("island.step:extras", lap);
+                Program.Mark = "island.features"; TickFeatures(); lap = Perf.Lap("island.step:features", lap);
+                Program.Mark = "island.tools"; CheckTools(); lap = Perf.Lap("island.step:tools", lap);
                 Program.Mark = "island.step";
             }
+            lap = Perf.Now();
 
             NativeMethods.POINT p;
             NativeMethods.GetCursorPos(out p);
@@ -499,10 +506,12 @@ namespace MacDock
                 if (mode == Mode.Idle && PopAnim.On && surface != null && !editing) { openGroup = null; StartPopClose(); return; } // (Wake has already cleared "landed")
             }
 
+            lap = Perf.Lap("island.step:input", lap);
             // The panel picks its tab as it opens; doing that now (not on the next poll) avoids a resize a few frames in.
             if (mode == Mode.Panel && hubMode != mode) CheckHub();
             OpenOnAlerts();
             WatchTabs();
+            lap = Perf.Lap("island.step:tabs", lap);
             switch (mode)
             {
                 case Mode.Idle: targetW = CompactW; targetH = IdleH; break;
@@ -553,6 +562,7 @@ namespace MacDock
             // A panel at rest with only small effects moving repaints just those.
             bool effects = fx != 0 && mode == Mode.Panel && still && !iconBusy;
 
+            lap = Perf.Lap("island.step:springs", lap);
             // Only repaint when something changes: while moving, for looping effects, or while content is live.
             moving = !settled || dragging;
             bool dirty = dragDirty;
@@ -573,13 +583,23 @@ namespace MacDock
             else if (tabMoving) PaintTabs();
             else if (slid) { }
             else if (gesture == Gesture.Pending && landed && !dirty && still) { } // fingers down, direction not known yet: nothing to repaint
+            // Dragging the volume slider on a panel at rest: repaint just the toggles band (a full paint is 75-105 ms, so the drag ran at ~10 fps).
+            else if (dirty && togDrag && mode == Mode.Panel && still && !iconBusy && !tabsBusy && !swipeBusy && frame >= 3 && !togBand.IsEmpty) PaintEffects(FxToggles);
             else if (effects && landed) PaintEffects(fx);
             else if (effects && content != null) Redraw(true);
             else if (settled && !dirty && frame >= 3 && content == null && BarsOnly && !RestDue) PaintBars();
             // !landed: the springs can reach their target (or hit the idle clamp) in the very step that settles them, and
             // without this last paint the window keeps the in-between shape (an oval, or a wide strip behind the dot).
-            else if (dirty || !settled || !landed || content != null || frame < 3 || LoopDue || RestDue) Redraw(cached);
+            else if (dirty || !settled || !landed || content != null || frame < 3 || LoopDue || RestDue)
+            {
+                // Why the island repaints, counted in the PERF line (island.why:...), so idle repaints can be traced.
+                if (mode == Mode.Idle)
+                    Perf.Count("island.why:" + (dirty ? "dirty" : !settled ? "moving" : !landed ? "landing" : content != null ? "content" : frame < 3 ? "first" : LoopDue ? "loop" : "rest-" + compact));
+                Redraw(cached);
+            }
+            lap = Perf.Lap("island.step:paint", lap);
             if (settled) { PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
+            lap = Perf.Lap("island.step:prewarm", lap);
             if (perf != null) { perf.Frame(0); if (still) { perf.End(vsyncDt); perf = null; } }
             Pace(settled ? null : tabMoving ? "tabs" : editing ? EditKind() : slid ? "swipe" : cached ? "open/resize, cached" : mode == Mode.Idle ? "close" : effects ? "effects" : "content moving");
             // Only the playing bars move: repaint just them from the slow timer, about 30 times a second.
@@ -601,6 +621,7 @@ namespace MacDock
             if (mode == Mode.Idle)
                 for (int i = 0, n = Math.Min(3, Feed.History.Count); i < n; i++)
                     if (!iconCache.ContainsKey((Feed.History[i].AppId ?? Feed.History[i].App) ?? "")) { IconFor(Feed.History[i]); break; }
+            lap = Perf.Lap("island.step:icons", lap);
             // Idle: poll at 10 Hz while the pointer is away and 25 Hz once it comes near, so hover still reacts at once.
             timer.Interval = mode == Mode.Idle ? (PointerNear() ? 40 : 100) : 60;
             timer.Start();
@@ -649,8 +670,13 @@ namespace MacDock
 
         // ---------- drawing ----------
 
-        // "cached": the panel is only changing size, so its content is blitted from the cache instead of drawn.
-        void Redraw(bool cached = false)
+        // "cached": the panel is only changing size, so its content is blitted from the cache instead of drawn. Timed as
+        // "island.paint" (inside island.tick when the tick paints).
+        Rectangle landedAt; Mode landedMode = (Mode)(-1); // where and in which mode the pill last landed (PaintIsland)
+
+        void Redraw(bool cached = false) { Perf.Run("island.paint", () => PaintIsland(cached)); }
+
+        void PaintIsland(bool cached)
         {
             if (!IsHandleCreated) return;
             Perf.Count("island.redraw");
@@ -658,12 +684,13 @@ namespace MacDock
             if (surface == null) surface = IslandCfg.NewSurface(WinW, WinH);
             float us = IslandCfg.Scale;
             double paintStart = IslandTime.Now;
+            object keyOf; long key = RestKey(out keyOf); // what this paint shows, read before drawing it
             loopDrawn = false;
             barsRect = RectangleF.Empty;
 
             bool wasLanded = landed;
             landed = springW.Value == targetW && springH.Value == targetH;
-            if (landed && !wasLanded) prevDirty = Rectangle.Empty; // landing repaints the whole window: nothing stale survives a state change
+            bool landing = landed && !wasLanded;
             if (cached)
             {
                 double drawing = IslandTime.Now;
@@ -676,6 +703,11 @@ namespace MacDock
             Rectangle reveal = Rectangle.Empty, solid = Rectangle.Empty;
             // Clear only where the pill is now or was last frame (plus shadow margin), not the whole canvas.
             var now = Rectangle.Ceiling(new RectangleF((CanvasW - (float)curW) / 2f - 12, TopY - 4, (float)curW + 24, (float)curH + 20 + IdleYOff()));
+            // Landing repaints the whole window, so nothing stale survives a state change. Wake() also marks the pill as not
+            // landed when nothing moved (data, weather, clipboard: ~110 idle paints in 10 min); then the pill's place and mode
+            // are what they were at the last landing, everything outside them is already clear, and only they are repainted.
+            if (landing && (mode != landedMode || now != landedAt)) prevDirty = Rectangle.Empty;
+            if (landed) { landedAt = now; landedMode = mode; }
             Rectangle dirty = prevDirty.IsEmpty ? new Rectangle(0, 0, CanvasW, CanvasH) : Rectangle.Union(prevDirty, now);
             prevDirty = now;
             Rectangle pixels = Rectangle.Ceiling(new RectangleF(dirty.X * us, dirty.Y * us, dirty.Width * us, dirty.Height * us));
@@ -797,6 +829,7 @@ namespace MacDock
             if (!noPresent) surface.Present(Handle, Left, Top, 255, pixels);
             lastPaint = IslandTime.Now;
             paintCost = frameCost = lastPaint - paintStart;
+            paintedKey = key; paintedOf = keyOf;
         }
 
         static Color A(Color c, int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, c.A * alpha / 255)), c); }

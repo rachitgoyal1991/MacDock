@@ -151,8 +151,34 @@ namespace MacDock
             using (GraphicsPath p = Layered.RoundedRect(pn, PanelRadius))
             {
                 if (deskBlur != null) using (var blurred = new TextureBrush(deskBlur, WrapMode.Clamp)) g.FillPath(blurred, p);
-                using (var tint = new SolidBrush(deskBlur != null || LiveBlur.On ? PanelTint : Color.FromArgb(240, 30, 28, 34))) g.FillPath(tint, p);
+                if (deskBlur == null && !LiveBlur.On) shownGlass = provisionalGlass;
+                using (var tint = new SolidBrush(deskBlur != null || LiveBlur.On ? PanelTint : provisionalGlass)) g.FillPath(tint, p);
             }
+        }
+
+        // Until the desktop behind the panel is blurred (it is grabbed after the panel shows), the panel is one flat colour: what the
+        // finished glass averaged to the last time, so the blur arriving changes the texture, not the colour. Dark grey the first time.
+        static Color provisionalGlass = Color.FromArgb(255, 112, 112, 118);
+        Color shownGlass; // the flat colour the last frame was drawn with
+        volatile bool sampledReady; bool sampleApplied; Color sampledGlass; // the live desktop colour under the panel, read on the worker right after the click
+        void RememberGlass()
+        {
+            try
+            {
+                Rectangle pn = PanelRect; double r = 0, gr = 0, b = 0; int n = 0;
+                for (int iy = 1; iy < 6; iy++)
+                    for (int ix = 1; ix < 6; ix++)
+                    {
+                        int x = pn.Left + pn.Width * ix / 6, y = pn.Top + pn.Height * iy / 6;
+                        if (x < 0 || y < 0 || x >= deskBlur.Width || y >= deskBlur.Height) continue;
+                        Color c = deskBlur.GetPixel(x, y); if (c.A < 250) continue;
+                        r += c.R; gr += c.G; b += c.B; n++;
+                    }
+                if (n < 8) return;
+                Color t = PanelTint; double a = t.A / 255.0;
+                provisionalGlass = Color.FromArgb(255, (int)(t.R * a + r / n * (1 - a)), (int)(t.G * a + gr / n * (1 - a)), (int)(t.B * a + b / n * (1 - a)));
+            }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
 
         // A lit edge: bright along the top, fading down the sides, with a faint return at the bottom.

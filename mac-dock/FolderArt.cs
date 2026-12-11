@@ -38,6 +38,12 @@ namespace MacDock
             return Draw(DockForm.IconSourcePx);
         }
 
+        // A retry is due (does not take it: GetIcon does).
+        public static bool Due(string path)
+        {
+            lock (missed) { Miss m; return missed.TryGetValue(path, out m) && unchecked(Environment.TickCount - m.At) >= 0; }
+        }
+
         // True once per due retry.
         public static bool RetryDue(string path)
         {

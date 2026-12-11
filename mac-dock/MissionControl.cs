@@ -104,7 +104,7 @@ namespace MacDock
         // dock. Only the panel's rectangle is rescaled and sent to Windows; the full-screen surface isn't redrawn.
         bool Pop { get { return PopAnim.On && page == Page.Apps; } }
         bool stale;                          // the surface was redrawn since it was last handed to Windows whole
-        long tTrig, tShot, tBuilt, tTiles, tLay, tRend, tShow; bool firstLogged;
+        long tShotDone, tBlurDone, tStep1; long tTrig, tShot, tBuilt, tTiles, tLay, tRend, tShow; bool firstLogged;
         int riseMax = -1;                     // pixels the frame travels while fading in
         // Frame-time log (open and close): min/avg/max/1%-low of the vsync interval plus present cost.
         readonly double[] animDt = new double[128]; int animN; 
@@ -150,10 +150,10 @@ namespace MacDock
 
             long tt = System.Diagnostics.Stopwatch.GetTimestamp();
             MissionControl sp = spare; spare = null;
-            if (sp != null && (sp.IsDisposed || Environment.TickCount - sp.spareBorn > 300000 || sp.Bounds != DockForm.DockScreen.Bounds || sp.styleAtBirth != StyleName)) { try { sp.Close(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } sp = null; }
+            if (sp != null && (sp.IsDisposed || sp.Bounds != DockForm.DockScreen.Bounds || sp.styleAtBirth != StyleName)) { try { sp.Close(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } sp = null; }
             if (sp != null) { current = sp; sp.WakeFromSpare(tt); }
             else current = new MissionControl(Page.Apps);
-            PopAnim.Touch(); current.tTrig = tt; current.perf = PanelPerf.Begin("search open"); current.Show(); long q1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            PopAnim.Touch(); current.tTrig = tt; current.perf = PanelPerf.Begin("search open"); current.BeginShot(); current.Show(); long q1 = System.Diagnostics.Stopwatch.GetTimestamp();
             WinUtil.Focus(current.Handle); long q2 = System.Diagnostics.Stopwatch.GetTimestamp();
             current.Activate(); long q3 = System.Diagnostics.Stopwatch.GetTimestamp();
             RaiseChrome(); long q4 = System.Diagnostics.Stopwatch.GetTimestamp(); double qf = System.Diagnostics.Stopwatch.Frequency / 1000.0;
@@ -220,6 +220,69 @@ namespace MacDock
         {
         }
 
+        // The desktop behind the panel is grabbed for its blur. A full-screen grab costs 0.45-1 s here (the readback of the desktop),
+        // so it runs on a worker with this window excluded from capture: the panel shows at once as a dark tint and the blurred
+        // backdrop fades in when ready (it used to freeze the UI and keep the panel hidden until the blur was done).
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+        System.Threading.Tasks.Task<Bitmap> shotTask; string workerLog = "";
+
+        // What the finished glass would average to over this block of the desktop: the blur's mean colour, its saturation boost, the tint on top.
+        Color SampleGlass(Rectangle screen, Rectangle at)
+        {
+            long sum0 = 0, sum1 = 0, sum2 = 0; int n = 0;
+            using (Bitmap sm = new Bitmap(at.Width, at.Height, PixelFormat.Format32bppPArgb))
+            {
+                using (Graphics sg = Graphics.FromImage(sm)) sg.CopyFromScreen(screen.X + at.X, screen.Y + at.Y, 0, 0, at.Size);
+                BitmapData d = sm.LockBits(new Rectangle(0, 0, sm.Width, sm.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    byte[] row = new byte[d.Stride];
+                    for (int y = 0; y < sm.Height; y += 2)
+                    {
+                        System.Runtime.InteropServices.Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, d.Stride);
+                        for (int x = 0; x < sm.Width; x += 2) { sum0 += row[x * 4]; sum1 += row[x * 4 + 1]; sum2 += row[x * 4 + 2]; n++; }
+                    }
+                }
+                finally { sm.UnlockBits(d); }
+            }
+            double b = (double)sum0 / n, g = (double)sum1 / n, r = (double)sum2 / n, luma = (r * 54 + g * 183 + b * 19) / 256;
+            r = luma + (r - luma) * 1.25; g = luma + (g - luma) * 1.25; b = luma + (b - luma) * 1.25; // AcrylicFinish
+            Color t = PanelTint; double a = t.A / 255.0;
+            Func<double, double, int> mix = (tc, bc) => (int)Math.Max(0, Math.Min(255, tc * a + bc * (1 - a)));
+            return Color.FromArgb(255, mix(t.R, r), mix(t.G, g), mix(t.B, b));
+        }
+        void BeginShot()
+        {
+            if (LiveBlur.On) return;
+            Rectangle b = Bounds; int w = Width, h = Height;
+            Rectangle grab = new Rectangle(0, 0, w, h); // the Applications panel blurs only the area around itself: grabbing just that costs ~110 ms, the whole screen 450-600 ms
+            if (page == Page.Apps) { Rectangle pr0 = PanelRect; grab = Rectangle.Intersect(grab, Rectangle.Union(Rectangle.Inflate(pr0, 24, 24), new Rectangle(pr0.Left, Math.Max(0, pr0.Top - 220), pr0.Width, 230))); }
+            SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE: the grab sees the desktop, not this window
+            Rectangle? rgn = null; if (page == Page.Apps) { Rectangle pr1 = PanelRect; rgn = Rectangle.Union(Rectangle.Inflate(pr1, 24, 24), new Rectangle(pr1.Left, Math.Max(0, pr1.Top - 220), pr1.Width, 230)); }
+            IntPtr hwnd = Handle;
+            Rectangle sampleAt = Rectangle.Empty; // a block at the middle of the panel: its colour is what the flat panel shows until the blur is ready
+            if (page == Page.Apps && panelStyle) { Rectangle pr2 = PanelRect; int bw = Math.Min(480, pr2.Width), bh = Math.Min(320, pr2.Height); sampleAt = new Rectangle(pr2.Left + (pr2.Width - bw) / 2, pr2.Top + (pr2.Height - bh) / 2, bw, bh); }
+            sampleApplied = false; sampledReady = false;
+            // Grab, then blur, both on the worker (the blur used to start only when the UI thread next looked, ~100 ms later).
+            blurTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                long u0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (!sampleAt.IsEmpty) try { sampledGlass = SampleGlass(b, sampleAt); sampledReady = true; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                Bitmap shot = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    using (Graphics sg = Graphics.FromImage(shot)) sg.CopyFromScreen(b.X + grab.X, b.Y + grab.Y, grab.X, grab.Y, grab.Size);
+                    SetWindowDisplayAffinity(hwnd, 0); // visible to screen recorders again
+                    long u1 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    Bitmap bl = GlassPanel.BlurBitmap(shot, 20, rgn); long u2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    glassPre = ComposeGlass(bl, rgn); long u3 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    double fq = System.Diagnostics.Stopwatch.Frequency / 1000.0; workerLog = string.Format(" W[start +{0:0} grab {1:0} blur {2:0} compose {3:0}]", (u0 - tTrig) / fq, (u1 - u0) / fq, (u2 - u1) / fq, (u3 - u2) / fq);
+                    return bl;
+                }
+                finally { shot.Dispose(); }
+            });
+        }
+
         bool prewarmCtor; Thread pendingLoader;
         Point Home; // where the window rests; the spring moves it a few pixels while opening
         MissionControl(Page startPage, bool prewarm = false)
@@ -237,14 +300,7 @@ namespace MacDock
             Home = Bounds.Location;
 
             // Grab the screen now (must be before we show), but blur it on a worker while the tiles are built.
-            blurTask = null;
-            if (!prewarm && !LiveBlur.On) try
-            {
-                Bitmap shot = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
-                using (Graphics sg = Graphics.FromImage(shot)) sg.CopyFromScreen(Bounds.Location, Point.Empty, Bounds.Size);
-                pendingShot = shot;
-            }
-            catch { blurTask = null; }
+            blurTask = null; // the desktop grab is taken by BeginShot() once the window exists, on a worker
 
             tShot = System.Diagnostics.Stopwatch.GetTimestamp();
             var swB = System.Diagnostics.Stopwatch.StartNew(); BuildTiles(); Program.Slow("MC BuildTiles", swB); tTiles = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -286,10 +342,10 @@ namespace MacDock
         void WakeFromSpare(long tt)
         {
             previousForeground = Win32.GetForegroundWindow();
-            if (!LiveBlur.On) try { Bitmap shot = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb); using (Graphics sg = Graphics.FromImage(shot)) sg.CopyFromScreen(Bounds.Location, Point.Empty, Bounds.Size); pendingShot = shot; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             tShot = tTiles = tLay = tBuilt = System.Diagnostics.Stopwatch.GetTimestamp();
             hold = false; closing = false; suppressRestore = false; prog = 0; fadeGoal = 1; tTrig = tt; caretOn = true; // a stray BeginClose on the hidden spare must not leave the opened page stuck "closing" (no partial redraw, Toggle ignored)
             clock.Reset(); caretTimer.Start(); timer.Start();
+            RefreshApps(); // the spare is kept as long as it is valid (a cold build blocks the UI for 1-4 s), so look for newly installed apps now
         }
 
         protected override CreateParams CreateParams
@@ -333,6 +389,8 @@ namespace MacDock
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             disposedFlag = true;
+            if (shotTask != null) { shotTask.ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) t.Result.Dispose(); }); shotTask = null; }
+            if (blurTask != null && deskBlur == null) { blurTask.ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) t.Result.Dispose(); }); blurTask = null; }
             timer.Stop(); caretTimer.Stop();
             vsync.Dispose();
             base.OnFormClosed(e);
@@ -379,6 +437,17 @@ namespace MacDock
             }
         }
 
+        // Apps installed since MacDock started (a new web app, a program) are picked up on a worker thread, and the page refills.
+        void RefreshApps()
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                if (!AppDirectory.Refresh()) return;
+                try { BeginInvoke(new Action(() => { if (disposedFlag) return; allTiles.Clear(); BuildTiles(); LayoutAll(); dirty = true; Kick(); })); }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            });
+        }
+
         void BuildTiles()
         {
             List<KeyValuePair<string, string>> apps;
@@ -397,13 +466,7 @@ namespace MacDock
                 return;
             }
 
-            // Apps installed since MacDock started (a new web app, a program) are picked up on a worker thread, and the page refills.
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                if (!AppDirectory.Refresh()) return;
-                try { BeginInvoke(new Action(() => { if (disposedFlag) return; allTiles.Clear(); BuildTiles(); LayoutAll(); dirty = true; Kick(); })); }
-                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            });
+            RefreshApps();
 
             foreach (KeyValuePair<string, string> app in apps.OrderBy(a => a.Key, StringComparer.CurrentCultureIgnoreCase))
             {
@@ -932,13 +995,13 @@ namespace MacDock
                 Kick();
                 return;
             }
-            long sT0 = System.Diagnostics.Stopwatch.GetTimestamp(); double dt = vsync.Frame(clock.Next()); if (stepLog.Length < 200 && tTrig != 0) stepLog += string.Format(" S@{0:0}+{1:0}", (sT0 - tTrig) / (System.Diagnostics.Stopwatch.Frequency / 1000.0), (System.Diagnostics.Stopwatch.GetTimestamp() - sT0) / (System.Diagnostics.Stopwatch.Frequency / 1000.0));
+            long sT0 = System.Diagnostics.Stopwatch.GetTimestamp(); if (tStep1 == 0) tStep1 = sT0; double dt = vsync.Frame(clock.Next()); if (stepLog.Length < 200 && tTrig != 0) stepLog += string.Format(" S@{0:0}+{1:0}", (sT0 - tTrig) / (System.Diagnostics.Stopwatch.Frequency / 1000.0), (System.Diagnostics.Stopwatch.GetTimestamp() - sT0) / (System.Diagnostics.Stopwatch.Frequency / 1000.0));
             double dur = Pop ? (closing ? PopAnim.CloseMs : panelStyle ? 320 : PopAnim.OpenMs) / 1000 : Tokens.Duration(closing ? CloseSecs : OpenSecs);
             double was = prog;
             bool held = FingerStep(); // a touchpad gesture is holding the page part-way (GestureLaunchpad.cs)
             if (held) { }
             else if (dur <= 0.0001) prog = fadeGoal;
-            else if (prog < fadeGoal) { if (closing || (pendingShot == null && blurTask == null) || prog > 0) prog = Math.Min(fadeGoal, prog + Math.Min(dt, 0.017) / dur); } // nothing is shown until the blurred backdrop is ready
+            else if (prog < fadeGoal) { if (closing || prog > 0 || (shotTask == null && pendingShot == null && blurTask == null) || (panelStyle && page == Page.Apps && (sampleApplied || System.Diagnostics.Stopwatch.GetTimestamp() - tTrig > System.Diagnostics.Stopwatch.Frequency / 4)) || System.Diagnostics.Stopwatch.GetTimestamp() - tTrig > System.Diagnostics.Stopwatch.Frequency * 6 / 10) prog = Math.Min(fadeGoal, prog + Math.Min(dt, 0.017) / dur); } // nothing is shown until the blurred backdrop is ready (~0.25 s, the grab runs on a worker); after 0.6 s the panel shows over a flat colour and the blur follows
             else if (prog > fadeGoal) prog = Math.Max(fadeGoal, prog - Math.Min(dt, 0.017) / dur);
             bool moving = held || prog != fadeGoal;
 
@@ -958,6 +1021,19 @@ namespace MacDock
                 return;
             }
 
+            if (sampledReady && !sampleApplied)
+            {   // the colour of the desktop under the panel arrived: if the flat panel was drawn with something noticeably different, draw it again
+                sampleApplied = true; Color sg = sampledGlass; Color sh = shownGlass;
+                provisionalGlass = sg;
+                if (deskBlur == null && (Math.Abs(sg.R - sh.R) > 6 || Math.Abs(sg.G - sh.G) > 6 || Math.Abs(sg.B - sh.B) > 6)) { lastStaticKey = int.MinValue; dirty = true; }
+            }
+            if (shotTask != null && shotTask.IsCompleted)
+            {
+                var st = shotTask; shotTask = null; tShotDone = System.Diagnostics.Stopwatch.GetTimestamp();
+                SetWindowDisplayAffinity(Handle, 0); // visible to screen recorders again
+                Bitmap got = null; try { got = st.Result; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                if (got != null) { if (closing || disposedFlag) got.Dispose(); else pendingShot = got; }
+            }
             if (pendingShot != null && !closing)
             {
                 Bitmap shot2 = pendingShot; pendingShot = null;
@@ -966,7 +1042,8 @@ namespace MacDock
             }
             if (blurTask != null && blurTask.IsCompleted && !closing)
             {
-                try { deskBlur = blurTask.Result; glassComp = glassPre; glassPre = null; } catch { deskBlur = null; }
+                tBlurDone = System.Diagnostics.Stopwatch.GetTimestamp();
+                try { deskBlur = blurTask.Result; glassComp = glassPre; glassPre = null; if (panelStyle && page == Page.Apps) RememberGlass(); } catch { deskBlur = null; }
                 blurTask = null; lastStaticKey = int.MinValue; dirty = true;
             }
             if (Pop && moving) PopAnim.Touch();
@@ -1115,6 +1192,7 @@ namespace MacDock
             if (!firstLogged && tTrig != 0 && !closing && prog > 0)
             {
                 firstLogged = true; double F = System.Diagnostics.Stopwatch.Frequency / 1000.0; long n = System.Diagnostics.Stopwatch.GetTimestamp();
+                Program.Log(string.Format("SEARCH first frame {0:0} ms after the click (backdrop {1}); first Step at {2:0}, grab seen at {3:0}, blur seen at {4:0}, show-call done at {5:0}", (n - tTrig) / F, deskBlur != null || LiveBlur.On ? "ready" : "pending", (tStep1 - tTrig) / F, (tShotDone - tTrig) / F, (tBlurDone - tTrig) / F, (tShow - tTrig) / F) + stepLog + workerLog + string.Format(" flat {0},{1},{2} vs drawn {3},{4},{5}", sampledGlass.R, sampledGlass.G, sampledGlass.B, shownGlass.R, shownGlass.G, shownGlass.B));
                 if (PerfLog) try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launchpad_anim.txt"), string.Format("{0:s} trigger->first frame {1:0.0} ms (ctor shot+blur {2:0.0}, tiles+layout {3:0.0}, rest {4:0.0}) [tiles {5:0.0}, layout {6:0.0}, blurwait {7:0.0}, show->render {8:0.0}, render {9:0.0}{10} renders {11} firstPres->now {12:0.0} prog {13:0.00}{14}]\r\n", DateTime.Now, (n - tTrig) / F, (tShot - tTrig) / F, (tBuilt - tShot) / F, (n - tBuilt) / F, (tTiles - tShot) / F, (tLay - tTiles) / F, (tBuilt - tLay) / F, (tRend - tBuilt) / F, (n - tRend) / F, rdbg, nRender, (n - tFirstPres) / F, prog, stepLog)); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             }
             // Search fades as a whole: the finished frame is already on the window, so a frame only changes its opacity.
@@ -1230,7 +1308,11 @@ namespace MacDock
                 EnsureGlassComp();
                 g.DrawImage(glassComp, r, r.X, r.Y, r.Width, r.Height, GraphicsUnit.Pixel); // glass + tint pre-blended: one copy per frame
             }
-            else using (var b = new SolidBrush(Color.FromArgb(235, 30, 32, 40))) g.FillRectangle(b, r);
+            else
+            {   // no blur yet: the Applications panel is the flat colour the finished glass averages to (a dark fill here showed as a flash)
+                if (panelStyle) shownGlass = provisionalGlass;
+                using (var b = new SolidBrush(panelStyle ? provisionalGlass : Color.FromArgb(235, 30, 32, 40))) g.FillRectangle(b, r);
+            }
             g.CompositingMode = CompositingMode.SourceOver;
             g.Restore(st);
         }

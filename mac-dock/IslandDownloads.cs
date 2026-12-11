@@ -53,12 +53,46 @@ namespace MacDock
                 || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".partial", StringComparison.OrdinalIgnoreCase);
         }
 
+        // Listing the folder cost 3-5 ms of CPU a second. It is listed when a watcher says something in it changed, while a
+        // download is growing or just finished, and every 30 s in any case (a watcher can miss events). Without a
+        // watcher it is listed every time, as before.
+        static FileSystemWatcher watcher;
+        static volatile bool dirty = true;
+        static int listedAt;
+
+        static void Watch()
+        {
+            if (watcher != null) return;
+            try
+            {
+                var w = new FileSystemWatcher(Folder()) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite };
+                FileSystemEventHandler on = (s, e) => dirty = true;
+                w.Created += on; w.Changed += on; w.Deleted += on;
+                w.Renamed += (s, e) => dirty = true;
+                w.Error += (s, e) => dirty = true;
+                w.EnableRaisingEvents = true;
+                watcher = w;
+            }
+            catch (Exception ex) { DockLog.Swallowed(ex); }
+        }
+
+        // A partial file that changed in the last minute (one left behind by a cancelled download is not shown, and the
+        // watcher reports it if it grows again).
+        static bool Growing(DateTime now)
+        {
+            foreach (DownloadItem d in partials.Values) if ((now - d.Changed).TotalSeconds < 62) return true; // a little past 60 s, so the scan that drops it from view runs
+            return false;
+        }
+
         // Returns true when what the island shows has changed.
         public static bool Poll(bool on)
         {
             if (!on) { partials.Clear(); done.Clear(); names = null; return Publish(new List<DownloadItem>()); }
             if (!Directory.Exists(Folder())) return false;
+            Watch();
             DateTime now = DateTime.Now;
+            if (watcher != null && !dirty && !Growing(now) && done.Count == 0 && unchecked(Environment.TickCount - listedAt) < 30000) return false;
+            dirty = false; listedAt = Environment.TickCount;
             var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var fresh = new List<string>();
             foreach (FileInfo f in new DirectoryInfo(Folder()).EnumerateFiles())

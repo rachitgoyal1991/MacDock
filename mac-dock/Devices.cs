@@ -297,21 +297,37 @@ namespace MacDock
             [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
+        // The device enumerator, kept per thread like the endpoint below (making one cost ~2 ms of CPU).
+        [ThreadStatic] static IMMDeviceEnumerator keptEnum;
+        static IMMDeviceEnumerator Enumerator() { return keptEnum ?? (keptEnum = (IMMDeviceEnumerator)CoreAudio.NewEnumerator()); }
+
+        // The id of the output Windows is using now: ~1 ms of CPU, against ~14 ms for Outputs (every device and its name).
+        public static string DefaultOutputId()
+        {
+            try { IMMDevice d; string id; return Enumerator().GetDefaultAudioEndpoint(0, 1, out d) == 0 && d.GetId(out id) == 0 ? id : null; }
+            catch (Exception ex) { keptEnum = null; DockLog.Swallowed(ex); return null; }
+        }
+
         // Cached per thread (the COM object can't cross from the UI thread to a worker), and re-checked so it
         // follows the default device when that changes (headphones plugged in, output switched).
         [ThreadStatic] static IAudioEndpointVolume endpoint;
         [ThreadStatic] static string endpointId;
         [ThreadStatic] static int checkedAt;
 
+        // Bumped by SetDefault: each thread keeps its own endpoint (the bar reads it on a worker), and all must look again.
+        static int defaultGen;
+        [ThreadStatic] static int seenGen;
+
         static IAudioEndpointVolume Endpoint()
         {
-            if (endpoint != null && unchecked(Environment.TickCount - checkedAt) < 1000) return endpoint;
+            int gen = System.Threading.Volatile.Read(ref defaultGen);
+            if (endpoint != null && gen == seenGen && unchecked(Environment.TickCount - checkedAt) < 1000) return endpoint;
+            seenGen = gen;
             try
             {
-                var enumerator = (IMMDeviceEnumerator)CoreAudio.NewEnumerator();
                 IMMDevice device;
                 string id;
-                if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device.GetId(out id) != 0) return endpoint = null;
+                if (Enumerator().GetDefaultAudioEndpoint(0, 1, out device) != 0 || device.GetId(out id) != 0) return endpoint = null;
                 checkedAt = Environment.TickCount;
                 if (endpoint != null && id == endpointId) return endpoint;
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
@@ -320,7 +336,7 @@ namespace MacDock
                 endpoint = (IAudioEndpointVolume)o;
                 endpointId = id;
             }
-            catch (Exception ex) { endpoint = null; Program.Log(ex); }
+            catch (Exception ex) { endpoint = null; keptEnum = null; Program.Log(ex); }
             return endpoint;
         }
 
@@ -363,6 +379,7 @@ namespace MacDock
                 var policy = (IPolicyConfig)new PolicyConfigCom();
                 for (int role = 0; role < 3; role++) policy.SetDefaultEndpoint(deviceId, role);
                 checkedAt = unchecked(Environment.TickCount - 1000);
+                System.Threading.Interlocked.Increment(ref defaultGen);
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }

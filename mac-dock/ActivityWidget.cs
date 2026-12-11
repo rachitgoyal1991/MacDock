@@ -15,6 +15,7 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 
 namespace MacDock
 {
@@ -39,6 +40,45 @@ namespace MacDock
         static float down, up, read, write;
         static long rx, tx; static long netAt = -1;
         static PerformanceCounter readCounter, writeCounter; static bool noDisk;
+        static long diskRead, diskWritten, diskAt = -1;
+
+        // Bytes read and written so far by all physical disks, asked of the disks (IOCTL_DISK_PERFORMANCE, no admin rights
+        // needed): ~0 ms, where the PhysicalDisk performance counters cost ~3 ms of CPU a second. The disks are listed
+        // again every minute (a USB disk plugged in); "changed" says the list differs, so the totals don't compare.
+        // False when no disk answers: the performance counters are used then, as before.
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr inBuf, int inSize, IntPtr outBuf, int outSize, out int returned, IntPtr overlapped);
+        static readonly List<SafeFileHandle> disks = new List<SafeFileHandle>();
+        static string diskList; static int disksAt; static IntPtr perfBuf;
+
+        static bool DiskTotals(out long readBytes, out long writtenBytes, out bool changed)
+        {
+            readBytes = 0; writtenBytes = 0; changed = false;
+            if (diskList == null || unchecked(Environment.TickCount - disksAt) > 60000)
+            {
+                foreach (SafeFileHandle h in disks) h.Dispose();
+                disks.Clear(); disksAt = Environment.TickCount;
+                var names = new System.Text.StringBuilder();
+                for (int i = 0; i < 32; i++)
+                {
+                    SafeFileHandle h = CreateFile(@"\\.\PhysicalDrive" + i, 0, 3 /*share read, write*/, IntPtr.Zero, 3 /*open existing*/, 0, IntPtr.Zero);
+                    if (h.IsInvalid) { h.Dispose(); continue; }
+                    disks.Add(h); names.Append(i).Append(',');
+                }
+                changed = diskList != names.ToString(); diskList = names.ToString();
+            }
+            if (perfBuf == IntPtr.Zero) perfBuf = Marshal.AllocHGlobal(256);
+            bool any = false;
+            foreach (SafeFileHandle h in disks)
+            {
+                int got;
+                if (!DeviceIoControl(h, 0x70020 /*IOCTL_DISK_PERFORMANCE*/, IntPtr.Zero, 0, perfBuf, 256, out got, IntPtr.Zero) || got < 16) continue;
+                readBytes += Marshal.ReadInt64(perfBuf, 0); writtenBytes += Marshal.ReadInt64(perfBuf, 8); any = true;
+            }
+            return any;
+        }
         public static bool DiskMissing { get { return noDisk; } }
 
         // UI thread. At most once per 0.9 s, however many callers ask.
@@ -69,7 +109,7 @@ namespace MacDock
             Count++;
             // Interface and disk counters can take milliseconds (seconds the first time): off the UI thread.
             if (Interlocked.CompareExchange(ref reading, 1, 0) == 0)
-                ThreadPool.QueueUserWorkItem(_ => { try { ReadIo(); } finally { reading = 0; } });
+                ThreadPool.QueueUserWorkItem(_ => { try { Perf.Bg("activity.io", ReadIo); } finally { reading = 0; } });
         }
 
         static void ReadIo()
@@ -78,12 +118,8 @@ namespace MacDock
             {
                 try
                 {
-                    long r = 0, t = 0;
-                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                    {
-                        if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                        var st = ni.GetIPv4Statistics(); r += st.BytesReceived; t += st.BytesSent;
-                    }
+                    long r, t;
+                    NetAdapters.Totals(a => a.Type != NetworkInterfaceType.Tunnel, out r, out t);
                     long at = clock.ElapsedMilliseconds;
                     double secs = (at - netAt) / 1000.0;
                     if (netAt >= 0 && secs > 0.2) { down = (float)Math.Max(0, (r - rx) / secs); up = (float)Math.Max(0, (t - tx) / secs); }
@@ -91,6 +127,19 @@ namespace MacDock
                 }
                 catch (Exception e) { Program.Log(e); }
                 if (noDisk) return;
+                try
+                {
+                    long dr, dw; bool changed;
+                    if (DiskTotals(out dr, out dw, out changed))
+                    {
+                        long at = clock.ElapsedMilliseconds;
+                        double secs = (at - diskAt) / 1000.0;
+                        if (diskAt >= 0 && !changed && secs > 0.2) { read = (float)Math.Max(0, (dr - diskRead) / secs); write = (float)Math.Max(0, (dw - diskWritten) / secs); }
+                        diskRead = dr; diskWritten = dw; diskAt = at;
+                        return;
+                    }
+                }
+                catch (Exception e) { Program.Log(e); }
                 try
                 {
                     if (readCounter == null)
@@ -115,6 +164,8 @@ namespace MacDock
                     if (readCounter != null) readCounter.Dispose();
                     if (writeCounter != null) writeCounter.Dispose();
                     readCounter = writeCounter = null; netAt = -1; down = up = read = write = 0;
+                    foreach (SafeFileHandle h in disks) h.Dispose();
+                    disks.Clear(); diskList = null; diskAt = -1;
                 }
             });
         }
@@ -225,22 +276,60 @@ namespace MacDock
             list.Add(MenuEntry.Sep());
         }
 
+        // The tile redraws every second. What never changes (the plate, the "CPU" label, the ten grey tracks) is drawn once
+        // into "fixedLayer" and copied in; then only the percentage and the coloured bars are drawn, with kept brushes and font.
+        // The tracks used to be drawn after the percentage: they don't overlap it, so the pixels are the same. UI thread only;
+        // the font family is chosen once per run (Typography.Configure at start).
+        static Bitmap fixedLayer; static int fixedSize;
+        static Font pctFont; static float pctPx;
+        static readonly SolidBrush sysBrush = new SolidBrush(SysRed), userBrush = new SolidBrush(UserBlue);
+        static readonly StringFormat pctFormat = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        const int Bars = 10;
+
+        static void BarGeometry(int s, out float x0, out float step, out float bw, out float bottom, out float h)
+        {
+            x0 = s * 0.14f; step = s * 0.72f / Bars; bw = step * 0.66f; bottom = s * 0.86f; h = s * 0.50f;
+        }
+
+        static Bitmap FixedLayer(int s)
+        {
+            if (fixedLayer != null && fixedSize == s) return fixedLayer;
+            var bmp = new Bitmap(s, s, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                // the same settings as the widget canvas the tile is drawn on (Widgets.Canvas)
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+                Plate(g, s, Color.FromArgb(48, 48, 54), Color.FromArgb(20, 20, 24));
+                Txt(g, "CPU", s * 0.12f, FontStyle.Bold, Color.FromArgb(160, 255, 255, 255), new RectangleF(s * 0.14f, s * 0.1f, s * 0.5f, s * 0.18f), StringAlignment.Near, StringAlignment.Center, null);
+                float x0, step, bw, bottom, h; BarGeometry(s, out x0, out step, out bw, out bottom, out h);
+                using (var b = new SolidBrush(Color.FromArgb(34, 255, 255, 255)))
+                    for (int i = 0; i < Bars; i++) g.FillRectangle(b, x0 + i * step, bottom - h, bw, h);
+            }
+            if (fixedLayer != null) fixedLayer.Dispose();
+            fixedLayer = bmp; fixedSize = s;
+            return bmp;
+        }
+
         public override void DrawTile(Graphics g, int s)
         {
-            Plate(g, s, Color.FromArgb(48, 48, 54), Color.FromArgb(20, 20, 24));
+            CompositingMode was = g.CompositingMode;
+            g.CompositingMode = CompositingMode.SourceCopy; // the canvas was just cleared: a straight copy
+            g.DrawImage(FixedLayer(s), new Rectangle(0, 0, s, s), 0, 0, s, s, GraphicsUnit.Pixel);
+            g.CompositingMode = was;
             int n = ActivityData.Points - 1;
             int pct = (int)Math.Round((ActivityData.User[n] + ActivityData.Sys[n]) * 100);
-            Txt(g, "CPU", s * 0.12f, FontStyle.Bold, Color.FromArgb(160, 255, 255, 255), new RectangleF(s * 0.14f, s * 0.1f, s * 0.5f, s * 0.18f), StringAlignment.Near, StringAlignment.Center, null);
-            Txt(g, pct + "%", s * 0.15f, FontStyle.Bold, Color.White, new RectangleF(s * 0.4f, s * 0.09f, s * 0.47f, s * 0.2f), StringAlignment.Far, StringAlignment.Center, null);
-            const int bars = 10;
-            float x0 = s * 0.14f, w = s * 0.72f, step = w / bars, bw = step * 0.66f, bottom = s * 0.86f, h = s * 0.50f;
-            for (int i = 0; i < bars; i++)
+            float px = s * 0.15f;
+            if (pctFont == null || pctPx != px) { if (pctFont != null) pctFont.Dispose(); pctFont = Typography.Pixel(px, FontStyle.Bold, "100%"); pctPx = px; }
+            g.DrawStringAA(pct + "%", pctFont, Brushes.White, new RectangleF(s * 0.4f, s * 0.09f, s * 0.47f, s * 0.2f), pctFormat);
+            float x0, step, bw, bottom, h; BarGeometry(s, out x0, out step, out bw, out bottom, out h);
+            for (int i = 0; i < Bars; i++)
             {
-                int k = ActivityData.Points - bars + i;
+                int k = ActivityData.Points - Bars + i;
                 float x = x0 + i * step, sh = h * ActivityData.Sys[k], uh = h * ActivityData.User[k];
-                using (var b = new SolidBrush(Color.FromArgb(34, 255, 255, 255))) g.FillRectangle(b, x, bottom - h, bw, h);
-                using (var b = new SolidBrush(SysRed)) g.FillRectangle(b, x, bottom - sh, bw, Math.Max(1.5f, sh));
-                using (var b = new SolidBrush(UserBlue)) g.FillRectangle(b, x, bottom - sh - uh, bw, uh);
+                g.FillRectangle(sysBrush, x, bottom - sh, bw, Math.Max(1.5f, sh));
+                g.FillRectangle(userBrush, x, bottom - sh - uh, bw, uh);
             }
         }
     }

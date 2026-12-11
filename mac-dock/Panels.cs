@@ -1,4 +1,4 @@
-// Floating glass panels for the status icons (Wi-Fi, Bluetooth, Sound, Battery, Control Center, Profile).
+﻿// Floating glass panels for the status icons (Wi-Fi, Bluetooth, Sound, Battery, Control Center, Profile).
 // One GlassPanel class draws every panel from a list of rows, so they all share material, radius and motion.
 
 using System;
@@ -171,9 +171,13 @@ namespace MacDock
         double animT;                       // ms of animation shown, advanced by whole refreshes so each frame moves evenly
         bool Opening { get { return PopAnim.On && !instant && !closing && (!animStarted || animT < PopAnim.OpenMs); } }
 
-        public GlassPanel(int width, List<PanelRow> rows, Point anchor, int barHeight, Action closed)
+        readonly bool tallBackdrop;
+
+        // "tall": the backdrop reaches down to the screen's bottom (the Control Center); other panels get a bounded one.
+        public GlassPanel(int width, List<PanelRow> rows, Point anchor, int barHeight, Action closed, bool tall = false)
         {
             PanelRow.Scale = Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
+            this.tallBackdrop = tall;
             this.panelWidth = width;
             this.rows = rows;
             this.anchor = anchor;
@@ -290,11 +294,13 @@ namespace MacDock
             Relayout(false);
         }
 
-        // Where the backdrop sits for a panel of this width opening at "anchor".
-        static Rectangle BackdropArea(Point anchor, int panelWidth)
+        // Where the backdrop sits for a panel of this width opening at "anchor". A tall one (the Control Center) reaches down to
+        // the screen's bottom: the fixed 760 px ended inside a tall Control Center, whose last tiles then had no blur. Other
+        // panels keep 760 px (enough for the LocalSend device list), so they read and blur no more of the screen than that.
+        static Rectangle BackdropArea(Point anchor, int panelWidth, float scale, bool tall)
         {
             Rectangle area = Screen.FromPoint(anchor).Bounds;
-            int w = panelWidth + Gutter * 2, h = (int)(760 * Math.Max(1f, PanelRow.Scale)) + Gutter * 2; // tall enough for the LocalSend device list
+            int w = panelWidth + Gutter * 2, h = tall ? int.MaxValue : (int)(760 * Math.Max(1f, scale)) + Gutter * 2;
             int x = Math.Max(area.Left, Math.Min(anchor.X - w / 2, area.Right - w));
             int y = anchor.Y - Gutter + 6;
             return new Rectangle(x, y, w, Math.Min(h, area.Bottom - y));
@@ -302,61 +308,91 @@ namespace MacDock
 
         static System.Diagnostics.Stopwatch openWatch; static double capturedAt, blurredAt; double renderMs; bool openLogged;
 
-        // Captures and blurs the screen under "rect".
-        static Bitmap CaptureBlur(Rectangle rect)
+        // Captures and blurs the screen under "rect". Plain GDI and managed code only (FastBlur), so it may run on a worker
+        // without holding the GDI+ lock the UI thread draws with. "timed" notes the capture time for the open log line.
+        static Bitmap CaptureBlur(Rectangle rect, bool timed = true)
         {
-            // Same as MenuPopup: capture a 64 px margin so the blur has real neighbours at the edges, then crop.
-            Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(rect, 64, 64), SystemInformation.VirtualScreen);
-            using (var shot = new Bitmap(cap.Width, cap.Height, PixelFormat.Format32bppPArgb))
+            // Same as MenuPopup: capture a 64 px margin so the blur has real neighbours at the edges, then crop. The margin stays
+            // on the panel's screen: past its edge there may be no monitor (black), and a tall backdrop always reaches it.
+            Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(rect, 64, 64), Screen.FromRectangle(rect).Bounds);
+            if (cap.Width <= 0 || cap.Height <= 0) return null;
+            Rectangle keep = new Rectangle(rect.Left - cap.Left, rect.Top - cap.Top, rect.Width, rect.Height);
+            using (Bitmap small = FastBlur.ShrinkScreen(cap, Math.Max(1, cap.Width / 20), Math.Max(1, cap.Height / 20)))
             {
-                using (Graphics g = Graphics.FromImage(shot))
-                    g.CopyFromScreen(cap.Location, Point.Empty, cap.Size);
-                Rectangle keep = new Rectangle(rect.Left - cap.Left, rect.Top - cap.Top, rect.Width, rect.Height);
-                capturedAt = openWatch == null ? 0 : openWatch.Elapsed.TotalMilliseconds;
-                using (Bitmap big = BlurBitmap(shot, 20, GpuSurface.Wanted ? (Rectangle?)keep : null))
-                {
-                    var crop = new Bitmap(rect.Width, rect.Height, PixelFormat.Format32bppPArgb);
-                    using (Graphics cg = Graphics.FromImage(crop))
-                        cg.DrawImage(big, new Rectangle(0, 0, crop.Width, crop.Height), new Rectangle(rect.Left - cap.Left, rect.Top - cap.Top, crop.Width, crop.Height), GraphicsUnit.Pixel);
-                    return crop;
-                }
+                if (timed) capturedAt = openWatch == null ? 0 : openWatch.Elapsed.TotalMilliseconds;
+                Bitmap crop = FastBlur.Grow(small, cap.Width, cap.Height, keep, true);
+                AcrylicFinish(crop);
+                return crop;
             }
+        }
+
+        // Pointer resting on the Control Center icon: read and blur the screen under the panel now, on a worker, so the click
+        // doesn't wait for it (~200 ms). A click within PrefetchMs of the capture uses it; a later one captures afresh, so the
+        // glass never shows a screen older than that.
+        const int PrefetchMs = 1500;
+        static readonly object preGate = new object();
+        static System.Threading.Tasks.Task<Bitmap> preTask; static Rectangle preRect; static int preAt;
+
+        internal static void Prefetch(Point anchor, int panelWidth)
+        {
+            if (LiveBlur.On) { ForgetPrefetch(); return; } // the live blur needs no capture
+            Rectangle rect = BackdropArea(anchor, panelWidth, Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1)))), true); // the Control Center's
+            lock (preGate)
+            {
+                if (preTask != null && !preTask.IsCompleted) return; // one at a time
+                if (preTask != null && preRect == rect && unchecked(Environment.TickCount - preAt) < PrefetchMs - 500) return; // fresh enough
+                Drop(preTask);
+                preRect = rect; preAt = Environment.TickCount;
+                preTask = System.Threading.Tasks.Task.Run(() => CaptureBlur(rect, false));
+            }
+        }
+
+        internal static void ForgetPrefetch()
+        {
+            lock (preGate) { Drop(preTask); preTask = null; }
+        }
+
+        // The prefetched backdrop for "rect" if it is fresh, else null. Takes ownership. A capture that is running is waited
+        // for (it is closer to done than a new one); one that a busy thread pool has not started yet is dropped, and so is one
+        // that takes too long, so the click captures directly as before instead of waiting on the pool.
+        static Bitmap TakePrefetched(Rectangle rect)
+        {
+            System.Threading.Tasks.Task<Bitmap> t;
+            lock (preGate)
+            {
+                t = preTask; preTask = null;
+                if (t == null) return null;
+                if (preRect != rect || unchecked(Environment.TickCount - preAt) >= PrefetchMs) { Drop(t); return null; }
+            }
+            var st = t.Status;
+            if (st == System.Threading.Tasks.TaskStatus.Created || st == System.Threading.Tasks.TaskStatus.WaitingForActivation || st == System.Threading.Tasks.TaskStatus.WaitingToRun) { Drop(t); return null; }
+            try { if (!t.Wait(250)) { Drop(t); return null; } return t.Result; } catch { return null; }
+        }
+
+        static void Drop(System.Threading.Tasks.Task<Bitmap> t)
+        {
+            if (t != null) t.ContinueWith(x => { if (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && x.Result != null) x.Result.Dispose(); });
         }
 
         void CaptureBackdrop()
         {
             try
             {
-                backdropRect = BackdropArea(anchor, panelWidth);
-                backdrop = CaptureBlur(backdropRect);
+                backdropRect = BackdropArea(anchor, panelWidth, PanelRow.Scale, tallBackdrop);
+                backdrop = TakePrefetched(backdropRect);
+                if (backdrop != null) capturedAt = 0; // done before the click
+                else backdrop = CaptureBlur(backdropRect);
             }
             catch { backdrop = null; }
         }
 
         internal static Bitmap BlurBitmap(Bitmap src, int divisor = 20, Rectangle? region = null)
         {
-            // One pass: downscale in two steps (smooth), then a single bicubic upscale to full size.
+            // Shrink to 1/divisor, then enlarge back (FastBlur: managed, off the GDI+ lock); "region" limits the enlarged part.
             int sw = Math.Max(1, src.Width / divisor), sh = Math.Max(1, src.Height / divisor);
-            int mw = Math.Max(sw, src.Width / 8), mh = Math.Max(sh, src.Height / 8);
-            Bitmap cur = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
-            using (var mid = new Bitmap(mw, mh, PixelFormat.Format32bppPArgb))
-            using (var small = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb))
-            {
-                using (Graphics g = Graphics.FromImage(mid)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(src, new Rectangle(0, 0, mw, mh)); }
-                using (Graphics g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(mid, new Rectangle(0, 0, sw, sh)); }
-                using (Graphics g = Graphics.FromImage(cur))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    if (region == null) g.DrawImage(small, new Rectangle(0, 0, src.Width, src.Height));
-                    else
-                    {   // only the part that will be seen: the glass panel
-                        Rectangle rg = Rectangle.Intersect(region.Value, new Rectangle(0, 0, src.Width, src.Height));
-                        float fx = (float)sw / src.Width, fy = (float)sh / src.Height;
-                        g.SetClip(rg);
-                        g.DrawImage(small, new Rectangle(0, 0, src.Width, src.Height), 0, 0, sw, sh, GraphicsUnit.Pixel);
-                    }
-                }
-            }
+            Bitmap cur;
+            using (Bitmap small = FastBlur.Shrink(src, sw, sh))
+                cur = FastBlur.Grow(small, src.Width, src.Height, region);
             AcrylicFinish(cur, region);
             return cur;
         }
@@ -501,8 +537,11 @@ namespace MacDock
         void GlassBase(Graphics g, Rectangle rc, float radius, bool hot, int boost = 0)
         {
             glassShapes.Add(new GlassShape(RectangleF.Inflate(rc, -0.5f, -0.5f), radius));
-            DrawGlass(g, rc, radius, hot, boost, backdrop, new Point(backdropRect.X - Left, backdropRect.Y - Top));
+            if (rendering) baseShapes.Add(new KeyValuePair<Rectangle, float>(rc, radius));
+            DrawGlass(g, rc, radius, hot, boost, backdrop, BackdropOrigin, false, !layered);
         }
+
+        Point BackdropOrigin { get { return new Point(backdropRect.X - Left, backdropRect.Y - Top); } }
 
         // Launchpad / All Apps glass: blurred backdrop, fixed dark tint (alpha 96), thin white rim. No sheen.
         internal static readonly Color LaunchpadTint = Color.FromArgb(96, 36, 38, 48);
@@ -533,16 +572,17 @@ namespace MacDock
         }
 
         // Shared glass material (blurred backdrop, tint, sheen, rim). "dark": the Edit Controls surfaces, dark in both themes.
-        internal static void DrawGlass(Graphics g, Rectangle rc, float radius, bool hot, int boost, Bitmap backdrop, Point backdropOrigin, bool dark = false)
+        // "under": draw the shadow and the backdrop too (false when GlassLayers already put them in place).
+        internal static void DrawGlass(Graphics g, Rectangle rc, float radius, bool hot, int boost, Bitmap backdrop, Point backdropOrigin, bool dark = false, bool under = true)
         {
             // Inset half a pixel so the rim stays fully inside the tile and edges anti-alias cleanly.
             var rf = new RectangleF(rc.Left + 0.5f, rc.Top + 0.5f, rc.Width - 1, rc.Height - 1);
             using (GraphicsPath path = Layered.RoundedRect(rf, radius))
             {
-                if (GpuSurface.Wanted) CcShadow.Draw(g, rc, radius); else CcShadow.Paint(g, rc, radius);
+                if (under) { if (GpuSurface.Wanted) CcShadow.Draw(g, rc, radius); else CcShadow.Paint(g, rc, radius); }
 
                 // Blurred wallpaper through an anti-aliased texture fill (a clip region would leave jagged edges).
-                if (backdrop != null)
+                if (under && backdrop != null)
                 {
                     FillBackdrop(g, rc, rf, radius, path, backdrop, backdropOrigin);
                 }
@@ -719,11 +759,11 @@ namespace MacDock
             r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx + 22, (int)by - 18, 40, 36), () => MediaFeed.Next()));
         }
 
-        void DrawGlassSlider(Graphics g, PanelRow r, bool hot)
+        void DrawGlassSlider(Graphics g, PanelRow r, bool hot, bool cardDrawn = false)
         {
             Rectangle rc = r.Rect;
             bool light = Theme.Light;
-            if (!mediaBare) GlassBase(g, rc, Sx(CcLayout.CardRadius), false);
+            if (!mediaBare && !cardDrawn) GlassBase(g, rc, Sx(CcLayout.CardRadius), false);
             Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White;
             var lf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
             using (var lb = new SolidBrush(fg))
@@ -761,9 +801,41 @@ namespace MacDock
         readonly List<Rectangle> cards = new List<Rectangle>();         // list panels: one glass tile per section
         const int CardGap = 10, CardRadius = 22;
 
+        // The tiles' shadows and the outline of their glass only change with the layout, so they are drawn once per layout
+        // (GlassLayers) and each render starts from them: one managed pass lays the shadows and the backdrop through the glass
+        // outline (~5 ms instead of ~125 ms of GDI+ for 20 tiles); GDI+ then draws only tint, rim, icons and text.
+        readonly List<KeyValuePair<Rectangle, float>> baseShapes = new List<KeyValuePair<Rectangle, float>>();
+        bool layered, rendering; // both only during RenderGlass: tiles drawn elsewhere (sheets, media) draw everything themselves
+
         void RenderGlass()
         {
+            try { RenderGlassLayered(); } finally { layered = false; rendering = false; }
+        }
+
+        void RenderGlassLayered()
+        {
+            bool canLayer = backdrop != null && !GpuSurface.Wanted && !LiveBlur.On;
+            layered = canLayer && GlassLayers.Fits(content.Width, content.Height);
+            if (layered) GlassLayers.ComposeUnder(content, backdrop, BackdropOrigin);
+            DrawRows();
+            if (!canLayer) return;
+            if (layered && GlassLayers.Same(baseShapes)) return;
+            if (layered)
+            {   // the tiles moved since the layers were made: this render is wrong, draw it again the old way (and the next
+                // renders too, until the layers are rebuilt, instead of drawing twice each time)
+                layered = false;
+                GlassLayers.Stale();
+                using (Graphics g = Graphics.FromImage(content)) g.Clear(Color.Transparent);
+                DrawRows();
+            }
+            if (baseShapes.Count > 0) GlassLayers.BuildSoon(content.Width, content.Height, baseShapes); // an empty render (no rows yet) keeps the last layers
+        }
+
+        void DrawRows()
+        {
+            rendering = true;
             glassShapes.Clear();
+            baseShapes.Clear();
             using (Graphics g = Graphics.FromImage(content))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -779,10 +851,48 @@ namespace MacDock
                         case RowKind.Tile: DrawGlassTile(g, r, hot); break;
                         case RowKind.Round: DrawGlassRound(g, r, hot); break;
                         case RowKind.Media: DrawGlassMedia(g, r, hot); break;
-                        case RowKind.Slider: DrawGlassSlider(g, r, hot); break;
+                        case RowKind.Slider:
+                            if (r != skipRow) DrawGlassSlider(g, r, hot);
+                            else if (!mediaBare) GlassBase(g, r.Rect, Sx(CcLayout.CardRadius), false); // the rest is drawn by FastSlider
+                            break;
                     }
                 }
             }
+        }
+
+        // Dragging a slider: a full render takes 60-200 ms (every tile, glyph and card), so the drag crawled at 5-10 frames a second.
+        // The panel is rendered once with the dragged row's card but without its contents, and kept; each mouse move restores that
+        // strip from the copy and draws only the slider on it (a few ms).
+        PanelRow skipRow, fastRow;
+        Bitmap fastBase;
+
+        bool FastSlider(PanelRow r)
+        {
+            if (!glass || media != null || mediaFlat || content == null || closing) return false;
+            if (fastRow != r || fastBase == null || fastBase.Width != content.Width || fastBase.Height != content.Height)
+            {
+                if (fastBase != null) { fastBase.Dispose(); fastBase = null; }
+                fastRow = null;
+                skipRow = r;
+                try { RenderContent(); } finally { skipRow = null; }
+                fastBase = (Bitmap)content.Clone();
+                fastRow = r;
+            }
+            Rectangle rc = Rectangle.Inflate(r.Rect, Sx(24), Sx(24));
+            rc.Intersect(new Rectangle(0, 0, content.Width, content.Height));
+            using (Graphics g = Graphics.FromImage(content))
+            {
+                g.SetClip(rc);
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImage(fastBase, rc, rc, GraphicsUnit.Pixel);
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                Typography.Prepare(g);
+                DrawGlassSlider(g, r, rows.IndexOf(r) == hover && r.Interactive, true);
+            }
+            Compose();
+            return true;
         }
 
         // SF Symbols "pencil": a slanted body with a pointed tip.
@@ -814,6 +924,7 @@ namespace MacDock
         void RenderContent()
         {
             if (mediaFlat) return;
+            if (skipRow == null) fastRow = null; // any other render makes the saved copy stale
             if (content != null) content.Dispose();
             content = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb); // premultiplied = fastest to blit
             if (glass) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); RenderGlass(); renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; return; }
@@ -1343,13 +1454,14 @@ namespace MacDock
 
         // ---------- mouse ----------
 
-        void KnobFrame() { if (!IsDisposed && !closing) { RenderContent(); Compose(); } }
+        void KnobFrame() { if (!IsDisposed && !closing) { if (dragging != null && FastSlider(dragging)) return; RenderContent(); Compose(); } }
 
         void SetSlider(PanelRow r, int x)
         {
             Rectangle track = Track(r);
             r.Value = Math.Max(0, Math.Min(1, (x - track.Left) / (double)track.Width));
             if (r.ValueChanged != null) r.ValueChanged(r.Value);
+            if (FastSlider(r)) return;
             RenderContent();
             Compose();
         }
@@ -1522,6 +1634,15 @@ namespace MacDock
             return () => { if (Navigate != null) Navigate(id); };
         }
 
+        // The pointer rests on the Control Center icon: capture its glass ahead of the click (GlassPanel.Prefetch).
+        internal static void PrefetchControl(Point anchor)
+        {
+            try { GlassPanel.Prefetch(anchor, (int)Math.Round(CcLayout.Width * CcScale(anchor))); } catch (Exception ex) { Program.Log(ex); }
+        }
+
+        // The pointer left the icon without a click: the prefetched glass is of no use any more.
+        internal static void ForgetPrefetch() { GlassPanel.ForgetPrefetch(); }
+
         public static GlassPanel Create(string id, Point anchor, int barHeight, Action closed)
         {
             PanelRow.Scale = id == "control" ? CcScale(anchor) : Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
@@ -1545,7 +1666,7 @@ namespace MacDock
                 default: rows = ProfileRows(); break;
             }
 
-            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, anchor, barHeight, closed);
+            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, anchor, barHeight, closed, id == "control");
             if (id == "control") { PanelRow.Scale = CcScale(anchor); panel.EnableGlass(); } // the constructor set the screen's scale
             panel.Perf = perf; panel.PerfName = id;
 
@@ -1609,7 +1730,7 @@ namespace MacDock
                     Point at = anchor();
                     PanelRow.Scale = Math.Max(1f, Dpi.Of(new Rectangle(at, new Size(1, 1))));
                     List<PanelRow> rows = id == "battery" ? BatteryRows() : id == "profile" ? ProfileRows() : id == "nightlight" ? NightLightRows() : new List<PanelRow>();
-                    using (var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, at, barHeight, null))
+                    using (var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, at, barHeight, null, id == "control"))
                     {
                         if (id == "control") { PanelRow.Scale = CcScale(at); panel.EnableGlass(); }
                         List<PanelRow> cached = CachedRows(id, panel);

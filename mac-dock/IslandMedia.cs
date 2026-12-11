@@ -177,6 +177,32 @@ namespace MacDock
                 }
         }
 
+        // Scaled copies of the current cover, by size and fade (the pill and the panel card each use their own size).
+        Bitmap artOf; readonly System.Collections.Generic.Dictionary<long, Bitmap> artScaled = new System.Collections.Generic.Dictionary<long, Bitmap>();
+        Bitmap ArtScaled(Bitmap bmp, int w, int h, int alpha)
+        {
+            if (!ReferenceEquals(bmp, artOf) || artScaled.Count > 8)
+            {
+                foreach (Bitmap old in artScaled.Values) old.Dispose(); // only drawn here, through a brush that is already gone
+                artScaled.Clear(); artOf = bmp;
+            }
+            long key = ((long)w << 40) | ((long)h << 16) | (long)alpha;
+            Bitmap scaled;
+            if (artScaled.TryGetValue(key, out scaled)) return scaled;
+            scaled = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (var ia = new ImageAttributes())
+            using (var sg = Graphics.FromImage(scaled))
+            {
+                ia.SetColorMatrix(new ColorMatrix { Matrix33 = alpha / 255f });
+                int side = Math.Min(bmp.Width, bmp.Height);
+                sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                ia.SetWrapMode(WrapMode.TileFlipXY);
+                sg.DrawImage(bmp, new Rectangle(0, 0, w, h), (bmp.Width - side) / 2, (bmp.Height - side) / 2, side, side, GraphicsUnit.Pixel, ia);
+            }
+            artScaled[key] = scaled;
+            return scaled;
+        }
+
         void DrawArt(Graphics g, RectangleF r, float radius, int alpha)
         {
             Bitmap bmp = Feed.Media == null ? null : Feed.Media.Art;
@@ -184,26 +210,16 @@ namespace MacDock
             {
                 if (bmp != null)
                 {
-                    // A texture brush gives anti-aliased rounded corners (a clip would not).
-                    using (var ia = new ImageAttributes())
+                    // A texture brush gives anti-aliased rounded corners (a clip would not). The scaled copy (a high-quality
+                    // resize of a 300-600 px cover, ~1-5 ms) is kept while the cover, its size and its fade are the same: with
+                    // pill lyrics on, the pill repaints every frame.
+                    int sw = Math.Max(1, (int)(r.Width * IslandCfg.Scale) + 1), sh = Math.Max(1, (int)(r.Height * IslandCfg.Scale) + 1);
+                    Bitmap scaled = ArtScaled(bmp, sw, sh, alpha);
+                    using (var tb = new TextureBrush(scaled))
                     {
-                        ia.SetColorMatrix(new ColorMatrix { Matrix33 = alpha / 255f });
-                        int side = Math.Min(bmp.Width, bmp.Height);
-                        using (var scaled = new Bitmap(Math.Max(1, (int)(r.Width * IslandCfg.Scale) + 1), Math.Max(1, (int)(r.Height * IslandCfg.Scale) + 1), PixelFormat.Format32bppPArgb))
-                        {
-                            using (var sg = Graphics.FromImage(scaled))
-                            {
-                                sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                ia.SetWrapMode(WrapMode.TileFlipXY);
-                                sg.DrawImage(bmp, new Rectangle(0, 0, scaled.Width, scaled.Height), (bmp.Width - side) / 2, (bmp.Height - side) / 2, side, side, GraphicsUnit.Pixel, ia);
-                            }
-                            using (var tb = new TextureBrush(scaled))
-                            {
-                                tb.TranslateTransform(r.Left, r.Top);
-                                tb.ScaleTransform(1 / IslandCfg.Scale, 1 / IslandCfg.Scale);
-                                g.FillPath(tb, path);
-                            }
-                        }
+                        tb.TranslateTransform(r.Left, r.Top);
+                        tb.ScaleTransform(1 / IslandCfg.Scale, 1 / IslandCfg.Scale);
+                        g.FillPath(tb, path);
                     }
                 }
                 else

@@ -184,10 +184,11 @@ namespace MacDock
     {
 
         // True while a fullscreen app owns the primary display (where the dock, top bar and island sit).
-        public static bool Active { get; private set; }
+        static volatile bool active, appInFront;
+        public static bool Active { get { return active; } }
 
         // A normal app window is in front (not the desktop, the shell or an empty foreground): drives the dock's auto-hide.
-        public static bool AppInFront { get; private set; }
+        public static bool AppInFront { get { return appInFront; } }
 
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int index);
@@ -204,23 +205,43 @@ namespace MacDock
         static int lastTick = Environment.TickCount - 1000;
         static int streak; // consecutive samples that disagree with Active (debounce: a transition never flickers)
 
-        static bool Quns()
+        // Asks Explorer (a cross-process call: usually ~5 ms, sometimes seconds). The answer is kept for 250 ms for the same
+        // window in front; another window asks again, so a switch never inherits the last window's state.
+        static bool qunsLast; static int qunsAt = Environment.TickCount - 10000; static IntPtr qunsFor;
+        static bool Quns(IntPtr fg)
         {
-            try { int st; return SHQueryUserNotificationState(out st) == 0 && (st == 2 || st == 3 || st == 4); } // busy, D3D fullscreen, presentation
-            catch { return false; }
+            int now = Environment.TickCount;
+            if (fg == qunsFor && unchecked(now - qunsAt) < 250) return qunsLast;
+            qunsAt = now; qunsFor = fg;
+            try { int st; return qunsLast = SHQueryUserNotificationState(out st) == 0 && (st == 2 || st == 3 || st == 4); } // busy, D3D fullscreen, presentation
+            catch { return qunsLast = false; }
         }
 
         // Fullscreen = the foreground window covers its whole (primary) monitor. A normally maximized window (caption + frame,
         // zoomed) isn't, unless Windows itself reports a fullscreen state. Throttled, so every timer may call it.
+        // The sample runs on a worker, one at a time: on the UI thread it cost ~5 ms a call (up to 3 s when Explorer was
+        // slow to answer), 8 times a second. Callers read Active and AppInFront from the last sample (a change already
+        // needed two samples in a row), so a caller sees it on its next tick after the worker's sample.
+        static int sampling;
         public static void Update()
         {
             int now = Environment.TickCount;
-            if (now - lastTick < 120) return;
+            if (unchecked(now - lastTick) < 120) return;
+            if (System.Threading.Interlocked.Exchange(ref sampling, 1) == 1) return;
             lastTick = now;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Perf.Bg("fullscreen", Sample); }
+                catch (Exception ex) { Program.Log(ex); }
+                finally { sampling = 0; }
+            });
+        }
 
+        static void Sample()
+        {
             bool fs = false;
             IntPtr fg = Win32.GetForegroundWindow();
-            if (fg == IntPtr.Zero) AppInFront = false;
+            if (fg == IntPtr.Zero) appInFront = false;
             else
             {
                 uint pid;
@@ -230,11 +251,11 @@ namespace MacDock
                 var cls = new StringBuilder(64);
                 NativeMethods.GetClassName(fg, cls, cls.Capacity);
                 string c = cls.ToString();
-                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") AppInFront = false;
-                else if (!NativeMethods.IsWindowVisible(fg) || NativeMethods.IsIconic(fg)) AppInFront = false;
+                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") appInFront = false;
+                else if (!NativeMethods.IsWindowVisible(fg) || NativeMethods.IsIconic(fg)) appInFront = false;
                 else
                 {
-                    AppInFront = true;
+                    appInFront = true;
                     // Task View / Alt-Tab cover the screen but aren't apps.
                     if (c != "MultitaskingViewFrame" && c != "XamlExplorerHostIslandWindow" && c != "TaskSwitcherWnd" && c != "ForegroundStaging")
                     {
@@ -246,14 +267,20 @@ namespace MacDock
                         if (covers && scr.Primary)
                         {
                             bool framed = (GetWindowLong(fg, -16) & 0x00C00000) != 0; // WS_CAPTION
-                            fs = !(framed && IsZoomed(fg)) || Quns();
+                            fs = !(framed && IsZoomed(fg)) || Quns(fg);
                         }
                     }
                 }
             }
 
-            if (fs == Active) { streak = 0; return; }
-            if (++streak >= 2) { streak = 0; Active = fs; if (fs) HideStrays(); }
+            if (fs == active) { streak = 0; return; }
+            if (++streak >= 2)
+            {
+                streak = 0; active = fs;
+                var ui = DockForm.Instance; // the popups belong to the UI thread
+                if (fs && ui != null && ui.IsHandleCreated && !ui.IsDisposed)
+                    try { ui.BeginInvoke(new Action(HideStrays)); } catch (InvalidOperationException) { }
+            }
         }
 
         // Our topmost popups (menus, panels, previews) would otherwise float over the fullscreen app.

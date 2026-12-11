@@ -68,6 +68,17 @@ namespace MacDock
             return brush;
         }
 
+        // GlassLayers.Build draws its coverage mask with a white stand-in backdrop: the brush of the real one is set aside
+        // meanwhile and put back after, so the next render doesn't copy the whole backdrop again (under the GDI+ lock).
+        static Bitmap heldOf;
+        static TextureBrush held;
+        public static void Hold() { heldOf = brushOf; held = brush; brushOf = null; brush = null; }
+        public static void Restore()
+        {
+            if (brush != null) brush.Dispose();
+            brush = held; brushOf = heldOf; held = null; heldOf = null;
+        }
+
         public static void Forget(Bitmap backdrop)
         {
             if (brushOf != backdrop) return;
