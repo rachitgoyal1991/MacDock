@@ -21,6 +21,14 @@ namespace MacDock
             return Color.FromArgb((int)Math.Round(255 - (255 - targetA) * k), (int)Math.Round(30 * k), (int)Math.Round(28 * k), (int)Math.Round(34 * k));
         }
 
+        // Premultiplied ARGB version of ShellColor for Surface.OverBlack's fast single-pass fill.
+        public static uint ShellPargb(float open)
+        {
+            Color c = ShellColor(open);
+            uint a = c.A, r = (uint)((c.R * a + 127) / 255), g = (uint)((c.G * a + 127) / 255), b = (uint)((c.B * a + 127) / 255);
+            return (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
         // A soft drop shadow: thin layers that add up towards the edge, so it has no visible border.
         public static void Shadow(Graphics g, RectangleF pill, float radius, float strength)
         {

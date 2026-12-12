@@ -186,13 +186,13 @@ namespace MacDock
 
         // "reveal" is the part of the window (pixels) the pill uncovers; "top" is where the content starts. "solid" is the
         // pill's inner block, where black and content are written in one pass. The content fades in as the pill reaches its size.
-        void BlendContent(Rectangle reveal, Rectangle solid, int top, byte alpha, float grow)
+        void BlendContent(Rectangle reveal, Rectangle solid, int top, byte alpha, float grow, uint bg = 0xFF000000)
         {
             float shown = Math.Max(0, Math.Min(1, (grow - 0.35f) / 0.6f));
             shown = shown * shown * (3 - 2 * shown);
             byte opacity = content == null || alpha < 6 ? (byte)0 : (byte)(alpha * shown);
             var at = new Point(cacheX, top);
-            if (!solid.IsEmpty) surface.OverBlack(content, at, solid, opacity);
+            if (!solid.IsEmpty) surface.OverBlack(content, at, solid, opacity, bg);
             if (opacity == 0) return;
             if (solid.IsEmpty) { surface.Blend(content, at, reveal, opacity); return; }
             surface.Blend(content, at, Rectangle.FromLTRB(reveal.Left, reveal.Top, reveal.Right, Math.Min(reveal.Bottom, solid.Top)), opacity);

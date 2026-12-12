@@ -729,7 +729,7 @@ namespace MacDock
                 }
                 float radius = Math.Min(pill.Height / 2f, corner); // a true capsule while short; continuous through every morph
 
-                if (LiveBlur.On && cached && !IdleGhost)
+                if (cached && !IdleGhost)
                 {
                     // Well inside the corners and rim: painted after GDI+ in one pass with the content (BlendContent).
                     float corner = radius * 1.3f + 2;
@@ -739,7 +739,7 @@ namespace MacDock
                     if (solid.Width <= 4 || solid.Height <= 4) solid = Rectangle.Empty;
                 }
                 // Closing: the same for the block under the compact content, so a shrinking panel keeps up with the display.
-                shrinking = LiveBlur.On && !cached && !IdleGhost && mode == Mode.Idle && !timerShape && curH > IdleH + 60;
+                shrinking = !cached && !IdleGhost && mode == Mode.Idle && !timerShape && curH > IdleH + 60;
                 if (shrinking)
                 {
                     float corner = radius * 1.3f + 2;
@@ -764,7 +764,8 @@ namespace MacDock
                     if (shadowA > 0 && !TimerEdged) // the timer island has a hard edge, no halo
                     {
                         GraphicsState sSt = g.Save();
-                        if (glassShell) g.SetClip(path, CombineMode.Exclude); // keep the shadow out of the translucent glass interior so partial repaints match
+                        if (glassShell && pill.Width > 2 * radius + 4 && pill.Height > 12)
+                            g.ExcludeClip(Rectangle.Round(RectangleF.FromLTRB(pill.Left + radius, pill.Top + 2, pill.Right - radius, pill.Bottom - 2)));
                         using (var sb = new SolidBrush(Color.FromArgb(shadowA, 0, 0, 0)))
                             for (int i = 2; i >= 2; i--)
                             {
@@ -779,7 +780,7 @@ namespace MacDock
 
                     using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
                         g.FillPath(fill, path);
-                    if (glassShell && open > 0.1f)
+                    if (glassShell && landed) // only at rest: a changing size misses the rim cache every morph frame
                         GlassRim.Around(g, pill, radius, open * GlassRim.Soft);
                     DrawHubGlow(g, pill, radius);
                     g.Restore(whole);
@@ -823,9 +824,10 @@ namespace MacDock
                     }
                 }
             }
-            if (shrinking && !solid.IsEmpty) surface.OverBlack(null, Point.Empty, solid, 0); // before the ghost fades over it
+            uint shellBg = !LiveBlur.On && !(timerShape && mode != Mode.Panel) ? IslandGlass.ShellPargb((float)Math.Max(0, Math.Min(1, (curW - IdleW) / 100.0))) : 0xFF000000;
+            if (shrinking && !solid.IsEmpty) surface.OverBlack(null, Point.Empty, solid, 0, shellBg); // before the ghost fades over it
             if (!cached && !IdleGhost) DrawGhost(new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH), Math.Min((float)curH / 2f, corner), us);
-            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow); // after GDI+ has let go of the surface
+            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow, shellBg); // after GDI+ has let go of the surface
             // The closed pill stays solid black; as it opens it turns into dark glass over the live blur.
             var shell = new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH);
             IslandGlass.Apply(this, surface, shell, Math.Min(shell.Height / 2f, corner), timerShape && mode != Mode.Panel ? 0 : (curH - IdleH) / 60.0, us); // the timer card stays solid black
