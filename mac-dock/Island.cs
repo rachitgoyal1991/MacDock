@@ -729,7 +729,7 @@ namespace MacDock
                 }
                 float radius = Math.Min(pill.Height / 2f, corner); // a true capsule while short; continuous through every morph
 
-                if (cached && !IdleGhost)
+                if (LiveBlur.On && cached && !IdleGhost)
                 {
                     // Well inside the corners and rim: painted after GDI+ in one pass with the content (BlendContent).
                     float corner = radius * 1.3f + 2;
@@ -739,7 +739,7 @@ namespace MacDock
                     if (solid.Width <= 4 || solid.Height <= 4) solid = Rectangle.Empty;
                 }
                 // Closing: the same for the block under the compact content, so a shrinking panel keeps up with the display.
-                shrinking = !cached && !IdleGhost && mode == Mode.Idle && !timerShape && curH > IdleH + 60;
+                shrinking = LiveBlur.On && !cached && !IdleGhost && mode == Mode.Idle && !timerShape && curH > IdleH + 60;
                 if (shrinking)
                 {
                     float corner = radius * 1.3f + 2;
@@ -759,8 +759,12 @@ namespace MacDock
                     // Faint shadow so the pill separates from dark wallpapers.
                     // Strength follows how open the pill is, so it fades in/out instead of popping.
                     float open = (float)Math.Max(0, Math.Min(1, (curW - IdleW) / 100.0));
+                    bool glassShell = !LiveBlur.On && open > 0.01f && !(timerShape && mode != Mode.Panel);
                     int shadowA = (int)(22 * open);
                     if (shadowA > 0 && !TimerEdged) // the timer island has a hard edge, no halo
+                    {
+                        GraphicsState sSt = g.Save();
+                        if (glassShell) g.SetClip(path, CombineMode.Exclude); // keep the shadow out of the translucent glass interior so partial repaints match
                         using (var sb = new SolidBrush(Color.FromArgb(shadowA, 0, 0, 0)))
                             for (int i = 2; i >= 2; i--)
                             {
@@ -770,8 +774,9 @@ namespace MacDock
                                 using (GraphicsPath sp = Continuous(s, radius + i * 2f))
                                     g.FillPath(sb, sp);
                             }
+                        g.Restore(sSt);
+                    }
 
-                    bool glassShell = !LiveBlur.On && open > 0.01f && !(timerShape && mode != Mode.Panel);
                     using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
                         g.FillPath(fill, path);
                     if (glassShell && open > 0.1f)
