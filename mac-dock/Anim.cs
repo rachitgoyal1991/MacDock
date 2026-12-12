@@ -588,12 +588,12 @@ namespace MacDock
         }
         [DllImport("gdi32.dll")] static extern int ExtSelectClipRgn(IntPtr hdc, IntPtr region, int mode);
 
-        // Writes "source" (placed at "at") over solid black at "opacity" into "area": one pass instead of filling black and
-        // then alpha-blending, several times faster on a large panel. Dispose or flush any Graphics on both first.
-        public unsafe void OverBlack(Surface source, Point at, Rectangle area, byte opacity)
+        // Like OverBlack, but composites "source" over a background Surface (e.g. blurred wallpaper) in one fast pass.
+        public unsafe void OverSurface(Surface source, Point at, Surface bg, Rectangle area, byte opacity)
         {
             Writable(true);
             area.Intersect(new Rectangle(0, 0, Width, Height));
+            area.Intersect(new Rectangle(0, 0, bg.Width, bg.Height));
             if (area.Width <= 0 || area.Height <= 0) return;
             Rectangle from = Rectangle.Empty;
             if (source != null && opacity > 0) from = Rectangle.Intersect(area, new Rectangle(at.X, at.Y, source.Width, source.Height));
@@ -601,26 +601,91 @@ namespace MacDock
             for (int y = area.Top; y < area.Bottom; y++)
             {
                 uint* d = (uint*)bits + (long)y * Width;
+                uint* bptr = (uint*)bg.bits + (long)y * bg.Width;
                 bool row = from.Width > 0 && y >= from.Top && y < from.Bottom;
                 int a = row ? from.Left : area.Right, b = row ? from.Right : area.Right, x = area.Left;
-                for (; x < a; x++) d[x] = 0xFF000000;
+                for (; x < a; x++) d[x] = bptr[x];
                 if (row)
                 {
                     uint* s = (uint*)source.bits + (long)(y - at.Y) * source.Width - at.X;
-                    uint was = 0, made = 0xFF000000;
+                    uint wasC = 0, wasB = 0, made = bptr[x];
+                    for (; x < b; x++)
+                    {
+                        uint c = s[x], bp = bptr[x];
+                        if (c == 0) { d[x] = bp; continue; }
+                        if (c == wasC && bp == wasB) { d[x] = made; continue; }
+                        wasC = c; wasB = bp;
+                        uint sa = ((((c >> 24) & 0xFF) * op) + 128) >> 8;
+                        if (sa == 0) made = bp;
+                        else if (sa == 255) made = c;
+                        else
+                        {
+                            uint inv = 255 - sa;
+                            uint sr = ((((c >> 16) & 0xFF) * op) + 128) >> 8;
+                            uint sg = ((((c >> 8) & 0xFF) * op) + 128) >> 8;
+                            uint sb = (((c & 0xFF) * op) + 128) >> 8;
+                            uint oa = sa + (((((bp >> 24) & 0xFF) * inv) + 128) >> 8);
+                            uint or_ = sr + (((((bp >> 16) & 0xFF) * inv) + 128) >> 8);
+                            uint og = sg + (((((bp >> 8) & 0xFF) * inv) + 128) >> 8);
+                            uint ob = sb + ((((bp & 0xFF) * inv) + 128) >> 8);
+                            made = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+                        }
+                        d[x] = made;
+                    }
+                }
+                for (; x < area.Right; x++) d[x] = bptr[x];
+            }
+        }
+
+        // Writes "source" (placed at "at") over "bg" (premultiplied ARGB, default solid black) at "opacity" into "area":
+        // one pass instead of filling and then alpha-blending, several times faster on a large panel.
+        public unsafe void OverBlack(Surface source, Point at, Rectangle area, byte opacity, uint bg = 0xFF000000)
+        {
+            Writable(true);
+            area.Intersect(new Rectangle(0, 0, Width, Height));
+            if (area.Width <= 0 || area.Height <= 0) return;
+            Rectangle from = Rectangle.Empty;
+            if (source != null && opacity > 0) from = Rectangle.Intersect(area, new Rectangle(at.X, at.Y, source.Width, source.Height));
+            uint op = opacity;
+            uint ba = (bg >> 24) & 0xFF, br = (bg >> 16) & 0xFF, bgr = (bg >> 8) & 0xFF, bb = bg & 0xFF;
+            for (int y = area.Top; y < area.Bottom; y++)
+            {
+                uint* d = (uint*)bits + (long)y * Width;
+                bool row = from.Width > 0 && y >= from.Top && y < from.Bottom;
+                int a = row ? from.Left : area.Right, b = row ? from.Right : area.Right, x = area.Left;
+                for (; x < a; x++) d[x] = bg;
+                if (row)
+                {
+                    uint* s = (uint*)source.bits + (long)(y - at.Y) * source.Width - at.X;
+                    uint was = 0, made = bg;
                     for (; x < b; x++)
                     {
                         uint c = s[x];
                         if (c != was)
                         {
                             was = c;
-                            uint rb = (c & 0x00FF00FF) * op + 0x00800080, gg = ((c >> 8) & 0xFF) * op + 0x80;
-                            made = 0xFF000000 | (((rb + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF) | ((gg + (gg >> 8)) & 0xFF00);
+                            if (bg == 0xFF000000)
+                            {
+                                uint rb = (c & 0x00FF00FF) * op + 0x00800080, gg = ((c >> 8) & 0xFF) * op + 0x80;
+                                made = 0xFF000000 | (((rb + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF) | ((gg + (gg >> 8)) & 0xFF00);
+                            }
+                            else
+                            {
+                                uint sa = (((c >> 24) & 0xFF) * op + 127) / 255, inv = 255 - sa;
+                                uint sr = (((c >> 16) & 0xFF) * op + 127) / 255;
+                                uint sg = (((c >> 8) & 0xFF) * op + 127) / 255;
+                                uint sb = ((c & 0xFF) * op + 127) / 255;
+                                uint oa = sa + (ba * inv + 127) / 255;
+                                uint or_ = sr + (br * inv + 127) / 255;
+                                uint og = sg + (bgr * inv + 127) / 255;
+                                uint ob = sb + (bb * inv + 127) / 255;
+                                made = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+                            }
                         }
                         d[x] = made;
                     }
                 }
-                for (; x < area.Right; x++) d[x] = 0xFF000000;
+                for (; x < area.Right; x++) d[x] = bg;
             }
         }
 

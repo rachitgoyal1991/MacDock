@@ -11,6 +11,61 @@ namespace MacDock
     {
         public static byte Floor { get { return Styles.ClearWidgets ? (byte)72 : (byte)176; } } // alpha of the black shell when fully open
 
+        // Dark glass fill for the Island shell when LiveBlur is off (matches Mission Control's dark glass tint).
+        // Stays solid black while closed (open == 0) and when LiveBlur is on (GlassBase handles translucency there).
+        public static Color ShellColor(float open)
+        {
+            if (LiveBlur.On || open <= 0.01f) return Color.Black;
+            float k = Math.Max(0f, Math.Min(1f, open));
+            byte targetA = Styles.ClearWidgets ? (byte)148 : (byte)185;
+            return Color.FromArgb((int)Math.Round(255 - (255 - targetA) * k), (int)Math.Round(30 * k), (int)Math.Round(28 * k), (int)Math.Round(34 * k));
+        }
+
+        // Premultiplied ARGB version of ShellColor for Surface.OverBlack's fast single-pass fill.
+        public static uint ShellPargb(float open)
+        {
+            Color c = ShellColor(open);
+            uint a = c.A, r = (uint)((c.R * a + 127) / 255), g = (uint)((c.G * a + 127) / 255), b = (uint)((c.B * a + 127) / 255);
+            return (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+
+        // Captures the screen region behind the Island off the UI thread, blurs only the panel area (blurRgn),
+        // and pre-tints it with ShellColor(1f) so painting the open panel is a single fast TextureBrush fill.
+        public static Bitmap CaptureBlurred(IntPtr hwnd, Rectangle screenRect, Rectangle? blurRgn = null)
+        {
+            if (screenRect.Width <= 0 || screenRect.Height <= 0) return null;
+            var shot = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0x11); // WDA_EXCLUDEFROMCAPTURE
+                try
+                {
+                    using (Graphics g = Graphics.FromImage(shot))
+                        g.CopyFromScreen(screenRect.Location, Point.Empty, screenRect.Size);
+                }
+                finally { if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0); }
+
+                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 16, blurRgn))
+                {
+                    var tinted = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (Graphics g = Graphics.FromImage(tinted))
+                    {
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        g.DrawImage(blurred, 0, 0, screenRect.Width, screenRect.Height);
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
+                        using (var tint = new SolidBrush(ShellColor(1f)))
+                            g.FillRectangle(tint, 0, 0, screenRect.Width, screenRect.Height);
+                    }
+                    return tinted;
+                }
+            }
+            catch { return null; }
+            finally { shot.Dispose(); }
+        }
+
         // A soft drop shadow: thin layers that add up towards the edge, so it has no visible border.
         public static void Shadow(Graphics g, RectangleF pill, float radius, float strength)
         {
