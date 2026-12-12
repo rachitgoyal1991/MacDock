@@ -1272,7 +1272,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Sc = s;
             if (FitIconSource()) { if (IsHandleCreated) BeginInvoke(new Action(RefreshIcons)); else RefreshIcons(); }
             
-            labelFont = Typography.Text(9.5f * Sc, Weight.Medium); // shared cached font: never disposed
+            labelFont = Typography.Text(9.5f, Weight.Medium); // Point units already scale with monitor DPI; multiplying by Sc double-scaled to 19pt (61px) inside a 24px*Sc box
             if (dockReserved) UpdateReservation();
         }
 
@@ -1545,20 +1545,25 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             {
                 Item it = items[hoverIndex];
                 string shown = ItemNames.Display(it.Target, it.Label);
-                SizeF size = g.MeasureString(Typography.Safe(shown), Typography.FontFor(labelFont, Typography.Safe(shown)), 400, StringFormat.GenericTypographic);
-                float cx = it.Rect.Left + it.Rect.Width / 2f;
-                float w = size.Width + Px(20), h = Px(24);
-                float x = Math.Max(4, Math.Min(Width - w - 4, cx - w / 2));
-                float y = it.Rect.Top - h - Px(12);
-                using (GraphicsPath lp = RoundedRect(new RectangleF(x, y, w, h), Px(Tokens.RadiusSm)))
-                using (var b = new SolidBrush(LabelFill))
+                string safe = Typography.Safe(shown);
+                Font lf = Typography.FontFor(labelFont, safe);
+                using (var sf = Typography.Format(StringAlignment.Center))
                 {
-                    g.FillPath(b, lp);
-                    // Small arrow pointing at the icon, like the macOS dock tooltip.
-                    g.FillPolygon(b, new[] { new PointF(cx - Px(6), y + h - 0.5f), new PointF(cx + Px(6), y + h - 0.5f), new PointF(cx, y + h + Px(6)) });
+                    SizeF size = g.MeasureString(safe, lf, new SizeF(Width - Px(28), Px(64)), sf);
+                    float cx = it.Rect.Left + it.Rect.Width / 2f;
+                    float w = size.Width + Px(20), h = Math.Max(Px(24), (float)Math.Ceiling(size.Height + Px(6)));
+                    float x = Math.Max(4, Math.Min(Width - w - 4, cx - w / 2));
+                    float y = it.Rect.Top - h - Px(12);
+                    using (GraphicsPath lp = RoundedRect(new RectangleF(x, y, w, h), Px(Tokens.RadiusSm)))
+                    using (var b = new SolidBrush(LabelFill))
+                    {
+                        g.FillPath(b, lp);
+                        // Small arrow pointing at the icon, like the macOS dock tooltip.
+                        g.FillPolygon(b, new[] { new PointF(cx - Px(6), y + h - 0.5f), new PointF(cx + Px(6), y + h - 0.5f), new PointF(cx, y + h + Px(6)) });
+                    }
+                    using (var tb = new SolidBrush(Color.White))
+                        g.DrawStringAA(safe, lf, tb, new RectangleF(x, y, w, h), sf);
                 }
-                using (var tb = new SolidBrush(Color.White))
-                    g.DrawStringAA(Typography.Safe(shown), Typography.FontFor(labelFont, Typography.Safe(shown)), tb, new RectangleF(x, y, w, h), Typography.Format(StringAlignment.Center));
             }
             if (timed) Perf.Lap("dock.redraw:label", lap);
         }
@@ -1913,29 +1918,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             LayoutItems();
             lap = Perf.Lap("dock.step:layout", lap);
 
-            if (busy || hoverChanged)
-            {
-                Rectangle? dirty = null;
-                if (!busy && hoverChanged)
-                {
-                    float dy = (float)(hideSpring.Value * HideDistance);
-                    float l = float.MaxValue, t = float.MaxValue, r = float.MinValue, b = float.MinValue;
-                    foreach (int idx in new[] { oldHover, hover })
-                        if (idx >= 0 && idx < items.Count)
-                        {
-                            RectangleF rc = items[idx].Rect; rc.Offset(0, dy);
-                            if (rc.Left < l) l = rc.Left; if (rc.Top < t) t = rc.Top;
-                            if (rc.Right > r) r = rc.Right; if (rc.Bottom > b) b = rc.Bottom;
-                        }
-                    if (l < float.MaxValue)
-                    {
-                        var d = Rectangle.Inflate(Rectangle.Round(RectangleF.FromLTRB(l, t, r, b)), 2, 2);
-                        d.Intersect(new Rectangle(0, 0, Width, Height));
-                        if (d.Width > 0 && d.Height > 0) dirty = d;
-                    }
-                }
-                Redraw(dirty); lap = Perf.Lap("dock.step:redraw", lap);
-            }
+            if (busy || hoverChanged) { Redraw(); lap = Perf.Lap("dock.step:redraw", lap); }
             if (away && hideSpring.Value >= 0.999)
             {
                 Hide(); // fully out of sight: stop drawing and stop catching clicks

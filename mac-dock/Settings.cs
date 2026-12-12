@@ -266,7 +266,7 @@ namespace MacDock
             history.Add("general");
             historyAt = 0;
             side.Selected = "general";
-            Program.Log("SET ctor-build"); BuildPage("general"); Program.Log("SET ctor-built");
+            Program.Mark = "SET build-general"; Program.Log("SET ctor-build"); BuildPage("general"); Program.Log("SET ctor-built");
 
             captureTimer.Tick += (s, e) => CancelCapture();
             Application.AddMessageFilter(this);
