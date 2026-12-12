@@ -445,7 +445,7 @@ namespace MacDock
                 Typography.Prepare(g);
                 GlassPanel.DrawLaunchpadGlass(g, new Rectangle(0, 0, Width - 1, Height - 1), Radius, backdrop, Point.Empty);
                 if (GlassRim.On) GlassRim.Draw(g, new RectangleF(0.5f, 0.5f, Width - 2f, Height - 2f), Radius, 1f, false);
-                var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+                using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 for (int i = 0; i < tiles.Count; i++)
                 {
                     Tile t = tiles[i];
