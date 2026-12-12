@@ -424,7 +424,7 @@ namespace MacDock
         {
             frame++;
             // Light theme: the opened panel turns light as it grows past the pill; the small pill stays black.
-            { float lt = Theme.Light && SetCfg.GetBool("island-light", true) ? (float)Math.Max(0, Math.Min(1, (curH - IdleH - 8) / 40.0)) : 0f; if (Math.Abs(lt - IslandTheme.Lt) > 0.004f) { IslandTheme.Lt = lt; dragDirty = true; } }
+            { float lt = Theme.Light && SetCfg.GetBool("island-light", true) ? (targetH > IdleH + 60 || curH > IdleH + 60 ? 1f : 0f) : 0f; if (Math.Abs(lt - IslandTheme.Lt) > 0.004f) { IslandTheme.Lt = lt; dragDirty = true; } }
             stepStart = IslandTime.Now;
             long lap = Perf.Now();
             bool chores = !popping && ChoresDue(); // the bell fade owns the UI thread for its 0.2 s

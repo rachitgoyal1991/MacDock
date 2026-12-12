@@ -1,4 +1,4 @@
-// Shared motion + rendering plumbing: a frame clock, damped springs, and a persistent layered-window surface.
+﻿// Shared motion + rendering plumbing: a frame clock, damped springs, and a persistent layered-window surface.
 
 using System;
 using System.Diagnostics;
@@ -598,29 +598,45 @@ namespace MacDock
             Rectangle from = Rectangle.Empty;
             if (source != null && opacity > 0) from = Rectangle.Intersect(area, new Rectangle(at.X, at.Y, source.Width, source.Height));
             uint op = opacity;
+            // "Black" is the island panel's colour: black in the dark theme, light in the light one.
+            Color bgc = IslandTheme.Panel; int bgR = bgc.R, bgG = bgc.G, bgB = bgc.B;
+            uint bgPix = 0xFF000000 | ((uint)bgR << 16) | ((uint)bgG << 8) | (uint)bgB;
+            bool plain = bgPix == 0xFF000000;
             for (int y = area.Top; y < area.Bottom; y++)
             {
                 uint* d = (uint*)bits + (long)y * Width;
                 bool row = from.Width > 0 && y >= from.Top && y < from.Bottom;
                 int a = row ? from.Left : area.Right, b = row ? from.Right : area.Right, x = area.Left;
-                for (; x < a; x++) d[x] = 0xFF000000;
+                for (; x < a; x++) d[x] = bgPix;
                 if (row)
                 {
                     uint* s = (uint*)source.bits + (long)(y - at.Y) * source.Width - at.X;
-                    uint was = 0, made = 0xFF000000;
+                    uint was = 0, made = bgPix;
                     for (; x < b; x++)
                     {
                         uint c = s[x];
                         if (c != was)
                         {
                             was = c;
-                            uint rb = (c & 0x00FF00FF) * op + 0x00800080, gg = ((c >> 8) & 0xFF) * op + 0x80;
-                            made = 0xFF000000 | (((rb + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF) | ((gg + (gg >> 8)) & 0xFF00);
+                            if (plain)
+                            {
+                                uint rb = (c & 0x00FF00FF) * op + 0x00800080, gg = ((c >> 8) & 0xFF) * op + 0x80;
+                                made = 0xFF000000 | (((rb + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF) | ((gg + (gg >> 8)) & 0xFF00);
+                            }
+                            else
+                            {
+                                // the (premultiplied) pixel over the panel colour, then faded toward it by the opacity
+                                int inv = 255 - (int)(c >> 24);
+                                int r = (int)((c >> 16) & 0xFF) + (bgR * inv + 127) / 255, g2 = (int)((c >> 8) & 0xFF) + (bgG * inv + 127) / 255, bl = (int)(c & 0xFF) + (bgB * inv + 127) / 255;
+                                if (r > 255) r = 255; if (g2 > 255) g2 = 255; if (bl > 255) bl = 255;
+                                r = bgR + ((r - bgR) * (int)op + 127) / 255; g2 = bgG + ((g2 - bgG) * (int)op + 127) / 255; bl = bgB + ((bl - bgB) * (int)op + 127) / 255;
+                                made = 0xFF000000 | ((uint)r << 16) | ((uint)g2 << 8) | (uint)bl;
+                            }
                         }
                         d[x] = made;
                     }
                 }
-                for (; x < area.Right; x++) d[x] = 0xFF000000;
+                for (; x < area.Right; x++) d[x] = bgPix;
             }
         }
 
