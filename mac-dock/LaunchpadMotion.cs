@@ -498,6 +498,7 @@ namespace MacDock
             chipDrawn = ChipState;
             var st = g.Save();
             g.SetClip(ChipRow);
+            using (var sf = Typography.Format(StringAlignment.Center))
             for (int i = 0; i < chipRects.Count; i++)
             {
                 Rectangle r = ChipScreen(i);
@@ -509,7 +510,7 @@ namespace MacDock
                 {
                     g.FillPath(fill, cp);
                     if (!on && !GlassRim.Around(g, r, panelStyle ? Px(9) : 17)) g.DrawPath(rim, cp);
-                    g.DrawStringAA(Categories[i], ChipFont, text, r, Typography.Format(StringAlignment.Center));
+                    g.DrawStringAA(Categories[i], ChipFont, text, r, sf);
                 }
             }
             g.Restore(st);

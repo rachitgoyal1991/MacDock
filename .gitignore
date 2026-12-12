@@ -74,3 +74,6 @@ mac-dock-rs/install-csharp-here.ps1
 
 # build.ps1 output
 out/
+
+# local code index
+.codebase-memory/
