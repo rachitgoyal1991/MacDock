@@ -29,6 +29,43 @@ namespace MacDock
             return (a << 24) | (r << 16) | (g << 8) | b;
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+
+        // Captures the screen region behind the Island off the UI thread, blurs it with GlassPanel.BlurBitmap,
+        // and pre-tints it with ShellColor(1f) so painting the open panel is a single fast TextureBrush fill.
+        public static Bitmap CaptureBlurred(IntPtr hwnd, Rectangle screenRect)
+        {
+            if (screenRect.Width <= 0 || screenRect.Height <= 0) return null;
+            var shot = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0x11); // WDA_EXCLUDEFROMCAPTURE
+                try
+                {
+                    using (Graphics g = Graphics.FromImage(shot))
+                        g.CopyFromScreen(screenRect.Location, Point.Empty, screenRect.Size);
+                }
+                finally { if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0); }
+
+                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 16))
+                {
+                    var tinted = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (Graphics g = Graphics.FromImage(tinted))
+                    {
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        g.DrawImage(blurred, 0, 0, screenRect.Width, screenRect.Height);
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
+                        using (var tint = new SolidBrush(ShellColor(1f)))
+                            g.FillRectangle(tint, 0, 0, screenRect.Width, screenRect.Height);
+                    }
+                    return tinted;
+                }
+            }
+            catch { return null; }
+            finally { shot.Dispose(); }
+        }
+
         // A soft drop shadow: thin layers that add up towards the edge, so it has no visible border.
         public static void Shadow(Graphics g, RectangleF pill, float radius, float strength)
         {

@@ -599,6 +599,11 @@ namespace MacDock
             }
             lap = Perf.Lap("island.step:paint", lap);
             if (settled) { Program.Mark = "island.prewarm"; PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
+            if (!LiveBlur.On)
+            {
+                if (mode == Mode.Panel) EnsureIslandBlur();
+                else if (mode == Mode.Idle && landed) DropIslandBlur();
+            }
             lap = Perf.Lap("island.step:prewarm", lap);
             if (perf != null) { perf.Frame(0); if (still) { perf.End(vsyncDt); perf = null; } }
             Pace(settled ? null : tabMoving ? "tabs" : editing ? EditKind() : slid ? "swipe" : cached ? "open/resize, cached" : mode == Mode.Idle ? "close" : effects ? "effects" : "content moving");
@@ -778,8 +783,19 @@ namespace MacDock
                         g.Restore(sSt);
                     }
 
-                    using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
-                        g.FillPath(fill, path);
+                    if (glassShell && landed && islandBlur != null && !blurBusy)
+                    {
+                        using (var tex = new TextureBrush(islandBlur, WrapMode.Clamp))
+                        {
+                            tex.ScaleTransform(1f / us, 1f / us);
+                            g.FillPath(tex, path);
+                        }
+                    }
+                    else
+                    {
+                        using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
+                            g.FillPath(fill, path);
+                    }
                     if (glassShell && landed) // only at rest: a changing size misses the rim cache every morph frame
                         GlassRim.Around(g, pill, radius, open * GlassRim.Soft);
                     DrawHubGlow(g, pill, radius);
@@ -840,6 +856,43 @@ namespace MacDock
             lastPaint = IslandTime.Now;
             paintCost = frameCost = lastPaint - paintStart;
             paintedKey = key; paintedOf = keyOf;
+        }
+
+        Bitmap islandBlur;
+        bool blurBusy, blurAsked;
+        int blurGen;
+
+        void EnsureIslandBlur()
+        {
+            if (blurAsked || blurBusy || LiveBlur.On || !IsHandleCreated || !Visible) return;
+            blurAsked = true; blurBusy = true;
+            int gen = ++blurGen;
+            IntPtr hwnd = Handle;
+            Rectangle rect = new Rectangle(Left, Top, WinW, WinH);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                Bitmap bmp = IslandGlass.CaptureBlurred(hwnd, rect);
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                        BeginInvoke((Action)(() =>
+                        {
+                            blurBusy = false;
+                            if (gen != blurGen || mode != Mode.Panel || IsDisposed) { if (bmp != null) bmp.Dispose(); return; }
+                            if (islandBlur != null) islandBlur.Dispose();
+                            islandBlur = bmp;
+                            Wake();
+                        }));
+                    else if (bmp != null) bmp.Dispose();
+                }
+                catch { if (bmp != null) bmp.Dispose(); blurBusy = false; }
+            });
+        }
+
+        void DropIslandBlur()
+        {
+            blurGen++; blurAsked = false;
+            if (islandBlur != null) { islandBlur.Dispose(); islandBlur = null; }
         }
 
         static Color A(Color c, int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, c.A * alpha / 255)), c); }

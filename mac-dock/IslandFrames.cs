@@ -63,8 +63,18 @@ namespace MacDock
             var smoothing = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath shape = Continuous(pill, Math.Min(pill.Height / 2f, IslandTheme.PanelRadius)))
-            using (var fill = new SolidBrush(mode == Mode.Panel ? IslandGlass.ShellColor(1f) : IslandTheme.Panel))
-            g.FillPath(fill, shape);
+            if (mode == Mode.Panel && !LiveBlur.On && islandBlur != null)
+            {
+                float us = IslandCfg.Scale;
+                using (var tex = new TextureBrush(islandBlur, WrapMode.Clamp))
+                {
+                    tex.ScaleTransform(1f / us, 1f / us);
+                    g.FillPath(tex, shape);
+                }
+            }
+            else
+                using (var fill = new SolidBrush(mode == Mode.Panel ? IslandGlass.ShellColor(1f) : IslandTheme.Panel))
+                    g.FillPath(fill, shape);
             g.SmoothingMode = smoothing;
         }
 
