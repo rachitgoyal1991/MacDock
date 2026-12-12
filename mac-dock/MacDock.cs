@@ -267,6 +267,10 @@ try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.AboveNorm
             try { bool ok = SetProcessWorkingSetSizeEx(Process.GetCurrentProcess().Handle, (IntPtr)(150L << 20), (IntPtr)(768L << 20), 1 | 8); Log("working set minimum 150 MB: " + (ok ? "set" : "failed " + Marshal.GetLastWin32Error())); } catch (Exception ex) { Log(ex); }
             SetUi.EnsureAutostart(); Program.T("autostart"); // only applies the choice made in the installer or Settings
 Typography.Configure(AppPaths.Config); Program.T("typo");
+// The type-scale fonts resolve their family by name (~2-5 s among thousands of installed fonts) on first use; warm Body()
+// on a background thread so the first Settings open isn't a UI freeze. DefaultFont is warmed above; the type scale is a
+// different family and is not covered by it.
+System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typography.Body(); } catch (Exception ex) { Program.Log(ex); } });
 
  T("pre-dock"); var dock = new DockForm(); T("dock-ctor"); try { dock.Show(); Application.DoEvents(); } catch (Exception exs) { Log(exs); } T("dock-shown");
                 dock.VisibleChanged += (s0, e0) => { if (dock.Visible) Log("READY dock visible " + (int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds + " ms after process start"); };
@@ -1338,7 +1342,10 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
 
         // Draws the dock into an ARGB bitmap and hands it to Windows as a layered window.
         // Fully transparent pixels let clicks fall through to whatever is underneath.
-        void Redraw()
+        // dirty: surface-pixel rect of what changed (null = whole surface). Presenting only the dirty rows cuts
+        // the UpdateLayeredWindow cost when a localized change (a hovered row, one widget) is all that moved; the
+        // pill and blur are still drawn so a partial repaint stays correct.
+        void Redraw(Rectangle? dirty = null)
         {
             if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
             Perf.Count("dock.redraw");
@@ -1349,18 +1356,29 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 surface = new Surface(Width, Height);
             }
 
-            using (Graphics g = surface.Begin())
+            float dy = (float)(hideSpring.Value * HideDistance);
+            Rectangle d;
+            bool partial = dirty.HasValue;
+            if (partial)
+            {
+                d = dirty.Value; d.Intersect(new Rectangle(0, 0, Width, Height));
+                if (d.Width <= 0 || d.Height <= 0) { partial = false; d = new Rectangle(0, 0, Width, Height); }
+            }
+            else d = new Rectangle(0, 0, Width, Height);
+
+            using (Graphics g = partial ? surface.BeginRegion(d) : surface.Begin())
             {
                 lap = Perf.Lap("dock.redraw:begin", lap);
-                DrawDock(g, null, true);
+                if (partial) { g.SetClip(d); DrawDock(g, RectangleF.Inflate(new RectangleF(d.Left, d.Top - dy, d.Width, d.Height), 1f, 1f), false); }
+                else DrawDock(g, null, true);
                 lap = Perf.Now();
             }
             // The live blur is the pill's exact shape, including its slide out of sight.
-            RectangleF glass = PillDrawn((float)(hideSpring.Value * HideDistance)); // where DrawPill put it, in whole pixels
+            RectangleF glass = PillDrawn(dy); // where DrawPill put it, in whole pixels
             LiveBlur.Set(this, new GlassShape(RectangleF.Inflate(glass, -0.5f, -0.5f), PillRadius));
             LiveBlur.Wide(this);
             lap = Perf.Lap("dock.redraw:blur", lap);
-            surface.Present(Handle, Left, Top);
+            surface.Present(Handle, Left, Top, 255, partial ? d : Rectangle.Empty);
             Perf.Lap("dock.redraw:present", lap);
         }
 
@@ -1861,6 +1879,7 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
                 speedPt = local; speedAt = DateTime.UtcNow;
                 if (!cursorSlow) hoverSince = DateTime.UtcNow;
             }
+            int oldHover = hoverIndex;
             bool hoverChanged = hover != hoverIndex;
             hoverIndex = hover;
             if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target)); }
@@ -1894,7 +1913,29 @@ Typography.Configure(AppPaths.Config); Program.T("typo");
             LayoutItems();
             lap = Perf.Lap("dock.step:layout", lap);
 
-            if (busy || hoverChanged) { Redraw(); lap = Perf.Lap("dock.step:redraw", lap); }
+            if (busy || hoverChanged)
+            {
+                Rectangle? dirty = null;
+                if (!busy && hoverChanged)
+                {
+                    float dy = (float)(hideSpring.Value * HideDistance);
+                    float l = float.MaxValue, t = float.MaxValue, r = float.MinValue, b = float.MinValue;
+                    foreach (int idx in new[] { oldHover, hover })
+                        if (idx >= 0 && idx < items.Count)
+                        {
+                            RectangleF rc = items[idx].Rect; rc.Offset(0, dy);
+                            if (rc.Left < l) l = rc.Left; if (rc.Top < t) t = rc.Top;
+                            if (rc.Right > r) r = rc.Right; if (rc.Bottom > b) b = rc.Bottom;
+                        }
+                    if (l < float.MaxValue)
+                    {
+                        var d = Rectangle.Inflate(Rectangle.Round(RectangleF.FromLTRB(l, t, r, b)), 2, 2);
+                        d.Intersect(new Rectangle(0, 0, Width, Height));
+                        if (d.Width > 0 && d.Height > 0) dirty = d;
+                    }
+                }
+                Redraw(dirty); lap = Perf.Lap("dock.step:redraw", lap);
+            }
             if (away && hideSpring.Value >= 0.999)
             {
                 Hide(); // fully out of sight: stop drawing and stop catching clicks

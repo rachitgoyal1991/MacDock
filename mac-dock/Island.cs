@@ -598,7 +598,7 @@ namespace MacDock
                 Redraw(cached);
             }
             lap = Perf.Lap("island.step:paint", lap);
-            if (settled) { PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
+            if (settled) { Program.Mark = "island.prewarm"; PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
             lap = Perf.Lap("island.step:prewarm", lap);
             if (perf != null) { perf.Frame(0); if (still) { perf.End(vsyncDt); perf = null; } }
             Pace(settled ? null : tabMoving ? "tabs" : editing ? EditKind() : slid ? "swipe" : cached ? "open/resize, cached" : mode == Mode.Idle ? "close" : effects ? "effects" : "content moving");

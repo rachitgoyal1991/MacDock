@@ -318,7 +318,7 @@ namespace MacDock
             timer.Interval = 16;
             timer.Tick += (s, e) => { if (!hold) Step(); };
             clock.Reset();
-            if (prewarm) { spareBorn = Environment.TickCount; swB.Restart(); var hh = Handle; Program.Slow("MC Handle", swB); dirty = false; prewarmCtor = false; if (pendingLoader != null) { pendingLoader.Start(); pendingLoader = null; } } else timer.Start(); // prewarm: create the window and render it once, hidden
+            if (prewarm) { spareBorn = Environment.TickCount; dirty = false; prewarmCtor = false; if (pendingLoader != null) { pendingLoader.Start(); pendingLoader = null; } } else timer.Start(); // prewarm: build tiles+layout on the UI thread (fast); the window handle and first render happen on open, so prewarm never blocks the UI for ~1 s creating a layered window
         }
 
         // A hidden, rendered copy is kept ready so opening only has to show it.
@@ -328,7 +328,7 @@ namespace MacDock
             try { spare = new MissionControl(Page.Apps, true); } catch { spare = null; return; } Program.Slow("MC prewarm ctor", swP);
             // Let the icons arrive, redraw the hidden frame once with them, then hand its memory back to Windows.
             var rt = new System.Windows.Forms.Timer { Interval = 2500 };
-            rt.Tick += (s, e) => { if (!Warmup.Calm) { rt.Interval = Warmup.RetryMs; return; } rt.Stop(); rt.Dispose(); Warmup.Done(); MissionControl sp = spare; if (sp == null || sp.IsDisposed || sp.disposedFlag || current != null) return; var swR = System.Diagnostics.Stopwatch.StartNew(); try { sp.lastStaticKey = int.MinValue; sp.Render(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } Program.Slow("MC prewarm render", swR); MemTrim.Soon(500); };
+            rt.Tick += (s, e) => { if (!Warmup.Calm) { rt.Interval = Warmup.RetryMs; return; } rt.Stop(); rt.Dispose(); Warmup.Done(); MissionControl sp = spare; if (sp == null || sp.IsDisposed || sp.disposedFlag || current != null) return; MemTrim.Soon(500); };
             rt.Start();
         }
         public static void PrewarmSoon(int ms)
@@ -460,8 +460,9 @@ namespace MacDock
                 {
                     AppDirectory.Build();
                     for (int w = 0; w < 200 && !IsHandleCreated && !disposedFlag; w++) Thread.Sleep(50); // the page may still be constructing; BeginInvoke needs a handle
-                    try { BeginInvoke(new Action(() => { allTiles.Clear(); BuildTiles(); LayoutAll(); dirty = true; })); }
-                    catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                    if (IsHandleCreated && !disposedFlag)
+                        try { BeginInvoke(new Action(() => { allTiles.Clear(); BuildTiles(); LayoutAll(); dirty = true; })); }
+                        catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 });
                 return;
             }

@@ -244,12 +244,25 @@ namespace MacDock
             }
         }
         static readonly Dictionary<Font, Font> segoeTwin = new Dictionary<Font, Font>();
+        static readonly Dictionary<Font, string> fontFamilyNames = new Dictionary<Font, string>();
+        static string FamilyName(Font f)
+        {
+            lock (fontFamilyNames)
+            {
+                string n;
+                if (fontFamilyNames.TryGetValue(f, out n)) return n;
+                n = f.FontFamily.Name;
+                if (fontFamilyNames.Count > 512) fontFamilyNames.Clear();
+                fontFamilyNames[f] = n;
+                return n;
+            }
+        }
         // The font to draw s with: f itself when its family has every glyph, else a Segoe UI twin of the same size and style.
         public static Font FontFor(Font f, string s)
         {
             if (f == null || string.IsNullOrEmpty(s)) return f;
             s = EmojiFont.Without(s); // emoji drawn as pictures don't need a font that has them
-            if (Covers(f.FontFamily.Name, s)) return f;
+            if (Covers(FamilyName(f), s)) return f;
             if (!Covers("Segoe UI", s)) return f;
             lock (segoeTwin)
             {

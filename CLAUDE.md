@@ -10,3 +10,4 @@
 - Test hooks (`click.trigger`, `island.trigger`, `widgets.trigger`, `popup.trigger`, the `--*-shot`/`--*-bench` switches) are compiled only into `-SelfTest` builds: deploy one with `mac-dock\bi.ps1 -SelfTest`. Release builds (`build.ps1`, CI, the installer) don't contain them.
 - Live test hook: write an item name (e.g. `Downloads`) to `%LOCALAPPDATA%\MacDock\scratch\click.trigger` (real path, not the virtualised one); the running dock clicks it and logs `TRIGGER activate took N ms`.
 - WinForms `Control.DefaultFont` costs ~5 s here (name lookup); it is pre-warmed on a background thread at startup. Don't add code that forces it on the UI thread before that.
+- When searching/grepping files in this project, use CBM's `search_graph`/`search_code` tools instead of raw grep or reading files directly — the project is indexed in codebase-memory-mcp and returns results with file/line context.

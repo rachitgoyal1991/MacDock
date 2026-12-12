@@ -31,20 +31,8 @@ namespace MacDock
             return c;
         }
 
-        // At rest on the open panel: the sprites edit mode and the gallery will want, one per call.
-        void PrewarmEdit()
-        {
-            double now = IslandTime.Now;
-            if (mode != Mode.Panel || !landed || editing || !HomeTab || !IslandStack.On || stackDown || tabMoving || now - spriteWarmT < 0.25) return;
-            List<IIslandCard> l = drawnCards;
-            if (l == null || l.Count == 0 || stackRect.IsEmpty) return;
-            spriteWarmT = now;
-            float us = IslandCfg.Scale;
-            BuildEditLayers(us);
-            int at = StackIndex(l);
-            for (int i = Math.Max(0, at - 1); i <= Math.Min(l.Count - 1, at + 3); i++) if (Warm(l[i], false, us, now)) return;
-            foreach (IIslandCard card in IslandStack.Available()) if (!IslandCardOrder.Shown(card.Id) && Warm(card, true, us, now)) return;
-        }
+        // Edit/gallery sprites are built on demand when edit mode opens; prewarming them on hover stalled the UI thread (~595 ms).
+        void PrewarmEdit() { }
 
         bool Warm(IIslandCard card, bool add, float us, double now)
         {

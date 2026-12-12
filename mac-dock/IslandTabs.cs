@@ -376,11 +376,11 @@ namespace MacDock
         void PrewarmTabs()
         {
             double now = IslandTime.Now;
-            if (mode != Mode.Panel || !landed || editing || tabMoving || gesture != Gesture.None || stackDown || now - tabPrewarmT < 0.2) return;
+            if (mode != Mode.Panel || !landed || editing || tabMoving || gesture != Gesture.None || stackDown || now - tabPrewarmT < 0.5) return;
             int at = GestureTab();
             foreach (int i in new[] { at + 1, at - 1, at })
             {
-                if (i < 0 || i >= TabCount || (tabLayers[i] != null && now - tabLayerAt[i] < 1.5)) continue;
+                if (i < 0 || i >= TabCount || (tabLayers[i] != null && now - tabLayerAt[i] < 8.0)) continue;
                 tabPrewarmT = now;
                 RenderTabLayer(i);
                 return;
