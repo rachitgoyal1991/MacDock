@@ -32,9 +32,9 @@ namespace MacDock
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
 
-        // Captures the screen region behind the Island off the UI thread, blurs it with GlassPanel.BlurBitmap,
+        // Captures the screen region behind the Island off the UI thread, blurs only the panel area (blurRgn),
         // and pre-tints it with ShellColor(1f) so painting the open panel is a single fast TextureBrush fill.
-        public static Bitmap CaptureBlurred(IntPtr hwnd, Rectangle screenRect)
+        public static Bitmap CaptureBlurred(IntPtr hwnd, Rectangle screenRect, Rectangle? blurRgn = null)
         {
             if (screenRect.Width <= 0 || screenRect.Height <= 0) return null;
             var shot = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
@@ -48,7 +48,7 @@ namespace MacDock
                 }
                 finally { if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0); }
 
-                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 16))
+                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 16, blurRgn))
                 {
                     var tinted = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                     using (Graphics g = Graphics.FromImage(tinted))

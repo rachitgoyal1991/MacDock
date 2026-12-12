@@ -491,6 +491,7 @@ namespace MacDock
                     if (hover && !gestureShut)
                     {
                         mode = Mode.Panel;
+                        if (!LiveBlur.On) EnsureIslandBlur(); // start capturing before the first open frame paints
                         shelfTab = ShelfOn && shelf.Count > 0 && ListedTabs().Contains("files"); // held files show first
                         if (shelfTab) clipTab = focusTab = false;
                         Feed.Unread = 0;
@@ -783,7 +784,7 @@ namespace MacDock
                         g.Restore(sSt);
                     }
 
-                    if (glassShell && landed && islandBlur != null && !blurBusy)
+                    if (glassShell && islandBlur != null && !blurBusy)
                     {
                         using (var tex = new TextureBrush(islandBlur, WrapMode.Clamp))
                         {
@@ -869,9 +870,13 @@ namespace MacDock
             int gen = ++blurGen;
             IntPtr hwnd = Handle;
             Rectangle rect = new Rectangle(Left, Top, WinW, WinH);
+            float us = IslandCfg.Scale;
+            int pw = (int)Math.Ceiling((Math.Max(targetW, 420) + 32) * us);
+            int ph = (int)Math.Ceiling((Math.Max(targetH, 420) + TopY + 32) * us);
+            Rectangle? blurRgn = Rectangle.Intersect(new Rectangle(0, 0, WinW, WinH), new Rectangle((WinW - pw) / 2, 0, pw, ph));
             System.Threading.Tasks.Task.Run(() =>
             {
-                Bitmap bmp = IslandGlass.CaptureBlurred(hwnd, rect);
+                Bitmap bmp = IslandGlass.CaptureBlurred(hwnd, rect, blurRgn);
                 try
                 {
                     if (!IsDisposed && IsHandleCreated)
