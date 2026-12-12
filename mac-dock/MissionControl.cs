@@ -156,7 +156,7 @@ namespace MacDock
             PopAnim.Touch(); current.tTrig = tt; current.perf = PanelPerf.Begin("search open"); current.BeginShot(); current.Show(); long q1 = System.Diagnostics.Stopwatch.GetTimestamp();
             WinUtil.Focus(current.Handle); long q2 = System.Diagnostics.Stopwatch.GetTimestamp();
             current.Activate(); long q3 = System.Diagnostics.Stopwatch.GetTimestamp();
-            RaiseChrome(); long q4 = System.Diagnostics.Stopwatch.GetTimestamp(); double qf = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+            try { current.BeginInvoke((Action)RaiseChrome); } catch { RaiseChrome(); } long q4 = System.Diagnostics.Stopwatch.GetTimestamp(); double qf = System.Diagnostics.Stopwatch.Frequency / 1000.0;
             current.Kick(); // first frame on the next refresh, not on the next 16 ms timer tick
             current.stepLog = string.Format(" T[show {0:0} focus {1:0} activate {2:0} chrome {3:0}]", (q1 - tt) / qf, (q2 - q1) / qf, (q3 - q2) / qf, (q4 - q3) / qf);
         }
@@ -173,10 +173,10 @@ namespace MacDock
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            if (closing || disposedFlag) return;
+            if (closing || disposedFlag || hold) return;
             BeginInvoke(new Action(() =>
             {
-                if (closing || disposedFlag) return;
+                if (closing || disposedFlag || hold) return;
                 IntPtr fg = Win32.GetForegroundWindow();
                 if (fg == IntPtr.Zero || fg == Handle) return;
                 uint pid; Native.GetWindowThreadProcessId(fg, out pid);
@@ -318,7 +318,7 @@ namespace MacDock
             timer.Interval = 16;
             timer.Tick += (s, e) => { if (!hold) Step(); };
             clock.Reset();
-            if (prewarm) { spareBorn = Environment.TickCount; dirty = false; prewarmCtor = false; if (pendingLoader != null) { pendingLoader.Start(); pendingLoader = null; } } else timer.Start(); // prewarm: build tiles+layout on the UI thread (fast); the window handle and first render happen on open, so prewarm never blocks the UI for ~1 s creating a layered window
+            if (prewarm) { spareBorn = Environment.TickCount; dirty = false; prewarmCtor = false; if (pendingLoader != null) { pendingLoader.Start(); pendingLoader = null; } Rectangle pr = PanelRect; int rad = PanelRadius; System.Threading.Tasks.Task.Run(() => { try { EnsureShadowArt(pr.Size, rad); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); } else timer.Start(); // prewarm: build tiles+layout on the UI thread (fast); shadowArt warms off-thread; handle and first render happen on open
         }
 
         // A hidden, rendered copy is kept ready so opening only has to show it.
@@ -343,9 +343,34 @@ namespace MacDock
         {
             previousForeground = Win32.GetForegroundWindow();
             tShot = tTiles = tLay = tBuilt = System.Diagnostics.Stopwatch.GetTimestamp();
+            tRend = 0; nRender = 0; rdbg = null;
+            bool needReset = search.Length > 0 || openFolder != null;
+            search = ""; openFolder = null;
             hold = false; closing = false; suppressRestore = false; prog = 0; fadeGoal = 1; tTrig = tt; caretOn = true; // a stray BeginClose on the hidden spare must not leave the opened page stuck "closing" (no partial redraw, Toggle ignored)
+            dirty = needReset || surface == null || !IsHandleCreated;
             clock.Reset(); caretTimer.Start(); timer.Start();
             RefreshApps(); // the spare is kept as long as it is valid (a cold build blocks the UI for 1-4 s), so look for newly installed apps now
+        }
+
+        // Keeps the window handle, surface, header and tile cache warm while hidden so reopening Search skips
+        // CreateWindowEx, Surface realloc, DrawHeader/chips and grid rebuild.
+        void Park()
+        {
+            if (shotTask != null) { shotTask.ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) t.Result.Dispose(); }); shotTask = null; }
+            if (pendingShot != null) { pendingShot.Dispose(); pendingShot = null; }
+            if (blurTask != null) { blurTask.ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) t.Result.Dispose(); }); blurTask = null; }
+            if (deskBlur != null) { deskBlur.Dispose(); deskBlur = null; }
+            if (glassPre != null) { glassPre.Dispose(); glassPre = null; }
+            if (glassComp != null) { glassComp.Dispose(); glassComp = null; }
+            timer.Stop(); caretTimer.Stop();
+            if (vsync != null) vsync.Sleep();
+            hold = true; closing = false; prog = 0; fadeGoal = 0;
+            Hide();
+            if (current == this) current = null;
+            if (spare != null && spare != this) { try { spare.Close(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
+            spare = this;
+            MemTrim.Soon(2500);
+            if (!suppressRestore) WinUtil.Focus(previousForeground);
         }
 
         protected override CreateParams CreateParams
@@ -1018,7 +1043,10 @@ namespace MacDock
             {
                 if (perf != null) { perf.End(vsync.Dt); perf = null; }
                 FlushAnimLog();
-                Close();
+                if (page == Page.Apps && !disposedFlag && IsHandleCreated && styleAtBirth == StyleName && Bounds == DockForm.DockScreen.Bounds)
+                    Park();
+                else
+                    Close();
                 return;
             }
 
@@ -1346,6 +1374,19 @@ namespace MacDock
         }
 
         // Soft shadow around the All Apps panel. Over the live blur the panel is see-through, so nothing is drawn inside it.
+        static void EnsureShadowArt(Size pnSize, int radius)
+        {
+            const int Reach = ShadowSpread + ShadowDrop;
+            lock (shadowLock)
+            {
+                if (shadowArt != null && shadowSize == pnSize && shadowRadius == radius) return;
+                if (shadowArt != null) shadowArt.Dispose();
+                var bmp = new Bitmap(pnSize.Width + Reach * 2, pnSize.Height + Reach * 2, PixelFormat.Format32bppPArgb);
+                using (Graphics a = Graphics.FromImage(bmp)) PaintShadow(a, new Rectangle(Reach, Reach, pnSize.Width, pnSize.Height), radius);
+                shadowArt = bmp; shadowSize = pnSize; shadowRadius = radius;
+            }
+        }
+
         static void PanelShadow(Graphics g, Rectangle pn, int radius)
         {
             GraphicsState st = g.Save();
@@ -1355,20 +1396,16 @@ namespace MacDock
             else g.SetClip(Rectangle.Inflate(pn, -radius, -radius), CombineMode.Exclude); // covered by the glass
             // Painted once and then copied: scrolling redraws the corners every frame.
             const int Reach = ShadowSpread + ShadowDrop;
-            if (shadowArt == null || shadowSize != pn.Size || shadowRadius != radius)
-            {
-                if (shadowArt != null) shadowArt.Dispose();
-                shadowArt = new Bitmap(pn.Width + Reach * 2, pn.Height + Reach * 2, PixelFormat.Format32bppPArgb);
-                shadowSize = pn.Size; shadowRadius = radius;
-                using (Graphics a = Graphics.FromImage(shadowArt)) PaintShadow(a, new Rectangle(Reach, Reach, pn.Width, pn.Height), radius);
-            }
+            EnsureShadowArt(pn.Size, radius);
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(shadowArt, new Rectangle(pn.X - Reach, pn.Y - Reach, shadowArt.Width, shadowArt.Height), 0, 0, shadowArt.Width, shadowArt.Height, GraphicsUnit.Pixel);
+            lock (shadowLock)
+                g.DrawImage(shadowArt, new Rectangle(pn.X - Reach, pn.Y - Reach, shadowArt.Width, shadowArt.Height), 0, 0, shadowArt.Width, shadowArt.Height, GraphicsUnit.Pixel);
             g.Restore(st);
         }
 
         const int ShadowSpread = 30, ShadowDrop = 8, ShadowPeak = 52; // Peak is the darkest alpha; the shadow's own edge gets half of it
+        static readonly object shadowLock = new object();
         static Bitmap shadowArt;
         static Size shadowSize;
         static int shadowRadius;
@@ -1676,6 +1713,7 @@ namespace MacDock
         Bitmap gridCache;
         int gridStamp;
         readonly HashSet<Tile> gridHasIcon = new HashSet<Tile>(); // tiles painted into the cache with their real icon
+        readonly Dictionary<string, int> gridFolderLoaded = new Dictionary<string, int>(); // folder -> member icon count already painted into gridCache
 
         // Keeps the cached grid current. Structure changes (tiles, names, layout, folder contents) rebuild it; an icon
         // arriving later only repaints that one tile, a few per frame, so loading icons never costs a full redraw.
@@ -1690,22 +1728,14 @@ namespace MacDock
                     stamp = stamp * 31 + t.Rect.X * 7 + t.Rect.Y + t.Rect.Width * 13;
                     if (ListView) stamp = stamp * 31 + AppCategories.Of(t.Target, t.Name).GetHashCode();
                     if (t.Folder != null)
-                    {
-                        int loaded = 0;
-                        foreach (Tile m in t.Members)
-                        {
-                            if (m.Icon == null) lock (tileIconCache) tileIconCache.TryGetValue(m.Target, out m.Icon);
-                            if (m.Icon != null) loaded++;
-                        }
-                        stamp = stamp * 31 + t.Members.Count * 17 + loaded;
-                    }
+                        stamp = stamp * 31 + t.Members.Count * 17; // member icons arriving repaint just this tile below instead of rebuilding the whole grid
                 }
             }
 
             TakeKeptGrid(stamp);
             if (gridCache == null && sGrid != null && stamp == sGridStamp && sGrid.Width == Width)
             {
-                gridCache = sGrid; sGrid = null; gridStamp = stamp; gridHasIcon.Clear();
+                gridCache = sGrid; sGrid = null; gridStamp = stamp; gridHasIcon.Clear(); gridFolderLoaded.Clear();
                 foreach (Tile t in tiles) { if (t.Folder == null && t.Target != null && sGridIcons != null && sGridIcons.Contains(t.Target)) { if (t.Icon == null) lock (tileIconCache) tileIconCache.TryGetValue(t.Target, out t.Icon); if (t.Icon != null) gridHasIcon.Add(t); } }
             }
             if (gridCache == null || stamp != gridStamp)
@@ -1717,7 +1747,7 @@ namespace MacDock
                 if (gridCache != null) gridCache.Dispose();
                 gridCache = new Bitmap(Width, height, PixelFormat.Format32bppPArgb);
                 using (Graphics g = Graphics.FromImage(gridCache)) g.Clear(GridBackground); // baked in: a scroll frame is a plain copy
-                gridHasIcon.Clear();
+                gridHasIcon.Clear(); gridFolderLoaded.Clear();
                 PaintIntoCache(tiles, area, false);
                 return;
             }
@@ -1725,7 +1755,21 @@ namespace MacDock
             List<Tile> arrived = null;
             foreach (Tile t in tiles)
             {
-                if (t.Folder != null) continue;
+                if (t.Folder != null)
+                {
+                    int loaded = 0;
+                    foreach (Tile m in t.Members)
+                    {
+                        if (m.Icon == null) lock (tileIconCache) tileIconCache.TryGetValue(m.Target, out m.Icon);
+                        if (m.Icon != null) loaded++;
+                    }
+                    int prev;
+                    if (gridFolderLoaded.TryGetValue(t.Folder, out prev) && prev == loaded) continue;
+                    gridFolderLoaded[t.Folder] = loaded;
+                    if (arrived == null) arrived = new List<Tile>();
+                    arrived.Add(t);
+                    continue;
+                }
                 if (t.Icon == null) lock (tileIconCache) tileIconCache.TryGetValue(t.Target, out t.Icon);
                 if (t.Icon == null || gridHasIcon.Contains(t)) continue;
                 if (t.PinRow) { gridStamp = unchecked(gridStamp + 1); dirty = true; continue; } // sits on the row's backdrop: rebuild
@@ -1745,8 +1789,8 @@ namespace MacDock
             using (var bg = new SolidBrush(GridBackground))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = panelStyle ? InterpolationMode.HighQualityBicubic : InterpolationMode.HighQualityBilinear;
-                g.PixelOffsetMode = panelStyle ? PixelOffsetMode.HighQuality : PixelOffsetMode.Default;
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = PixelOffsetMode.Default;
                 Typography.Prepare(g);
                 g.TranslateTransform(0, -area.Top);
                 nameFormat.LineAlignment = StringAlignment.Near;
