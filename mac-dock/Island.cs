@@ -771,8 +771,11 @@ namespace MacDock
                                     g.FillPath(sb, sp);
                             }
 
-                    using (var fill = new SolidBrush(Color.Black))
+                    bool glassShell = !LiveBlur.On && open > 0.01f && !(timerShape && mode != Mode.Panel);
+                    using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
                         g.FillPath(fill, path);
+                    if (glassShell && open > 0.1f)
+                        GlassRim.Around(g, pill, radius, open * GlassRim.Soft);
                     DrawHubGlow(g, pill, radius);
                     g.Restore(whole);
 

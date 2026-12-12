@@ -11,6 +11,16 @@ namespace MacDock
     {
         public static byte Floor { get { return Styles.ClearWidgets ? (byte)72 : (byte)176; } } // alpha of the black shell when fully open
 
+        // Dark glass fill for the Island shell when LiveBlur is off (matches Mission Control's dark glass tint).
+        // Stays solid black while closed (open == 0) and when LiveBlur is on (GlassBase handles translucency there).
+        public static Color ShellColor(float open)
+        {
+            if (LiveBlur.On || open <= 0.01f) return Color.Black;
+            float k = Math.Max(0f, Math.Min(1f, open));
+            byte targetA = Styles.ClearWidgets ? (byte)148 : (byte)185;
+            return Color.FromArgb((int)Math.Round(255 - (255 - targetA) * k), (int)Math.Round(30 * k), (int)Math.Round(28 * k), (int)Math.Round(34 * k));
+        }
+
         // A soft drop shadow: thin layers that add up towards the edge, so it has no visible border.
         public static void Shadow(Graphics g, RectangleF pill, float radius, float strength)
         {
