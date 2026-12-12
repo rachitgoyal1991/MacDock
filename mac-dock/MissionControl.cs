@@ -1174,7 +1174,9 @@ namespace MacDock
             else if (openFolder == null && !panelStyle) LiveBlur.Set(this, new GlassShape(PanelRect, 28), new GlassShape(PillRect, PillRect.Height / 2f));
             else LiveBlur.Set(this, new GlassShape(PanelRect, PanelRadius));
             if (page == Page.Apps) LiveBlur.Pin(this, Home); // the open/close rise moves the blur's picture, not its window
-            stale = true; var swPf = System.Diagnostics.Stopwatch.StartNew(); PresentFrame(Rectangle.Empty); Program.Slow("MC PresentFrame", swPf);
+            // At prog <= 0 the window is completely invisible (alpha 0): don't waste ~280 ms uploading 20 MB twice before Step() presents the first visible frame.
+            stale = true;
+            if (prog > 0 || closing) { var swPf = System.Diagnostics.Stopwatch.StartNew(); PresentFrame(Rectangle.Empty); Program.Slow("MC PresentFrame", swPf); }
         }
         // One UpdateLayeredWindow per frame. While animating, the frame is drawn scaled (anchored bottom-centre, where the
         // dock is) into a scratch surface; at rest it goes straight out.
