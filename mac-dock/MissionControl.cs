@@ -1368,7 +1368,8 @@ namespace MacDock
                     g.IntersectClip(corners);
                     using (var clear = new SolidBrush(Color.FromArgb(2, 0, 0, 0))) g.FillPath(clear, path);
                     g.CompositingMode = CompositingMode.SourceOver;
-                    if (LiveBlur.On) { g.IntersectClip(pn); PanelShadow(g, pn, PanelRadius); } // the clear took the shadow in these corners with it
+                    g.SetClip(path, CombineMode.Intersect); // restore the shadow in the cleared corner triangles (whether LiveBlur is on or off)
+                    PanelShadow(g, pn, PanelRadius);
                 }
                 g.Restore(st);
             }
