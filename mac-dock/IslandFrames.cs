@@ -135,10 +135,9 @@ namespace MacDock
                 if (CompactShown)
                 {
                     // Time, weather and charge pills: repainted when what they show changes (seen within one ~110 ms tick), with
-                    // a repaint every 3 s anyway for anything outside the key (a setting, the theme). They were repainted every
-                    // second, ~3,600 times an hour, mostly with nothing new.
+                    // a repaint every 30 s anyway for anything outside the key (a setting, the theme). Was 3 s (~1,200 idle paints/hr).
                     object of; long k = RestKey(out of);
-                    if (k != long.MinValue) return age >= 3 || k != paintedKey || !ReferenceEquals(of, paintedOf);
+                    if (k != long.MinValue) return age >= 30 || k != paintedKey || !ReferenceEquals(of, paintedOf);
                     return age >= (SlowCompact ? 1.0 : 0.32); // counters with seconds need the quick pace
                 }
                 if (mode != Mode.Idle) return age >= 0.45;

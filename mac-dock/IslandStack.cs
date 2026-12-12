@@ -374,7 +374,7 @@ namespace MacDock
         void PrewarmSlides()
         {
             double now = IslandTime.Now;
-            if (mode != Mode.Panel || !landed || !HomeTab || !IslandStack.On || stackDown || gesture != Gesture.None || now - prewarmT < 0.08) return;
+            if (mode != Mode.Panel || !landed || !HomeTab || !IslandStack.On || stackDown || gesture != Gesture.None || now - prewarmT < 0.25) return;
             List<IIslandCard> l = drawnCards;
             if (l == null || l.Count < 2 || stackRect.IsEmpty) return;
             prewarmT = now;
@@ -386,7 +386,7 @@ namespace MacDock
                     int i = at + d * side;
                     if (i < 0 || i >= l.Count) continue;
                     double age = slides.ContainsKey(l[i].Id) ? now - slideAt[l[i].Id] : double.MaxValue;
-                    if (age <= (d <= 1 ? 1.0 : 10.0)) continue;
+                    if (age <= (d <= 1 ? 5.0 : 30.0)) continue;
                     Surface old;
                     if (slides.TryGetValue(l[i].Id, out old)) { old.Dispose(); slides.Remove(l[i].Id); }
                     float us = IslandCfg.Scale;

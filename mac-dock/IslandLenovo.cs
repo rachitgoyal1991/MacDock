@@ -71,10 +71,11 @@ namespace MacDock
                     BeginInvoke((Action)delegate
                     {
                         lvBusy = false;
+                        bool changed = change != null || !ok || saverOn != lvSaverOn || saverLive != lvSaverLive || charge != lvCharge;
                         lvSaverOn = saverOn; lvSaverLive = saverLive;
                         LenovoApply(charge);
                         if (!ok) { lvNote = "The PC did not accept that change"; lvNoteUntil = DateTime.Now.AddSeconds(4); }
-                        Wake();
+                        if (changed) Wake();
                     });
                 }
                 catch { lvBusy = false; }
