@@ -1666,7 +1666,7 @@ namespace MacDock
                 default: rows = ProfileRows(); break;
             }
 
-            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, anchor, barHeight, closed, id == "control");
+            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : Sx(Width), rows, anchor, barHeight, closed, id == "control");
             if (id == "control") { PanelRow.Scale = CcScale(anchor); panel.EnableGlass(); } // the constructor set the screen's scale
             panel.Perf = perf; panel.PerfName = id;
 
@@ -1730,7 +1730,7 @@ namespace MacDock
                     Point at = anchor();
                     PanelRow.Scale = Math.Max(1f, Dpi.Of(new Rectangle(at, new Size(1, 1))));
                     List<PanelRow> rows = id == "battery" ? BatteryRows() : id == "profile" ? ProfileRows() : id == "nightlight" ? NightLightRows() : new List<PanelRow>();
-                    using (var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, at, barHeight, null, id == "control"))
+                    using (var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : Sx(Width), rows, at, barHeight, null, id == "control"))
                     {
                         if (id == "control") { PanelRow.Scale = CcScale(at); panel.EnableGlass(); }
                         List<PanelRow> cached = CachedRows(id, panel);
