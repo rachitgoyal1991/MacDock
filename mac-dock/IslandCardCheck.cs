@@ -43,7 +43,7 @@ namespace MacDock
                                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                                 int own = l[i].Height(Ds);
                                 var r = new RectangleF(tile.Left - 4, tile.Top + Math.Max(0, ((int)tileH - own) / 2), tile.Width + 8, own);
-                                using (var white = new SolidBrush(Color.White))
+                                using (var white = new SolidBrush(IslandTheme.Ink))
                                 using (var gray = new SolidBrush(IslandTheme.TextSecondary))
                                 {
                                     var c = new IslandCardContext { G = g, Scale = Ds, Alpha = 255, White = white, Gray = gray, Cursor = new Point(-1000, -1000), AddHit = (rc, click) => { } };

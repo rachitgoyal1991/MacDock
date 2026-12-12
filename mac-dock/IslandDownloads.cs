@@ -197,13 +197,13 @@ namespace MacDock
             hits.Add(new Hit { Rect = row, Click = delegate { DownloadWatch.Open(d); } });
             if (row.Contains(PointToClient(System.Windows.Forms.Cursor.Position)))
                 using (var path = Layered.RoundedRect(row, 10))
-                using (var fb = new SolidBrush(A(Color.FromArgb(34, 255, 255, 255), alpha)))
+                using (var fb = new SolidBrush(A(IslandTheme.InkA(34), alpha)))
                     g.FillPath(fb, path);
             var ring = new RectangleF(x, cy - size / 2f, size, size);
             Color c = d.Done ? Color.FromArgb(48, 209, 88) : Color.FromArgb(10, 132, 255);
             if (!d.Done) loopDrawn = true; // spinning ring
             HubArt.Ring(g, ring, 2.4f, c, d.Done ? 1 : -1, alpha);
-            IslandSharp.Hub(g, d.Done ? "checkmark" : "arrow.down", x + size / 2f, cy, 0.7f * Ds, A(Color.White, alpha));
+            IslandSharp.Hub(g, d.Done ? "checkmark" : "arrow.down", x + size / 2f, cy, 0.7f * Ds, A(IslandTheme.Ink, alpha));
             float tx = x + size + 12, tw = pill.Right - 22 - tx;
             string name = Typography.Safe(d.Name);
             string sub = d.Done ? DownloadWatch.Bytes(d.Size) + "  ·  Click to open"

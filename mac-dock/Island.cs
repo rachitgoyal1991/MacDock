@@ -1,4 +1,4 @@
-// Dynamic island at the top-center of the screen. It stays a small black pill and springs open for
+﻿// Dynamic island at the top-center of the screen. It stays a small black pill and springs open for
 // notifications, power events, now-playing media, a hover peek, and the notification list.
 
 using System;
@@ -300,7 +300,7 @@ namespace MacDock
             {
                 lastOnAc = SystemInfo.OnAc;
                 if (IslandCfg.PowerPopOn) ShowPower(SystemInfo.OnAc ? "Charging  " + SystemInfo.BatteryPercent + "%" : "On Battery  " + SystemInfo.BatteryPercent + "%",
-                    SystemInfo.OnAc ? Color.FromArgb(48, 209, 88) : Color.White, 3);
+                    SystemInfo.OnAc ? Color.FromArgb(48, 209, 88) : IslandTheme.Ink, 3);
             }
 
             if (!SystemInfo.OnAc && SystemInfo.BatteryPercent <= 20 && !lowShown)
@@ -423,6 +423,8 @@ namespace MacDock
         void Step()
         {
             frame++;
+            // Light theme: the opened panel turns light as it grows past the pill; the small pill stays black.
+            { float lt = Theme.Light && SetCfg.GetBool("island-light", true) ? (float)Math.Max(0, Math.Min(1, (curH - IdleH - 8) / 40.0)) : 0f; if (Math.Abs(lt - IslandTheme.Lt) > 0.004f) { IslandTheme.Lt = lt; dragDirty = true; } }
             stepStart = IslandTime.Now;
             long lap = Perf.Now();
             bool chores = !popping && ChoresDue(); // the bell fade owns the UI thread for its 0.2 s
@@ -771,7 +773,7 @@ namespace MacDock
                                     g.FillPath(sb, sp);
                             }
 
-                    using (var fill = new SolidBrush(Color.Black))
+                    using (var fill = new SolidBrush(IslandTheme.Panel))
                         g.FillPath(fill, path);
                     DrawHubGlow(g, pill, radius);
                     g.Restore(whole);
@@ -848,7 +850,7 @@ namespace MacDock
             StringFormat left = fmtLeft, right = fmtRight;
             // Grayscale grid-fit AA: ClearType showed colour fringes on the layered window.
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            Color white = A(Color.White, alpha), gray = A(Color.FromArgb(150, 255, 255, 255), alpha);
+            Color white = A(IslandTheme.Ink, alpha), gray = A(IslandTheme.InkA(150), alpha);
 
             using (var wb = new SolidBrush(white))
             using (var gb = new SolidBrush(gray))
@@ -891,7 +893,7 @@ namespace MacDock
             for (int i = 0; i < 4; i++)
             {
                 float h = playing ? 4 + (float)(8 * Math.Abs(Math.Sin(t + i * 1.4))) : 4;
-                g.FillRectangle(Brushes.White, x0 + i * 4, pill.Top + (pill.Height - h) / 2, 3, h);
+                g.FillRectangle(IslandTheme.InkBrush, x0 + i * 4, pill.Top + (pill.Height - h) / 2, 3, h);
             }
         }
 
@@ -927,7 +929,7 @@ namespace MacDock
                 }
                 else
                 {
-                    using (var fb = new SolidBrush(A(Color.FromArgb(46, 255, 255, 255), alpha))) g.FillPath(fb, path);
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(46), alpha))) g.FillPath(fb, path);
                     var cen = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
                     g.DrawStringAA("\u266B", bodyFont, white, new RectangleF(ar.X, ar.Y, ar.Width, ar.Height + 1), cen);
                 }
@@ -948,7 +950,7 @@ namespace MacDock
         {
             hits.Add(new Hit { Rect = new Rectangle((int)cx, (int)(cy - 15 * Ds), (int)(30 * Ds), (int)(30 * Ds)), Click = click });
             string[] symbol = { "backward", "pause", "play", "forward" };
-            IslandGlyphs.DrawSharp(g, symbol[Math.Max(0, Math.Min(3, kind))], cx + 15 * Ds, cy, 0.85f, A(Color.White, alpha));
+            IslandGlyphs.DrawSharp(g, symbol[Math.Max(0, Math.Min(3, kind))], cx + 15 * Ds, cy, 0.85f, A(IslandTheme.Ink, alpha));
         }
 
         // What a notification shows: the sender's avatar for a chat or mail message, else the app's icon.
@@ -1121,8 +1123,8 @@ namespace MacDock
                 DrawRowTile(g, tile, ra);
                 RectangleF moved = pill;
                 moved.X += ox;
-                using (var rw = new SolidBrush(A(Color.White, ra)))
-                using (var rg = new SolidBrush(A(Color.FromArgb(150, 255, 255, 255), ra)))
+                using (var rw = new SolidBrush(A(IslandTheme.Ink, ra)))
+                using (var rg = new SolidBrush(A(IslandTheme.InkA(150), ra)))
                     DrawPlainRow(g, moved, n, ra == alpha ? white : rw, ra == alpha ? gray : rg, left, right, ry);
                 DrawGroupBadge(g, moved.Left + IslandTheme.CardInset + 10 + 30 * Ds, pill.Top + ry + (rh - IslandTheme.CardInset - 30 * Ds) / 2f, GroupCount(n), ra);
             }
@@ -1192,7 +1194,7 @@ namespace MacDock
             using (var b = new SolidBrush(A(snooze ? Color.FromArgb(94, 92, 230) : Color.FromArgb(255, 69, 58), alpha)))
                 g.FillPath(b, p);
             if (w < (snooze ? 62 : 46) * Ds) return;
-            using (var wb = new SolidBrush(A(Color.White, (int)(alpha * Math.Min(1, (w - 46 * Ds) / (20 * Ds))))))
+            using (var wb = new SolidBrush(A(IslandTheme.Ink, (int)(alpha * Math.Min(1, (w - 46 * Ds) / (20 * Ds))))))
             using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 g.DrawStringAA(snooze ? "Snooze" : "Clear", boldFont, wb, r, mid);
         }

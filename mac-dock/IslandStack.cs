@@ -283,8 +283,8 @@ namespace MacDock
                 if (still) cardTile = tile;
                 int hitCount = hits.Count;
                 inTile = true;
-                using (var wb = new SolidBrush(A(Color.White, a)))
-                using (var gb = new SolidBrush(A(Color.FromArgb(150, 255, 255, 255), a)))
+                using (var wb = new SolidBrush(A(IslandTheme.Ink, a)))
+                using (var gb = new SolidBrush(A(IslandTheme.InkA(150), a)))
                 {
                     var c = new IslandCardContext { G = g, Scale = Ds, Alpha = a, White = wb, Gray = gb, Cursor = cur, AddHit = (rc, click) => hits.Add(new Hit { Rect = rc, Click = click }) };
                     try { DrawOnTile(l[i], c, tile, l[i].Id == "media" ? (float)nudgeX.Value : 0); }
@@ -352,7 +352,7 @@ namespace MacDock
                 }
                 if (size < 0.05f) continue;
                 float k = (float)Math.Max(0, 1 - Math.Abs(i - pos)), d = (3.6f + 1.4f * k) * Ds * size;
-                using (var b = new SolidBrush(A(Color.FromArgb((int)(90 + 165 * k), 255, 255, 255), alpha)))
+                using (var b = new SolidBrush(A(IslandTheme.InkA((int)(90 + 165 * k)), alpha)))
                     g.FillEllipse(b, x - d / 2, cy + (float)(i - centre) * DotGap - d / 2, d, d);
             }
         }
@@ -430,8 +430,8 @@ namespace MacDock
                 RectangleF tile = TileRect(stackPill, area.Top, area.Height, slidesCount);
                 DrawTile(g, tile, 255);
                 DrawTint(g, tile, card.Id, 255);
-                using (var wb = new SolidBrush(Color.White))
-                using (var gb = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
+                using (var wb = new SolidBrush(IslandTheme.Ink))
+                using (var gb = new SolidBrush(IslandTheme.InkA(150)))
                 {
                     var c = new IslandCardContext { G = g, Scale = Ds, Alpha = 255, White = wb, Gray = gb, Cursor = new Point(-1000, -1000), AddHit = (rc, click) => { } };
                     inTile = true;

@@ -86,7 +86,7 @@ namespace MacDock
             var trail = new RectangleF(pill.Left + h + 2, pill.Top, pill.Width - h - 12, h + 1);
             StringFormat fmt = CompactFar;
             string glyph = null, text = null;
-            Color c = Color.White;
+            Color c = IslandTheme.Ink;
             switch (compact)
             {
                 case Compact.Record: DrawRecPill(g, pill, alpha); return true;
@@ -95,7 +95,7 @@ namespace MacDock
                     text = Typography.Safe(LiveActivity.Detail.Length > 0 && LiveActivity.Detail.Length <= 12 ? LiveActivity.Detail : LiveActivity.Percent + "%"); break;
                 case Compact.Time:
                     fmt = CompactCenter;
-                    using (var tb = new SolidBrush(A(Color.White, alpha))) g.DrawStringAA(DateTime.Now.ToString("h:mm"), nameFont, tb, new RectangleF(pill.Left, pill.Top, pill.Width, h + 1), fmt);
+                    using (var tb = new SolidBrush(A(IslandTheme.Ink, alpha))) g.DrawStringAA(DateTime.Now.ToString("h:mm"), nameFont, tb, new RectangleF(pill.Left, pill.Top, pill.Width, h + 1), fmt);
                     return true;
                 case Compact.Media:
                     DrawArt(g, new RectangleF(pill.Left + 6, pill.Top + 3, h - 6, h - 6), (h - 6) / 4f, alpha);
@@ -217,7 +217,7 @@ namespace MacDock
         {
             if (inTile && r.Height >= 60 * Ds) return; // the card is the tile itself; short rows stay as inner tiles
             using (var path = Continuous(r, 13))
-            using (var b = new SolidBrush(A(Color.FromArgb(24, 255, 255, 255), alpha)))
+            using (var b = new SolidBrush(A(IslandTheme.InkA(24), alpha)))
                 g.FillPath(b, path);
         }
 

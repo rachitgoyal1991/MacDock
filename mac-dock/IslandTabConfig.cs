@@ -159,8 +159,8 @@ namespace MacDock
                 DrawTint(g, tile, card.Id, alpha);
                 if (card == l[0]) cardTile = tile;
                 inTile = true;
-                using (var wb = new SolidBrush(A(Color.White, alpha)))
-                using (var gb = new SolidBrush(A(Color.FromArgb(150, 255, 255, 255), alpha)))
+                using (var wb = new SolidBrush(A(IslandTheme.Ink, alpha)))
+                using (var gb = new SolidBrush(A(IslandTheme.InkA(150), alpha)))
                 {
                     var c = new IslandCardContext { G = g, Scale = Ds, Alpha = alpha, White = wb, Gray = gb, Cursor = cur, AddHit = (rc, click) => hits.Add(new Hit { Rect = rc, Click = click }) };
                     try { DrawOnTile(card, c, tile, 0); }

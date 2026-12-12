@@ -203,7 +203,7 @@ namespace MacDock
 
             var card = new RectangleF(pill.Left + IslandTheme.CardInset, top, pill.Width - 2 * IslandTheme.CardInset, GlanceRowH + (d.Bt.Count > 0 ? BtRowH : 0));
             using (var path = Layered.RoundedRect(card, 12))
-            using (var fb = new SolidBrush(A(Color.FromArgb(24, 255, 255, 255), alpha)))
+            using (var fb = new SolidBrush(A(IslandTheme.InkA(24), alpha)))
                 g.FillPath(fb, path);
 
             bool gpu = PlusCfg.On("gpu") && d.Gpu >= 0;
@@ -224,7 +224,7 @@ namespace MacDock
                     float x = card.Left + i * bw;
                     int pct = d.Bt[i].Percent;
                     Color c = pct <= 20 ? Color.FromArgb(255, 69, 58) : Color.FromArgb(48, 209, 88);
-                    IslandSharp.Cc(g, "bluetooth", x + 16 * Ds, cy, 0.55f * Ds, A(Color.FromArgb(150, 255, 255, 255), alpha));
+                    IslandSharp.Cc(g, "bluetooth", x + 16 * Ds, cy, 0.55f * Ds, A(IslandTheme.InkA(150), alpha));
                     string pc = pct + "%";
                     g.DrawStringAA(d.Bt[i].Name, Typography.FontFor(nameFont, d.Bt[i].Name), gray, new RectangleF(x + 25 * Ds, cy - BtRowH / 2f, bw - 70 * Ds, BtRowH), fmt);
                     using (var cb = new SolidBrush(A(c, alpha)))

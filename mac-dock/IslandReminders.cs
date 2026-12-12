@@ -280,13 +280,13 @@ namespace MacDock
             var plus = new RectangleF(left, r.Top + 8 * s, 28 * s, 28 * s);
             c.AddHit(Rectangle.Round(RectangleF.Inflate(plus, 5 * s, 5 * s)), () => ExpandCard("reminders"));
             using (var b = new SolidBrush(c.Fade(Color.FromArgb(!PressFx.On && plus.Contains(c.Cursor) ? 255 : 220, SysBlue)))) g.FillEllipse(b, plus);
-            using (var p = new Pen(c.Fade(Color.White), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var p = new Pen(c.Fade(IslandTheme.Ink), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 float mx = plus.Left + plus.Width / 2, my = plus.Top + plus.Height / 2, k = 5.5f * s;
                 g.DrawLine(p, mx - k, my, mx + k, my);
                 g.DrawLine(p, mx, my - k, mx, my + k);
             }
-            CardText(c, IslandNotes.Count.ToString(), reminderCount, Color.White, plus.Right, r.Top + 6 * s, left + side - plus.Right, 32 * s, StringAlignment.Center);
+            CardText(c, IslandNotes.Count.ToString(), reminderCount, IslandTheme.Ink, plus.Right, r.Top + 6 * s, left + side - plus.Right, 32 * s, StringAlignment.Center);
             CardText(c, "Reminders", nameFont, SysBlue, left - 2, r.Bottom - 30 * s, side + 4, 22 * s);
 
             List<IslandNote> list = IslandNotes.Listed();
@@ -299,13 +299,13 @@ namespace MacDock
                 var circle = new RectangleF(x0 + 2 * s, y + (row - 17 * s) / 2, 17 * s, 17 * s);
                 var tick = RectangleF.Inflate(circle, 6 * s, (row - circle.Height) / 2);
                 c.AddHit(Rectangle.Round(tick), () => ReminderToggle(n));
-                TickCircle(g, circle, c.Fade(Color.FromArgb(120, 255, 255, 255)), c.Fade(SysBlue), n.Done, tick.Contains(c.Cursor));
+                TickCircle(g, circle, c.Fade(IslandTheme.InkA(120)), c.Fade(SysBlue), n.Done, tick.Contains(c.Cursor));
                 float x = circle.Right + 9 * s, end = right - 4 * s;
                 if (over)
                 {
                     var del = new RectangleF(end - 16 * s, y + (row - 16 * s) / 2, 16 * s, 16 * s);
                     c.AddHit(Rectangle.Round(RectangleF.Inflate(del, 5 * s, (row - del.Height) / 2)), () => { IslandNotes.Remove(n); RemindersRepaint(); });
-                    using (var p = new Pen(c.Fade(Color.FromArgb(del.Contains(c.Cursor) ? 255 : 130, 255, 255, 255)), 1.5f * s))
+                    using (var p = new Pen(c.Fade(IslandTheme.InkA(del.Contains(c.Cursor) ? 255 : 130)), 1.5f * s))
                     {
                         g.DrawLine(p, del.Left + 4 * s, del.Top + 4 * s, del.Right - 4 * s, del.Bottom - 4 * s);
                         g.DrawLine(p, del.Right - 4 * s, del.Top + 4 * s, del.Left + 4 * s, del.Bottom - 4 * s);
@@ -321,7 +321,7 @@ namespace MacDock
                     end -= tw + 6 * s;
                 }
                 string text = Typography.Safe(n.Text);
-                CardText(c, text, Typography.FontFor(bodyFont, text), n.Done ? Secondary : Color.White, x, y, end - x, row);
+                CardText(c, text, Typography.FontFor(bodyFont, text), n.Done ? Secondary : IslandTheme.Ink, x, y, end - x, row);
             }
             g.Restore(state);
         }
@@ -372,7 +372,7 @@ namespace MacDock
                 for (int i = 0; i < Quick.Length; i++)
                 {
                     int k = i;
-                    S.Button(g, new RectangleF(left + i * (chip + 6), y, chip, 26 * s), QuickNames[i], quick == i ? SysBlue : Color.White, a, () => { quick = k; S.Changed(); });
+                    S.Button(g, new RectangleF(left + i * (chip + 6), y, chip, 26 * s), QuickNames[i], quick == i ? SysBlue : IslandTheme.Ink, a, () => { quick = k; S.Changed(); });
                 }
                 y += 34 * s;
 
@@ -415,14 +415,14 @@ namespace MacDock
                     S.Round(g, r, 10 * s, S.Fill(a));
                     var circle = new RectangleF(r.Left + 10, r.Top + 10 * s, 20 * s, 20 * s);
                     var tick = RectangleF.Inflate(circle, 8 * s, 9 * s);
-                    TickCircle(g, circle, IslandSheet.A(Color.FromArgb(130, 255, 255, 255), a), IslandSheet.A(SysBlue, a), n.Done, tick.Contains(S.Pointer));
+                    TickCircle(g, circle, IslandSheet.A(IslandTheme.InkA(130), a), IslandSheet.A(SysBlue, a), n.Done, tick.Contains(S.Pointer));
                     S.AddHit(Rectangle.Round(RectangleF.Intersect(tick, area)), () => { IslandNotes.Toggle(n); tickedAt = IslandTime.Now; S.Changed(); });
                     bool timed = n.Due != DateTime.MinValue;
                     float x = circle.Right + 12, tw = r.Right - 34 * s - x;
                     S.Say(g, n.Text, S.Row, n.Done ? S.Gray(a) : S.White(a), new RectangleF(x, r.Top + (timed ? 3 * s : 0), tw, timed ? 19 * s : r.Height));
                     if (timed) S.Say(g, n.When, S.Caption, n.Overdue ? IslandSheet.A(SysRed, a) : S.Gray(a), new RectangleF(x, r.Top + 21 * s, tw, 16 * s));
                     var del = new RectangleF(r.Right - 26 * s, r.Top + 12 * s, 16 * s, 16 * s);
-                    using (var pen = new Pen(IslandSheet.A(Color.FromArgb(del.Contains(S.Pointer) ? 255 : 90, 255, 255, 255), a), 1.5f * s))
+                    using (var pen = new Pen(IslandSheet.A(IslandTheme.InkA(del.Contains(S.Pointer) ? 255 : 90), a), 1.5f * s))
                     {
                         g.DrawLine(pen, del.Left + 4 * s, del.Top + 4 * s, del.Right - 4 * s, del.Bottom - 4 * s);
                         g.DrawLine(pen, del.Right - 4 * s, del.Top + 4 * s, del.Left + 4 * s, del.Bottom - 4 * s);

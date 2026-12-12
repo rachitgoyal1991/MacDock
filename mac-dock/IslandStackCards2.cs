@@ -35,8 +35,8 @@ namespace MacDock
         {
             float s = c.Scale;
             CardHeader(c, r, symbol, title, tint);
-            CardText(c, head, boldFont, Color.White, r.Left + 18, r.Top + 29 * s, r.Width - 36, 20 * s);
-            CardText(c, line1, bodyFont, Color.White, r.Left + 18, r.Top + 50 * s, r.Width - 36, 18 * s);
+            CardText(c, head, boldFont, IslandTheme.Ink, r.Left + 18, r.Top + 29 * s, r.Width - 36, 20 * s);
+            CardText(c, line1, bodyFont, IslandTheme.Ink, r.Left + 18, r.Top + 50 * s, r.Width - 36, 18 * s);
             if (line2 != null) CardText(c, line2, nameFont, Secondary, r.Left + 18, r.Top + 69 * s, r.Width - 36, 18 * s);
         }
 
@@ -57,7 +57,7 @@ namespace MacDock
             float y = r.Top + 29 * s;
             for (int i = 0; i < 3; i++, y += 19 * s)
             {
-                CardText(c, names[i], nameFont, Color.White, r.Left + 18, y, 52 * s, 18 * s);
+                CardText(c, names[i], nameFont, IslandTheme.Ink, r.Left + 18, y, 52 * s, 18 * s);
                 float bx = r.Left + 22 + 52 * s;
                 Bar(c, bx, y + 6 * s, r.Right - 26 - 44 * s - bx, 6 * s, v[i], col[i]);
                 CardText(c, (int)(v[i] * 100) + "%", nameFont, Secondary, r.Right - 18 - 44 * s, y, 44 * s, 18 * s, StringAlignment.Far);
@@ -73,9 +73,9 @@ namespace MacDock
             CardHeader(c, r, "calendar", "Countdown", SysPink);
             CardButton(c, r.Right - 18, r.Top + 17 * s, 56 * s, 24 * s, "Edit", () => { CountdownFile.Edit(); ClosePanel(); });
             string n = Math.Abs(days).ToString();
-            CardText(c, n, bigFont, Color.White, r.Left + 18, r.Top + 30 * s, r.Width - 36, 34 * s);
+            CardText(c, n, bigFont, IslandTheme.Ink, r.Left + 18, r.Top + 30 * s, r.Width - 36, 34 * s);
             string line = (days == 0 ? "Today: " : (Math.Abs(days) == 1 ? "day " : "days ") + (days > 0 ? "until " : "since ")) + Typography.Safe(title);
-            CardText(c, line, Typography.FontFor(bodyFont, line), Color.White, r.Left + 18, r.Top + 64 * s, r.Width - 36, 18 * s);
+            CardText(c, line, Typography.FontFor(bodyFont, line), IslandTheme.Ink, r.Left + 18, r.Top + 64 * s, r.Width - 36, 18 * s);
         }
 
         static int unitKind, unitValue = 1;
@@ -89,7 +89,7 @@ namespace MacDock
             int k = unitKind;
             double v = unitValue, o = k == 2 ? (unitBack ? (v - 32) * 5 / 9 : v * 9 / 5 + 32) : unitBack ? v / factor[k] : v * factor[k];
             CardHeader(c, r, "converter", "Unit converter", SysGreen);
-            CardText(c, v + " " + units[k, unitBack ? 1 : 0] + "  =  " + o.ToString("0.##") + " " + units[k, unitBack ? 0 : 1], bigFont, Color.White, r.Left + 18, r.Top + 27 * s, r.Width - 36, 32 * s);
+            CardText(c, v + " " + units[k, unitBack ? 1 : 0] + "  =  " + o.ToString("0.##") + " " + units[k, unitBack ? 0 : 1], bigFont, IslandTheme.Ink, r.Left + 18, r.Top + 27 * s, r.Width - 36, 32 * s);
             string[] label = { "−10", "−1", "+1", "+10", "Swap", "Unit" };
             Action[] act =
             {
@@ -117,7 +117,7 @@ namespace MacDock
                 string link = files[i], name = Typography.Safe(Path.GetFileNameWithoutExtension(link));
                 var hit = new Rectangle((int)r.Left + 14, (int)y, (int)r.Width - 28, (int)(21 * s));
                 c.AddHit(hit, () => { try { Process.Start(link); ClosePanel(); } catch (Exception ex) { Program.Log("Island recent file: " + ex.Message); } });
-                CardText(c, name, Typography.FontFor(bodyFont, name), hit.Contains(c.Cursor) ? SysBlue : Color.White, r.Left + 18, y, r.Width - 36, 21 * s);
+                CardText(c, name, Typography.FontFor(bodyFont, name), hit.Contains(c.Cursor) ? SysBlue : IslandTheme.Ink, r.Left + 18, y, r.Width - 36, 21 * s);
             }
         }
 
@@ -129,7 +129,7 @@ namespace MacDock
             foreach (string track in PlayHistory.Tracks)
             {
                 string t = Typography.Safe(track);
-                CardText(c, t, Typography.FontFor(bodyFont, t), Color.White, r.Left + 18, y, r.Width - 36, 18 * s);
+                CardText(c, t, Typography.FontFor(bodyFont, t), IslandTheme.Ink, r.Left + 18, y, r.Width - 36, 18 * s);
                 y += 19 * s;
             }
         }
@@ -156,8 +156,8 @@ namespace MacDock
             c.G.Restore(state);
             string path = shot.Path;
             c.AddHit(Rectangle.Round(box), () => { try { ClosePanel(); if (!CaptureOpen.FromDock(path)) Process.Start(path); } catch (Exception ex) { Program.Log("Island memory: " + ex.Message); } });
-            IslandSharp.Stack(c.G, "photo", box.Left + 16 * s, box.Bottom - 14 * s, 0.62f * s, c.Fade(Color.White));
-            CardText(c, "Memory from " + shot.Taken.ToString("d MMMM yyyy"), boldFont, Color.White, box.Left + 28 * s, box.Bottom - 24 * s, box.Width - 36 * s, 20 * s);
+            IslandSharp.Stack(c.G, "photo", box.Left + 16 * s, box.Bottom - 14 * s, 0.62f * s, c.Fade(IslandTheme.Ink));
+            CardText(c, "Memory from " + shot.Taken.ToString("d MMMM yyyy"), boldFont, IslandTheme.Ink, box.Left + 28 * s, box.Bottom - 24 * s, box.Width - 36 * s, 20 * s);
         }
 
         void DrawQuoteCard(IslandCardContext c, RectangleF r)
@@ -165,7 +165,7 @@ namespace MacDock
             string[] q = OfflineLists.Quotes[DateTime.Now.DayOfYear % OfflineLists.Quotes.Length].Split('|');
             float s = c.Scale;
             CardHeader(c, r, "quote", "Daily quote", SysIndigo);
-            using (var b = new SolidBrush(c.Fade(Color.White)))
+            using (var b = new SolidBrush(c.Fade(IslandTheme.Ink)))
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisWord })
                 c.G.DrawStringAA(q[0], boldFont, b, new RectangleF(r.Left + 18, r.Top + 26 * s, r.Width - 36, 45 * s), sf);
             CardText(c, q[1], nameFont, Secondary, r.Left + 18, r.Top + 73 * s, r.Width - 36, 17 * s);
@@ -204,8 +204,8 @@ namespace MacDock
         {
             float s = c.Scale;
             string[] t = tip.Split('|');
-            CardText(c, t[0], boldFont, Color.White, r.Left + 18, r.Top + 29 * s, r.Width - 36, 20 * s);
-            using (var b = new SolidBrush(c.Fade(Color.White)))
+            CardText(c, t[0], boldFont, IslandTheme.Ink, r.Left + 18, r.Top + 29 * s, r.Width - 36, 20 * s);
+            using (var b = new SolidBrush(c.Fade(IslandTheme.Ink)))
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisWord })
                 c.G.DrawStringAA(t[1], bodyFont, b, new RectangleF(r.Left + 18, r.Top + 50 * s, r.Width - 36, r.Height - 50 * s), sf);
         }

@@ -131,7 +131,7 @@ namespace MacDock
             Color c = Under(at);
             using (var b = new SolidBrush(c)) g.FillRectangle(b, box.X + 8, box.Y + 156, 16, 16);
             using (var f = Typography.Pixel(14, FontStyle.Regular, null))
-                g.DrawStringAA(HexOf(c), f, Brushes.White, box.X + 32, box.Y + 154);
+                g.DrawStringAA(HexOf(c), f, IslandTheme.InkBrush, box.X + 32, box.Y + 154);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -163,7 +163,7 @@ namespace MacDock
             {
                 using (Graphics g = Graphics.FromImage(bmp))
                 {
-                    g.Clear(Color.White);
+                    g.Clear(IslandTheme.Ink);
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.DrawImage(source, 0, 0, (int)(source.Width * k), (int)(source.Height * k));
                 }
@@ -223,11 +223,11 @@ namespace MacDock
                     var cell = new RectangleF(8 * s + i * 74 * s, 6 * s, 74 * s, 60 * s);
                     if (i == hot)
                         using (var path = Layered.RoundedRect(cell, 14 * s))
-                        using (var b = new SolidBrush(Color.FromArgb(34, 255, 255, 255))) g.FillPath(b, path);
+                        using (var b = new SolidBrush(IslandTheme.InkA(34))) g.FillPath(b, path);
                     float cx = cell.X + cell.Width / 2f, cy = cell.Y + 22 * s;
                     if (items[i].Icon != null) g.DrawImage(items[i].Icon, cx - 12 * s, cy - 12 * s, 24 * s, 24 * s);
-                    else IslandSharp.Cc(g, items[i].Glyph, cx, cy, 0.95f * s, Color.White);
-                    g.DrawStringAA(items[i].Label, Typography.FontFor(font, items[i].Label), Brushes.White, new RectangleF(cell.X + 3, cell.Y + 40 * s, cell.Width - 6, 18 * s), fmt);
+                    else IslandSharp.Cc(g, items[i].Glyph, cx, cy, 0.95f * s, IslandTheme.Ink);
+                    g.DrawStringAA(items[i].Label, Typography.FontFor(font, items[i].Label), IslandTheme.InkBrush, new RectangleF(cell.X + 3, cell.Y + 40 * s, cell.Width - 6, 18 * s), fmt);
                 }
         }
 

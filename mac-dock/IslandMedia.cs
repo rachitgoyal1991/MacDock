@@ -112,7 +112,7 @@ namespace MacDock
         double visAt, peakAt;
         float visPeak;
         Bitmap tintFor;
-        Color tint = Color.White;
+        Color tint = IslandTheme.Ink;
         Rectangle scrubRect;
         bool scrubbing;
         double scrubAt; // 0..1 while dragging
@@ -125,7 +125,7 @@ namespace MacDock
         {
             Bitmap art = Feed.Media == null ? null : Feed.Media.Art;
             if (art == tintFor) return tint;
-            tintFor = art; tint = Color.White;
+            tintFor = art; tint = IslandTheme.Ink;
             if (art == null) return tint;
             try
             {
@@ -224,9 +224,9 @@ namespace MacDock
                 }
                 else
                 {
-                    using (var fb = new SolidBrush(A(Color.FromArgb(46, 255, 255, 255), alpha))) g.FillPath(fb, path);
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(46), alpha))) g.FillPath(fb, path);
                     var cen = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                    using (var wb = new SolidBrush(A(Color.White, alpha))) g.DrawStringAA("♫", bodyFont, wb, new RectangleF(r.X, r.Y, r.Width, r.Height + 1), cen);
+                    using (var wb = new SolidBrush(A(IslandTheme.Ink, alpha))) g.DrawStringAA("♫", bodyFont, wb, new RectangleF(r.X, r.Y, r.Width, r.Height + 1), cen);
                 }
             }
         }
@@ -259,11 +259,11 @@ namespace MacDock
                 float th = (scrubbing ? 9 : 5) * Ds;
                 var track = new RectangleF(bx, mid - th / 2f, bw, th);
                 using (var path = Layered.RoundedRect(track, th / 2f))
-                using (var tb = new SolidBrush(A(Color.FromArgb(56, 255, 255, 255), alpha))) g.FillPath(tb, path);
+                using (var tb = new SolidBrush(A(IslandTheme.InkA(56), alpha))) g.FillPath(tb, path);
                 float fw = (float)(bw * frac);
                 if (fw > 1)
                     using (var path = Layered.RoundedRect(new RectangleF(bx, track.Top, Math.Max(th, fw), th), th / 2f))
-                    using (var fb = new SolidBrush(A(Color.FromArgb(scrubbing ? 255 : 210, 255, 255, 255), alpha))) g.FillPath(fb, path);
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(scrubbing ? 255 : 210), alpha))) g.FillPath(fb, path);
                 if (t.CanSeek) scrubRect = new Rectangle((int)bx, (int)(mid - 10 * Ds), (int)bw, (int)(20 * Ds));
                 cy += lh - 2 * Ds;
             }
@@ -280,8 +280,8 @@ namespace MacDock
             hits.Add(new Hit { Rect = r, Click = click });
             if (!PressFx.On && r.Contains(PointToClient(Cursor.Position))) // else PressFx lays the one highlight
                 using (var path = Layered.RoundedRect(r, 10 * Ds))
-                using (var b = new SolidBrush(A(Color.FromArgb(34, 255, 255, 255), alpha))) g.FillPath(b, path);
-            IslandGlyphs.DrawSharp(g, glyph, cx, cy, scale * Ds * 0.85f, A(Color.White, alpha));
+                using (var b = new SolidBrush(A(IslandTheme.InkA(34), alpha))) g.FillPath(b, path);
+            IslandGlyphs.DrawSharp(g, glyph, cx, cy, scale * Ds * 0.85f, A(IslandTheme.Ink, alpha));
         }
 
         // ---------- scrubbing ----------

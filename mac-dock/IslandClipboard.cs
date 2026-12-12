@@ -339,7 +339,7 @@ namespace MacDock
                 if (c.Removing) g.SetClip(new RectangleF(r.Left, r.Top, r.Width, Math.Max(0, keep * ClipRowH - 4)), CombineMode.Intersect);
                 if (hot)
                     using (var path = Layered.RoundedRect(r, 10))
-                    using (var fb = new SolidBrush(A(Color.FromArgb(34, 255, 255, 255), alpha)))
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(34), alpha)))
                         g.FillPath(fb, path);
                 var box = new RectangleF(r.Left + 8, r.Top + (r.Height - d) / 2f, d, d);
                 if (c.Thumb != null)
@@ -355,9 +355,9 @@ namespace MacDock
                 else
                 {
                     using (var path = Layered.RoundedRect(Rectangle.Round(box), (int)(7 * Ds)))
-                    using (var fb = new SolidBrush(A(Color.FromArgb(40, 255, 255, 255), ra)))
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(40), ra)))
                         g.FillPath(fb, path);
-                    IslandSharp.Cc(g, c.Files != null ? "doc" : "textlines", box.X + d / 2f, box.Y + d / 2f, d / 36f, A(Color.White, ra));
+                    IslandSharp.Cc(g, c.Files != null ? "doc" : "textlines", box.X + d / 2f, box.Y + d / 2f, d / 36f, A(IslandTheme.Ink, ra));
                 }
                 float tx = box.Right + 10, tw = (hot ? (ClipPinsOn ? pin.Left : x.Left) - 6 : r.Right - (c.Pinned ? 28 : 10)) - tx;
                 var face = c.IsImage ? bodyFont : Typography.FontFor(bodyFont, c.Label);
@@ -371,7 +371,7 @@ namespace MacDock
                 {
                     float m = xd * 0.32f;
                     using (var fb = new SolidBrush(A(Color.FromArgb(110, 110, 116), alpha))) g.FillEllipse(fb, x);
-                    using (var pen = new Pen(A(Color.White, alpha), 1.4f))
+                    using (var pen = new Pen(A(IslandTheme.Ink, alpha), 1.4f))
                     {
                         g.DrawLine(pen, x.Left + m, x.Top + m, x.Right - m, x.Bottom - m);
                         g.DrawLine(pen, x.Right - m, x.Top + m, x.Left + m, x.Bottom - m);
@@ -380,7 +380,7 @@ namespace MacDock
                 if (ClipPinsOn && (hot || c.Pinned))
                 {
                     var at = hot ? pin : x;
-                    DrawPin(g, at.Left + at.Width / 2f, at.Top + at.Height / 2f, xd / 18f, A(c.Pinned ? Color.FromArgb(255, 159, 10) : Color.FromArgb(170, 255, 255, 255), ra));
+                    DrawPin(g, at.Left + at.Width / 2f, at.Top + at.Height / 2f, xd / 18f, A(c.Pinned ? Color.FromArgb(255, 159, 10) : IslandTheme.InkA(170), ra));
                 }
                 g.Restore(state);
             }

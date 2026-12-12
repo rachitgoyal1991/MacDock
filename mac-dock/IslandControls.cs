@@ -106,11 +106,11 @@ namespace MacDock
                 float x = r.Left + 18 + i * slot;
                 var circle = new RectangleF(x + (slot - d) / 2, r.Top + 2 * s, d, d);
                 bool on = ctlState[i] == true;
-                using (var b = new SolidBrush(c.Fade(on ? lit[i] : Color.FromArgb(46, 255, 255, 255)))) c.G.FillEllipse(b, circle);
-                Color ink = c.Fade(ctlState[i] == null ? Color.FromArgb(90, 255, 255, 255) : Color.White);
+                using (var b = new SolidBrush(c.Fade(on ? lit[i] : IslandTheme.InkA(46)))) c.G.FillEllipse(b, circle);
+                Color ink = c.Fade(ctlState[i] == null ? IslandTheme.InkA(90) : IslandTheme.Ink);
                 if (i == 3) DrawHotspotGlyph(c.G, circle.X + d / 2, circle.Y + d / 2, d / 36f, ink);
                 else IslandSharp.Cc(c.G, glyph[i], circle.X + d / 2, circle.Y + d / 2, d / 36f, ink);
-                CardText(c, label[i], tinyFont, on ? Color.White : Secondary, x - 2, circle.Bottom + 4 * s, slot + 4, 14 * s, StringAlignment.Center);
+                CardText(c, label[i], tinyFont, on ? IslandTheme.Ink : Secondary, x - 2, circle.Bottom + 4 * s, slot + 4, 14 * s, StringAlignment.Center);
                 c.AddHit(Rectangle.Round(new RectangleF(x, circle.Top, slot, d + 18 * s)), () => ControlsFlip(n));
             }
             brightRect = ControlSlider(c, r, r.Top + 50 * s, "sun", ctlBright);
@@ -121,10 +121,10 @@ namespace MacDock
         {
             float s = c.Scale, h = 16 * s;
             var track = new RectangleF(r.Left + 40, top + h / 2 - 2.5f * s, r.Width - 58, 5 * s);
-            Bar(c, track.X, track.Y, track.Width, track.Height, Math.Max(0, value), Color.White);
-            IslandSharp.Cc(c.G, glyph, r.Left + 18 + h / 2, top + h / 2, h / 34f, c.Fade(Color.FromArgb(value < 0 ? 70 : 220, 255, 255, 255)));
+            Bar(c, track.X, track.Y, track.Width, track.Height, Math.Max(0, value), IslandTheme.Ink);
+            IslandSharp.Cc(c.G, glyph, r.Left + 18 + h / 2, top + h / 2, h / 34f, c.Fade(IslandTheme.InkA(value < 0 ? 70 : 220)));
             if (value < 0) return Rectangle.Empty;
-            SliderKnob.Draw(c.G, track, value, ctlDrag == (glyph == "sun" ? 1 : 2), s * 0.75f, c.Fade(Color.White), c.Fade(Color.FromArgb(46, 255, 255, 255)), "card-" + glyph, () => { dragDirty = true; Wake(); });
+            SliderKnob.Draw(c.G, track, value, ctlDrag == (glyph == "sun" ? 1 : 2), s * 0.75f, c.Fade(IslandTheme.Ink), c.Fade(IslandTheme.InkA(46)), "card-" + glyph, () => { dragDirty = true; Wake(); });
             var hit = Rectangle.Round(RectangleF.Inflate(track, 0, 8 * s));
             c.AddHit(hit, () => { });
             return hit;

@@ -36,7 +36,7 @@ namespace MacDock
                     S.Round(g, r, 18 * s, S.Fill(a));
                     bool? state = f.ctlState[i];
                     float cx = r.Left + 34 * s, cy = r.Top + r.Height / 2;
-                    S.Dot(g, IslandSheet.A(state == true ? lit[i] : Color.FromArgb(46, 255, 255, 255), a), cx, cy, 40 * s);
+                    S.Dot(g, IslandSheet.A(state == true ? lit[i] : IslandTheme.InkA(46), a), cx, cy, 40 * s);
                     if (i == 3) f.DrawHotspotGlyph(g, cx, cy, 1.1f * s, S.White(a)); else IslandSharp.Cc(g, glyph[i], cx, cy, 1.1f * s, S.White(a));
                     S.Say(g, label[i], S.Row, S.White(a), new RectangleF(r.Left + 62 * s, r.Top + 14 * s, r.Width - 68 * s, 22 * s));
                     S.Say(g, state == null ? "Unavailable" : state.Value ? "On" : "Off", S.Caption, S.Gray(a), new RectangleF(r.Left + 62 * s, r.Top + 38 * s, r.Width - 68 * s, 20 * s));

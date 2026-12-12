@@ -86,7 +86,7 @@ namespace MacDock
             string s = LyricText.Shown(i < 0 ? "" : l.Lines[i].Text);
             Font f = LyricText.Fit(pillLyricFont, s);
             using (var fmt = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-            using (var b = new SolidBrush(A(Color.White, alpha)))
+            using (var b = new SolidBrush(A(IslandTheme.Ink, alpha)))
             {
                 float w = g.MeasureString(s, f, new SizeF(4000, r.Height), fmt).Width + 2;
                 float x = r.Left, over = w - r.Width;
@@ -271,7 +271,7 @@ namespace MacDock
                         int la = (int)(a * level * Math.Max(0, Math.Min(1, edge)));
                         var one = g.Save();
                         g.TranslateTransform(area.Left, mid); g.ScaleTransform(scale, scale); g.TranslateTransform(-area.Left, -mid); // grows from its left edge
-                        using (var b = new SolidBrush(IslandSheet.A(Color.White, la)))
+                        using (var b = new SolidBrush(IslandSheet.A(IslandTheme.Ink, la)))
                             g.DrawStringAA(line, LyricText.Fit(lyricFont, line), b, new RectangleF(area.Left, y, area.Width, h), fmt);
                         g.Restore(one);
                         // Tap a line to jump to it.

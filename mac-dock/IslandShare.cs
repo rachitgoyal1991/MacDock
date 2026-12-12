@@ -193,7 +193,7 @@ namespace MacDock
                 string path = shots[i].Path;
                 using (var clip = Layered.RoundedRect(box, (int)(8 * s)))
                 {
-                    using (var b = new SolidBrush(c.Fade(Color.FromArgb(40, 255, 255, 255)))) c.G.FillPath(b, clip);
+                    using (var b = new SolidBrush(c.Fade(IslandTheme.InkA(40)))) c.G.FillPath(b, clip);
                     Bitmap bmp = shots[i].Thumb;
                     if (bmp != null)
                     {

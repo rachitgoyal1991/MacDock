@@ -169,10 +169,10 @@ namespace MacDock
                 bool hot = i == dropAction;
                 var shown = hot ? Rectangle.Inflate(r, 3, 2) : r; // the tile under the files lifts
                 using (var path = Layered.RoundedRect(shown, 14))
-                using (var fb = new SolidBrush(A(hot ? Color.FromArgb(10, 132, 255) : Color.FromArgb(40, 255, 255, 255), alpha)))
+                using (var fb = new SolidBrush(A(hot ? Color.FromArgb(10, 132, 255) : IslandTheme.InkA(40), alpha)))
                     g.FillPath(fb, path);
-                if (i == ActReduce || i == ActConvert) ImageToolUi.Glyph(g, i == ActConvert, r.Left + r.Width / 2f, shown.Top + 18 * Ds, (hot ? 0.95f : 0.82f) * Ds, A(Color.White, alpha));
-                else IslandSharp.Cc(g, ActionGlyphs[i], r.Left + r.Width / 2f, shown.Top + 18 * Ds, (hot ? 0.95f : 0.82f) * Ds, A(Color.White, alpha));
+                if (i == ActReduce || i == ActConvert) ImageToolUi.Glyph(g, i == ActConvert, r.Left + r.Width / 2f, shown.Top + 18 * Ds, (hot ? 0.95f : 0.82f) * Ds, A(IslandTheme.Ink, alpha));
+                else IslandSharp.Cc(g, ActionGlyphs[i], r.Left + r.Width / 2f, shown.Top + 18 * Ds, (hot ? 0.95f : 0.82f) * Ds, A(IslandTheme.Ink, alpha));
                 g.DrawStringAA(ActionNames[i], nameFont, white, new RectangleF(r.Left, shown.Bottom - 22 * Ds, r.Width, 18 * Ds), center);
             }
         }

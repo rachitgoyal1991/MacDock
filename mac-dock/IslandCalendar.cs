@@ -445,7 +445,7 @@ namespace MacDock
             hits.Add(new Hit { Rect = r, Click = () => Join(url) });
             using (var path = Layered.RoundedRect(r, r.Height / 2f))
             using (var b = new SolidBrush(A(Color.FromArgb(48, 209, 88), alpha))) g.FillPath(b, path);
-            IslandGlyphs.DrawSharp(g, "video", r.Left + 17 * Ds, cy, 0.6f * Ds, A(Color.White, alpha));
+            IslandGlyphs.DrawSharp(g, "video", r.Left + 17 * Ds, cy, 0.6f * Ds, A(IslandTheme.Ink, alpha));
             g.DrawStringAA("Join", boldFont, white, new RectangleF(r.Left + 27 * Ds, r.Top, r.Width - 29 * Ds, r.Height), fmt);
         }
 

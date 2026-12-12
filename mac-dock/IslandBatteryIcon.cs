@@ -79,19 +79,19 @@ namespace MacDock
         // White device symbols in a 40-unit ring, centred.
         static void DeviceGlyph(Graphics g, string device, float cx, float cy, float s)
         {
-            IslandSharp.Run(g, cx, cy, 30 * s, Color.White, (o, x, y, k) => DeviceGlyphArt(o, device, x, y, s));
+            IslandSharp.Run(g, cx, cy, 30 * s, IslandTheme.Ink, (o, x, y, k) => DeviceGlyphArt(o, device, x, y, s));
         }
 
         static void DeviceGlyphArt(Graphics g, string device, float cx, float cy, float s)
         {
             var state = g.Save();
             g.TranslateTransform(cx, cy); g.ScaleTransform(s, s);
-            using (var pen = new Pen(Color.White, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var pen = new Pen(IslandTheme.Ink, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 switch (device)
                 {
                     case "macbook": // laptopcomputer: a rounded screen over a thin, wider base
                         using (var screen = Layered.RoundedRect(new RectangleF(-7.6f, -6.4f, 15.2f, 10.6f), 1.8f)) g.DrawPath(pen, screen);
-                        using (var foot = Layered.RoundedRect(new RectangleF(-11f, 5.4f, 22f, 2f), 1f)) g.FillPath(Brushes.White, foot);
+                        using (var foot = Layered.RoundedRect(new RectangleF(-11f, 5.4f, 22f, 2f), 1f)) g.FillPath(IslandTheme.InkBrush, foot);
                         break;
                     case "phone":
                         using (var body = Layered.RoundedRect(new RectangleF(-5, -9, 10, 18), 2.6f)) g.DrawPath(pen, body);
@@ -103,13 +103,13 @@ namespace MacDock
                         break;
                     case "keyboard":
                         using (var body = Layered.RoundedRect(new RectangleF(-10, -6, 20, 12), 2.4f)) g.DrawPath(pen, body);
-                        for (int i = -6; i <= 6; i += 4) g.FillEllipse(Brushes.White, i - 0.9f, -2.8f, 1.8f, 1.8f);
+                        for (int i = -6; i <= 6; i += 4) g.FillEllipse(IslandTheme.InkBrush, i - 0.9f, -2.8f, 1.8f, 1.8f);
                         g.DrawLine(pen, -4, 2.4f, 4, 2.4f);
                         break;
                     default: // headphones
                         g.DrawArc(pen, -8, -8.5f, 16, 17, 180, 180);
-                        using (var a = Layered.RoundedRect(new RectangleF(-9, -0.5f, 4.6f, 8), 2)) g.FillPath(Brushes.White, a);
-                        using (var b = Layered.RoundedRect(new RectangleF(4.4f, -0.5f, 4.6f, 8), 2)) g.FillPath(Brushes.White, b);
+                        using (var a = Layered.RoundedRect(new RectangleF(-9, -0.5f, 4.6f, 8), 2)) g.FillPath(IslandTheme.InkBrush, a);
+                        using (var b = Layered.RoundedRect(new RectangleF(4.4f, -0.5f, 4.6f, 8), 2)) g.FillPath(IslandTheme.InkBrush, b);
                         break;
                 }
             g.Restore(state);
@@ -122,7 +122,7 @@ namespace MacDock
             float left = right - d - 4;
             DrawBatteryRing(g, left, top + 6, d, pct, charging, saver, "macbook", alpha);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-            using (var white = new SolidBrush(A(Color.White, alpha)))
+            using (var white = new SolidBrush(A(IslandTheme.Ink, alpha)))
                 g.DrawStringAA(pct + "%", nameFont, white, new RectangleF(left - 12, top + 6 + d + 1, d + 24, 18 * Ds), sf);
         }
 
@@ -143,7 +143,7 @@ namespace MacDock
                         g.DrawImageUnscaled(b, (int)((i * 80 + 7) * us), (int)(2 * us));
                     var state = g.Save(); g.ScaleTransform(us, us);
                     using (var sf = new StringFormat { Alignment = StringAlignment.Center })
-                        g.DrawStringAA(pct[i] + "%", bodyFont, Brushes.White, new RectangleF(i * 80, 62, 80, 22), sf);
+                        g.DrawStringAA(pct[i] + "%", bodyFont, IslandTheme.InkBrush, new RectangleF(i * 80, 62, 80, 22), sf);
                     g.Restore(state);
                 }
                 sheet.Save(file, ImageFormat.Png);

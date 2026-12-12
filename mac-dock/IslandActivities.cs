@@ -281,7 +281,7 @@ namespace MacDock
             float tx = card.Left + 38, valueRight = card.Right - 70 * Ds;
             // The value takes only the width it needs (never under 56 units, so the line below keeps still); the title gets the rest.
             float vx = valueRight - Math.Max(56 * Ds, g.MeasureString(value, boldFont).Width + 8);
-            using (var wb = new SolidBrush(A(Color.White, alpha)))
+            using (var wb = new SolidBrush(A(IslandTheme.Ink, alpha)))
             using (var cb = new SolidBrush(A(color, alpha)))
             {
                 g.DrawStringAA(title, Typography.FontFor(bodyFont, title), wb, new RectangleF(tx, card.Top, vx - tx, card.Height - (progress >= 0 ? 4 : 0)), fmt);
@@ -290,7 +290,7 @@ namespace MacDock
             if (progress >= 0)
             {
                 var track = new RectangleF(tx + 3, card.Bottom - 6, Math.Max(20, vx - tx - 10), 2.5f);
-                using (var tb = new SolidBrush(A(Color.FromArgb(50, 255, 255, 255), alpha)))
+                using (var tb = new SolidBrush(A(IslandTheme.InkA(50), alpha)))
                 using (var path = Layered.RoundedRect(track, track.Height / 2f)) g.FillPath(tb, path);
                 float done = (float)(track.Width * Math.Max(0, Math.Min(1, progress)));
                 if (done > track.Height)
@@ -306,8 +306,8 @@ namespace MacDock
             var r = new Rectangle((int)(right - d), (int)(cy - d / 2), (int)d, (int)d);
             hits.Add(new Hit { Rect = r, Click = click });
             bool hot = !PressFx.On && r.Contains(PointToClient(System.Windows.Forms.Cursor.Position));
-            using (var b = new SolidBrush(A(Color.FromArgb(hot ? 90 : 48, 255, 255, 255), alpha))) g.FillEllipse(b, r);
-            IslandGlyphs.DrawSharp(g, glyph, r.Left + r.Width / 2f, cy, 0.52f * Ds, A(Color.White, alpha));
+            using (var b = new SolidBrush(A(IslandTheme.InkA(hot ? 90 : 48), alpha))) g.FillEllipse(b, r);
+            IslandGlyphs.DrawSharp(g, glyph, r.Left + r.Width / 2f, cy, 0.52f * Ds, A(IslandTheme.Ink, alpha));
             return right - d - 6;
         }
 
@@ -318,8 +318,8 @@ namespace MacDock
             hits.Add(new Hit { Rect = r, Click = click });
             bool hot = !PressFx.On && r.Contains(PointToClient(System.Windows.Forms.Cursor.Position));
             using (var path = Layered.RoundedRect(r, r.Height / 2f))
-            using (var b = new SolidBrush(A(Color.FromArgb(hot ? 80 : 40, 255, 255, 255), alpha))) g.FillPath(b, path);
-            using (var wb = new SolidBrush(A(Color.White, alpha)))
+            using (var b = new SolidBrush(A(IslandTheme.InkA(hot ? 80 : 40), alpha))) g.FillPath(b, path);
+            using (var wb = new SolidBrush(A(IslandTheme.Ink, alpha)))
                 ButtonLabel(g, text, nameFont, wb, r);
             return x + w + 6;
         }

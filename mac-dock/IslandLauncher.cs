@@ -133,7 +133,7 @@ namespace MacDock
                     hits.Add(new Hit { Rect = r, Click = () => { LaunchData.Open(e.Path); mode = Mode.Idle; } });
                     if (r.Contains(cur))
                         using (var path = Layered.RoundedRect(r, 8))
-                        using (var fb = new SolidBrush(A(Color.FromArgb(34, 255, 255, 255), alpha)))
+                        using (var fb = new SolidBrush(A(IslandTheme.InkA(34), alpha)))
                             g.FillPath(fb, path);
                     float s = 17 * Ds;
                     if (e.Icon != null) HubImage(g, e.Icon, new RectangleF(r.Left + 12, r.Top + (r.Height - s) / 2f, s, s), alpha);

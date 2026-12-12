@@ -128,7 +128,7 @@ namespace MacDock
         // SF chevron.left / chevron.right in a round button.
         void Chevron(Graphics g, RectangleF r, int dir, int a, Action click)
         {
-            S.Round(g, r, r.Height / 2, A(Color.FromArgb(36, 255, 255, 255), a));
+            S.Round(g, r, r.Height / 2, A(IslandTheme.InkA(36), a));
             float cx = r.Left + r.Width / 2, cy = r.Top + r.Height / 2, u = r.Height / 8f;
             using (var p = new Pen(A(Red, a), 2f * S.Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 g.DrawLines(p, new[] { new PointF(cx - dir * u * 0.7f, cy - u * 1.4f), new PointF(cx + dir * u * 0.7f, cy), new PointF(cx - dir * u * 0.7f, cy + u * 1.4f) });
@@ -137,7 +137,7 @@ namespace MacDock
 
         public override void Draw(Graphics g, RectangleF p, int a)
         {
-            Color white = A(Color.White, a), gray = A(Color.FromArgb(150, 255, 255, 255), a), faint = A(Color.FromArgb(70, 255, 255, 255), a), red = A(Red, a);
+            Color white = A(IslandTheme.Ink, a), gray = A(IslandTheme.InkA(150), a), faint = A(IslandTheme.InkA(70), a), red = A(Red, a);
             var fmt = CultureInfo.CurrentCulture.DateTimeFormat;
             float left = p.Left + 18, width = p.Width - 36, y = p.Top + 2 * S.Ds;
 
@@ -146,7 +146,7 @@ namespace MacDock
             float bd = 28 * S.Ds, right = p.Right - 18;
             Chevron(g, new RectangleF(right - bd, y, bd, bd), 1, a, () => GoMonth(1));
             var today = new RectangleF(right - bd - 8 * S.Ds - 60 * S.Ds, y, 60 * S.Ds, bd);
-            S.Round(g, today, bd / 2, A(Color.FromArgb(36, 255, 255, 255), a));
+            S.Round(g, today, bd / 2, A(IslandTheme.InkA(36), a));
             S.Say(g, "Today", S.Caption, red, today, StringAlignment.Center);
             S.AddHit(Rectangle.Round(today), () =>
             {
@@ -172,7 +172,7 @@ namespace MacDock
                 bool isToday = day == DateTime.Today, weekend = day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday;
                 string holiday = Holidays.NameOn(day);
                 if (isToday) S.Dot(g, red, cx, cy, d);
-                else if (day == selected) S.Dot(g, A(Color.FromArgb(60, 255, 255, 255), a), cx, cy, d);
+                else if (day == selected) S.Dot(g, A(IslandTheme.InkA(60), a), cx, cy, d);
                 S.Say(g, day.Day.ToString(), S.Number, isToday ? white : holiday != null ? red : weekend ? gray : white, new RectangleF(cell.Left, cell.Top + 1, cw, d), StringAlignment.Center);
                 // dots: one per calendar with something that day, and one for a holiday
                 var colors = new List<Color>();
@@ -188,7 +188,7 @@ namespace MacDock
                 S.AddHit(Rectangle.Round(cell), () => Pick(picked));
             }
             y += weeks * rh + 4 * S.Ds;
-            using (var pen = new Pen(A(Color.FromArgb(40, 255, 255, 255), a), 1f)) g.DrawLine(pen, left, y, left + width, y);
+            using (var pen = new Pen(A(IslandTheme.InkA(40), a), 1f)) g.DrawLine(pen, left, y, left + width, y);
             y += 4 * S.Ds;
 
             Agenda(g, new RectangleF(p.Left + 12, y, p.Width - 24, p.Bottom - 10 * S.Ds - y), a, white, gray, faint, red);
@@ -233,7 +233,7 @@ namespace MacDock
         {
             var r = new RectangleF(area.Left, y, area.Width, 36 * S.Ds);
             if (r.Bottom < area.Top || r.Top > area.Bottom) return;
-            S.Round(g, r, 10 * S.Ds, A(Color.FromArgb(28, 255, 255, 255), a));
+            S.Round(g, r, 10 * S.Ds, A(IslandTheme.InkA(28), a));
             S.Round(g, new RectangleF(r.Left + 8, r.Top + 6 * S.Ds, 4 * S.Ds, r.Height - 12 * S.Ds), 2 * S.Ds, bar);
             S.Say(g, name, S.Row, white, new RectangleF(r.Left + 22, r.Top + 2 * S.Ds, r.Width - 30, 17 * S.Ds));
             S.Say(g, when, S.Caption, gray, new RectangleF(r.Left + 22, r.Top + 18 * S.Ds, r.Width - 30, 16 * S.Ds));

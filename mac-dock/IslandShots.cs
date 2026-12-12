@@ -118,7 +118,7 @@ namespace MacDock
                     float cx = hit.Left + w / 2f, cy = y + 4 * c.Scale + d / 2f - 2 * hov * c.Scale, dd = d * (0.6f + 0.4f * pop) * (1 + 0.12f * hov);
                     using (var b = new SolidBrush(c.Fade(Color.FromArgb((int)(40 + 50 * Math.Max(0, Math.Min(1, hov))), 255, 255, 255))))
                         g.FillEllipse(b, cx - dd / 2f, cy - dd / 2f, dd, dd);
-                    DrawToolGlyph(g, ShotGlyphs[i], cx, cy, 0.9f * c.Scale * dd / d, c.Fade(Color.White));
+                    DrawToolGlyph(g, ShotGlyphs[i], cx, cy, 0.9f * c.Scale * dd / d, c.Fade(IslandTheme.Ink));
                     g.DrawStringAA(ShotNames[i], nameFont, c.Gray, new RectangleF(hit.Left - 4, y + d + 10 * c.Scale, w + 8, 18 * c.Scale), sf);
                 }
                 // delay, destination and the last area again
@@ -139,7 +139,7 @@ namespace MacDock
             var hit = Rectangle.Round(r);
             c.AddHit(hit, click);
             using (var path = Layered.RoundedRect(r, r.Height / 2f))
-            using (var b = new SolidBrush(c.Fade(lit ? Color.FromArgb(!PressFx.On && hit.Contains(c.Cursor) ? 255 : 220, 10, 132, 255) : Color.FromArgb(!PressFx.On && hit.Contains(c.Cursor) ? 80 : 40, 255, 255, 255))))
+            using (var b = new SolidBrush(c.Fade(lit ? Color.FromArgb(!PressFx.On && hit.Contains(c.Cursor) ? 255 : 220, 10, 132, 255) : IslandTheme.InkA(!PressFx.On && hit.Contains(c.Cursor) ? 80 : 40))))
                 c.G.FillPath(b, path);
             ButtonLabel(c.G, text, nameFont, c.White, r);
         }
@@ -158,7 +158,7 @@ namespace MacDock
             }
             float tx = box.Left + maxW + 16, rowTop = box.Top + 30 * c.Scale;
             bool hot = new RectangleF(box.Left, box.Top, maxW + 12, box.Height).Contains(c.Cursor);
-            using (var pen = new Pen(c.Fade(Color.FromArgb(hot ? 230 : 90, 255, 255, 255)), 1f))
+            using (var pen = new Pen(c.Fade(IslandTheme.InkA(hot ? 230 : 90)), 1f))
                 g.DrawRectangle(pen, t.X, t.Y, t.Width, t.Height);
             thumbRect = Rectangle.Round(new RectangleF(box.Left, box.Top, maxW + 12, box.Height));
 
@@ -182,7 +182,7 @@ namespace MacDock
             }
             var x = new Rectangle((int)box.Right - 28, (int)box.Top + 6, 22, 22);
             c.AddHit(x, () => shotAt = DateTime.MinValue);
-            using (var pen = new Pen(c.Fade(Color.FromArgb(x.Contains(c.Cursor) ? 230 : 110, 255, 255, 255)), 1.5f))
+            using (var pen = new Pen(c.Fade(IslandTheme.InkA(x.Contains(c.Cursor) ? 230 : 110)), 1.5f))
             {
                 g.DrawLine(pen, x.Left + 7, x.Top + 7, x.Right - 7, x.Bottom - 7);
                 g.DrawLine(pen, x.Right - 7, x.Top + 7, x.Left + 7, x.Bottom - 7);

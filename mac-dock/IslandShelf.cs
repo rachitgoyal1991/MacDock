@@ -260,7 +260,7 @@ namespace MacDock
                 if (hot)
                 {
                     using (var path = Layered.RoundedRect(Rectangle.Inflate(r, -2, -2), 12))
-                    using (var fb = new SolidBrush(A(Color.FromArgb(34, 255, 255, 255), alpha)))
+                    using (var fb = new SolidBrush(A(IslandTheme.InkA(34), alpha)))
                         g.FillPath(fb, path);
                     // Remove button; its hit comes before the tile so a press on it never starts a drag.
                     float d = 16 * Ds;
@@ -283,7 +283,7 @@ namespace MacDock
                 {
                     float d = 16 * Ds, bx = r.Right - d - 4, by = r.Top + 3, m = d * 0.32f;
                     using (var fb = new SolidBrush(A(Color.FromArgb(110, 110, 116), alpha))) g.FillEllipse(fb, bx, by, d, d);
-                    using (var pen = new Pen(A(Color.White, alpha), 1.4f))
+                    using (var pen = new Pen(A(IslandTheme.Ink, alpha), 1.4f))
                     {
                         g.DrawLine(pen, bx + m, by + m, bx + d - m, by + d - m);
                         g.DrawLine(pen, bx + d - m, by + m, bx + m, by + d - m);
@@ -318,7 +318,7 @@ namespace MacDock
             {
                 var all = new Rectangle((int)(clear.Left - 8 - 76 * Ds), (int)fy, (int)(76 * Ds), (int)bh);
                 using (var path = Layered.RoundedRect(all, all.Height / 2))
-                using (var pen = new Pen(A(Color.FromArgb(90, 255, 255, 255), alpha), 1f))
+                using (var pen = new Pen(A(IslandTheme.InkA(90), alpha), 1f))
                     g.DrawPath(pen, path);
                 g.DrawStringAA("Drag all", nameFont, white, all, center);
                 shelfRects.Add(new ShelfRect { Rect = all, Item = null });

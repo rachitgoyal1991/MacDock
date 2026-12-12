@@ -34,11 +34,11 @@ namespace MacDock
                         for (int s = 0; s < 3; s++)
                         {
                             float cy = y + at[s];
-                            if (row == 0) IslandGlyphs.Draw(g, n, x, cy, sizes[s], Color.White);
-                            else if (row == 1) StackSymbols.Draw(g, n, x, cy, sizes[s], Color.White);
-                            else if (row == 2) DrawToolGlyph(g, n, x, cy, sizes[s], Color.White);
-                            else if (row == 3) HubArt.Draw(g, n, x, cy, sizes[s], Color.White);
-                            else TabGlyph(g, n, x, cy, sizes[s], Color.White);
+                            if (row == 0) IslandGlyphs.Draw(g, n, x, cy, sizes[s], IslandTheme.Ink);
+                            else if (row == 1) StackSymbols.Draw(g, n, x, cy, sizes[s], IslandTheme.Ink);
+                            else if (row == 2) DrawToolGlyph(g, n, x, cy, sizes[s], IslandTheme.Ink);
+                            else if (row == 3) HubArt.Draw(g, n, x, cy, sizes[s], IslandTheme.Ink);
+                            else TabGlyph(g, n, x, cy, sizes[s], IslandTheme.Ink);
                         }
                         g.DrawStringAA(n, nameFont, Brushes.Gray, i * cell + 4, y + 108);
                     }

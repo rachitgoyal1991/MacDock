@@ -52,7 +52,7 @@ namespace MacDock
             px = Math.Min(px, TextSize);
             RectangleF box = Hug(r, text, px);
             Fill(g, fill, box, 7);
-            T(g, text, px, false, Color.White, box.X, box.Y, box.Width, box.Height, StringAlignment.Center);
+            T(g, text, px, false, IslandTheme.Ink, box.X, box.Y, box.Width, box.Height, StringAlignment.Center);
             Hit(hits, r, a);
         }
 
@@ -61,16 +61,16 @@ namespace MacDock
         // "primary": the one blue action of a view; everything else is a faint grey.
         static void Pill(Graphics g, List<KeyValuePair<RectangleF, Action>> hits, RectangleF r, string text, bool primary, Action a, float px = TextSize)
         {
-            if (!onTile) { Button(g, hits, r, text, primary ? Blue : Color.FromArgb(28, 255, 255, 255), a, px); return; }
+            if (!onTile) { Button(g, hits, r, text, primary ? Blue : IslandTheme.InkA(28), a, px); return; }
             Fill(g, primary ? Blue : Faint, r, Math.Min(r.Width, r.Height) / 2);
-            T(g, text, px, true, primary ? Color.White : Ink, r.X, r.Y, r.Width, r.Height, StringAlignment.Center);
+            T(g, text, px, true, primary ? IslandTheme.Ink : Ink, r.X, r.Y, r.Width, r.Height, StringAlignment.Center);
             Hit(hits, r, a);
         }
 
         // One choice of several (Day / Week): the chosen one is a lighter grey, not blue.
         static void Segment(Graphics g, List<KeyValuePair<RectangleF, Action>> hits, RectangleF r, string text, bool chosen, Action a, float px = TextSize)
         {
-            Button(g, hits, r, text, Color.FromArgb(chosen ? 62 : 14, 255, 255, 255), a, px);
+            Button(g, hits, r, text, IslandTheme.InkA(chosen ? 62 : 14), a, px);
         }
 
         // A label and a small switch.
@@ -78,8 +78,8 @@ namespace MacDock
         {
             T(g, label, SmallSize + 1, false, Ink, r.X, r.Y, r.Width - 34, r.Height);
             var track = new RectangleF(r.Right - 32, r.Y + r.Height / 2 - 9, 30, 18);
-            Fill(g, on ? Green : Color.FromArgb(50, 255, 255, 255), track, 9);
-            Dot(g, Color.White, on ? track.Right - 9 : track.X + 9, track.Y + 9, 7.5f);
+            Fill(g, on ? Green : IslandTheme.InkA(50), track, 9);
+            Dot(g, IslandTheme.Ink, on ? track.Right - 9 : track.X + 9, track.Y + 9, 7.5f);
             Hit(hits, r, a);
         }
 

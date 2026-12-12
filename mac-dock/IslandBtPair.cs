@@ -64,7 +64,7 @@ namespace MacDock
         void BtPairOpen(BtAsk a)
         {
             btAsk = a;
-            toastText = a.Name; toastSub = ""; toastColor = Color.White; toastKind = ToastBtPair; toastBar = -1; toastGlyph = "bluetooth"; toastClick = null;
+            toastText = a.Name; toastSub = ""; toastColor = IslandTheme.Ink; toastKind = ToastBtPair; toastBar = -1; toastGlyph = "bluetooth"; toastClick = null;
             toastMoving = false;
             mode = Mode.Toast;
             until = DateTime.Now.AddSeconds(5);
@@ -120,7 +120,7 @@ namespace MacDock
             using (var path = Layered.RoundedRect(r, r.Height / 2))
             using (var fill = new SolidBrush(A(style == 1 ? IslandTheme.Accent : IslandTheme.Button, alpha)))
                 g.FillPath(fill, path);
-            using (var ink = new SolidBrush(A(style == 2 ? IslandTheme.TextSecondary : Color.White, alpha)))
+            using (var ink = new SolidBrush(A(style == 2 ? IslandTheme.TextSecondary : IslandTheme.Ink, alpha)))
                 PopLine(g, text, font, ink, r.Left, r.Width, (float)Math.Round(r.Top + r.Height / 2f + PopCap(g, font) / 2), StringAlignment.Center);
         }
 

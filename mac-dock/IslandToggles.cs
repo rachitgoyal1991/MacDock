@@ -122,13 +122,13 @@ namespace MacDock
             {
                 var r = new RectangleF(x + i * (d + gap), top, d, d);
                 float k = (float)Math.Max(0, Math.Min(1, togAnim[i].Value));
-                Color off = Color.FromArgb(46, 255, 255, 255), on = CcGlyphs.Accent(glyph[i]);
+                Color off = IslandTheme.InkA(46), on = CcGlyphs.Accent(glyph[i]);
                 Color fill = Color.FromArgb((int)(off.A + (255 - off.A) * k), (int)(255 + (on.R - 255) * k), (int)(255 + (on.G - 255) * k), (int)(255 + (on.B - 255) * k));
                 int ga = togState[i] == null ? alpha / 3 : alpha;
                 using (var b = new SolidBrush(A(fill, ga))) g.FillEllipse(b, r);
                 // the glyph pops a little while the state changes
                 float pop = 1f + 0.18f * (float)Math.Sin(Math.PI * k);
-                IslandSharp.Cc(g, glyph[i], r.X + d / 2f, r.Y + d / 2f, d / 36f * pop, A(Color.White, ga));
+                IslandSharp.Cc(g, glyph[i], r.X + d / 2f, r.Y + d / 2f, d / 36f * pop, A(IslandTheme.Ink, ga));
                 int index = i;
                 hits.Add(new Hit { Rect = Rectangle.Round(r), Click = () => ToggleFlip(index) });
             }
@@ -144,7 +144,7 @@ namespace MacDock
             togSlider = new Rectangle((int)(s.X + d), (int)s.Y, (int)(s.Width - d), (int)d);
             float level = togMuted ? 0 : Math.Max(0, Math.Min(1, togVolume));
             var line = new RectangleF(togSlider.Left + d / 2f, s.Y + d / 2f - 3 * Ds, togSlider.Width - d, 6 * Ds);
-            Color rest = A(Color.FromArgb(46, 255, 255, 255), alpha), white = A(Color.White, alpha);
+            Color rest = A(IslandTheme.InkA(46), alpha), white = A(IslandTheme.Ink, alpha);
             using (var path = Layered.RoundedRect(line, line.Height / 2))
             using (var b = new SolidBrush(rest)) g.FillPath(b, path);
             if (level > 0)

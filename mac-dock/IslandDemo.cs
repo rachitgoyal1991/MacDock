@@ -140,7 +140,7 @@ namespace MacDock
                 if (popStep == 0) { if (Feed.History.Count == 0) { popStep++; return true; } current = Feed.History[0]; mode = Mode.Notif; }
                 else if (popStep == 1) { powerText = "Charging"; powerColor = IslandTheme.Positive; mode = Mode.Power; }
                 else if (popStep == 2) { copyText = "A line of copied text that is long enough to trim"; mode = Mode.Copy; }
-                else { toastKind = popStep == 3 ? 1 : 7; toastText = popStep == 3 ? "Volume" : "Focus"; toastSub = "On"; toastBar = popStep == 3 ? 0.6 : -1; toastGlyph = "moon"; toastColor = Color.White; toastMoving = false; aPop.Snap(1); aIcon.Snap(popStep == 3 ? 0.6 : 1); mode = Mode.Toast; }
+                else { toastKind = popStep == 3 ? 1 : 7; toastText = popStep == 3 ? "Volume" : "Focus"; toastSub = "On"; toastBar = popStep == 3 ? 0.6 : -1; toastGlyph = "moon"; toastColor = IslandTheme.Ink; toastMoving = false; aPop.Snap(1); aIcon.Snap(popStep == 3 ? 0.6 : 1); mode = Mode.Toast; }
                 Wake();
             }
             else if (t > 1.1) { DemoShot(names[popStep]); popStep++; }

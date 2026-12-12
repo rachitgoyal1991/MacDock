@@ -502,30 +502,30 @@ namespace MacDock
                 {
                     var panel = new RectangleF(-bw / 2, -bh / 2, bw, bh);
                     using (GraphicsPath p = Continuous(panel, 26f))
-                    using (var glass = new SolidBrush(Color.FromArgb(34, 255, 255, 255)))
-                    using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) { g.FillPath(glass, p); if (!GlassRim.Around(g, panel, 26f, GlassRim.Soft)) g.DrawPath(rim, p); }
+                    using (var glass = new SolidBrush(IslandTheme.InkA(34)))
+                    using (var rim = new Pen(IslandTheme.InkA(46), 1f)) { g.FillPath(glass, p); if (!GlassRim.Around(g, panel, 26f, GlassRim.Soft)) g.DrawPath(rim, p); }
                     using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                     {
                         Typography.Prepare(g);
-                        g.DrawStringAA(IslandCardOrder.Name(c.Card.Id), nameFont, Brushes.White, new RectangleF(-bw / 2 + 10, r.Bottom + 6, bw - 20, 20 * Ds), sf);
+                        g.DrawStringAA(IslandCardOrder.Name(c.Card.Id), nameFont, IslandTheme.InkBrush, new RectangleF(-bw / 2 + 10, r.Bottom + 6, bw - 20, 20 * Ds), sf);
                     }
                 }
                 using (GraphicsPath p = Continuous(r, c.Add ? 22f : 22f * EditScale))
-                using (var back = new SolidBrush(Color.Black)) g.FillPath(back, p); // opaque, so a lifted card covers the others
+                using (var back = new SolidBrush(IslandTheme.Panel)) g.FillPath(back, p); // opaque, so a lifted card covers the others
                 g.DrawImage(card.Bitmap, r, src, GraphicsUnit.Pixel);
                 if (c.Add)
                 {
                     // the name and a line about it sit under the preview, never on it
                     using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                    using (var dim = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
+                    using (var dim = new SolidBrush(IslandTheme.InkA(150)))
                     {
                         Typography.Prepare(g);
-                        g.DrawStringAA(IslandCardOrder.Name(c.Card.Id), boldFont, Brushes.White, new RectangleF(r.Left + 6, r.Bottom + 2, cw - 12, 20 * Ds), sf);
+                        g.DrawStringAA(IslandCardOrder.Name(c.Card.Id), boldFont, IslandTheme.InkBrush, new RectangleF(r.Left + 6, r.Bottom + 2, cw - 12, 20 * Ds), sf);
                         g.DrawStringAA(About(c.Card.Id), nameFont, dim, new RectangleF(r.Left + 6, r.Bottom + 2 + 19 * Ds, cw - 12, 18 * Ds), sf);
                     }
                     float d = 24 * Ds, bx = r.Right - 14, by = r.Top + 5;
                     using (var b = new SolidBrush(Color.FromArgb(48, 209, 88))) g.FillEllipse(b, bx - d / 2, by - d / 2, d, d);
-                    using (var pen = new Pen(Color.White, 2.4f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    using (var pen = new Pen(IslandTheme.Ink, 2.4f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     {
                         g.DrawLine(pen, bx - d * 0.24f, by, bx + d * 0.24f, by);
                         g.DrawLine(pen, bx, by - d * 0.24f, bx, by + d * 0.24f);
@@ -535,7 +535,7 @@ namespace MacDock
                 {
                     float d = 16 * Ds, bx = r.Left + 1, by = r.Top + 1; // on the corner, inside the panel
                     using (var b = new SolidBrush(Color.FromArgb(235, 120, 120, 128))) g.FillEllipse(b, bx - d / 2, by - d / 2, d, d);
-                    using (var pen = new Pen(Color.White, 2.2f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    using (var pen = new Pen(IslandTheme.Ink, 2.2f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                         g.DrawLine(pen, bx - d * 0.24f, by, bx + d * 0.24f, by);
                 }
             }
@@ -595,7 +595,7 @@ namespace MacDock
             chromeSets[key] = new[] { chromeTop, chromeBottom };
             RectangleF pill = EditPill;
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-            using (var dim = new SolidBrush(Color.FromArgb(140, 255, 255, 255)))
+            using (var dim = new SolidBrush(IslandTheme.InkA(140)))
             {
                 using (Graphics g = chromeTop.Begin())
                 {
@@ -606,22 +606,22 @@ namespace MacDock
                     var full = new RectangleF((CanvasW - w) / 2f, pill.Top, w, pill.Height);
                     if (gallery)
                     {
-                        g.DrawStringAA("Add Widgets", boldFont, Brushes.White, new RectangleF(full.Left, full.Top + 12 * Ds, full.Width, 26 * Ds), sf);
+                        g.DrawStringAA("Add Widgets", boldFont, IslandTheme.InkBrush, new RectangleF(full.Left, full.Top + 12 * Ds, full.Width, 26 * Ds), sf);
                         var q = new RectangleF(full.Left + 18, full.Top + 46 * Ds, full.Width - 36, 28 * Ds);
                         using (var path = Layered.RoundedRect(q, q.Height / 2f))
-                        using (var b = new SolidBrush(Color.FromArgb(searching ? 56 : 36, 255, 255, 255))) g.FillPath(b, path);
+                        using (var b = new SolidBrush(IslandTheme.InkA(searching ? 56 : 36))) g.FillPath(b, path);
                         float gx0 = q.Left + 15 * Ds, gy0 = q.Top + q.Height / 2 - 1;
                         using (var pen = new Pen(dim, 1.6f * Ds)) { g.DrawEllipse(pen, gx0 - 5 * Ds, gy0 - 5 * Ds, 9 * Ds, 9 * Ds); g.DrawLine(pen, gx0 + 3 * Ds, gy0 + 3 * Ds, gx0 + 7 * Ds, gy0 + 7 * Ds); }
-                        searchInput.Draw(g, new RectangleF(q.Left + 28 * Ds, q.Top, q.Width - 40 * Ds, q.Height), bodyFont, Color.White, Color.FromArgb(10, 132, 255), Color.FromArgb(140, 255, 255, 255), "Search widgets", searching);
+                        searchInput.Draw(g, new RectangleF(q.Left + 28 * Ds, q.Top, q.Width - 40 * Ds, q.Height), bodyFont, IslandTheme.Ink, Color.FromArgb(10, 132, 255), IslandTheme.InkA(140), "Search widgets", searching);
                     }
                     else
                     {
                         var plus = new RectangleF(full.Left + 24, full.Top + 22, GlassD, GlassD);
                         var ok = new RectangleF(full.Right - 24 - GlassD, full.Top + 22, GlassD, GlassD);
                         foreach (RectangleF q in new[] { plus, ok })
-                            using (var b = new SolidBrush(Color.FromArgb(44, 255, 255, 255)))
-                            using (var rim = new Pen(Color.FromArgb(22, 255, 255, 255), 1f)) { g.FillEllipse(b, q); g.DrawEllipse(rim, q); }
-                        using (var pen = new Pen(Color.White, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            using (var b = new SolidBrush(IslandTheme.InkA(44)))
+                            using (var rim = new Pen(IslandTheme.InkA(22), 1f)) { g.FillEllipse(b, q); g.DrawEllipse(rim, q); }
+                        using (var pen = new Pen(IslandTheme.Ink, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                         {
                             float mx = plus.Left + plus.Width / 2, my = plus.Top + plus.Height / 2, arm = 6.5f;
                             g.DrawLine(pen, mx - arm, my, mx + arm, my);
@@ -640,8 +640,8 @@ namespace MacDock
                     {
                         var done = new RectangleF(mid - 44 * Ds, bottomH - 40 * Ds, 88 * Ds, 28 * Ds);
                         using (var path = Layered.RoundedRect(done, done.Height / 2f))
-                        using (var b = new SolidBrush(Color.FromArgb(48, 255, 255, 255))) g.FillPath(b, path);
-                        g.DrawStringAA("Back", boldFont, Brushes.White, done, sf);
+                        using (var b = new SolidBrush(IslandTheme.InkA(48))) g.FillPath(b, path);
+                        g.DrawStringAA("Back", boldFont, IslandTheme.InkBrush, done, sf);
                     }
                     else
                     {
@@ -656,9 +656,9 @@ namespace MacDock
                             bool on = i == 0 ? rotate : suggest;
                             float d = 29 * Ds;
                             var q = new RectangleF(mid + (i == 0 ? -70 : 70) * Ds - d / 2, EditFade + 4 * Ds, d, d);
-                            using (var b = new SolidBrush(on ? Color.FromArgb(10, 132, 255) : Color.FromArgb(48, 255, 255, 255))) g.FillEllipse(b, q);
+                            using (var b = new SolidBrush(on ? Color.FromArgb(10, 132, 255) : IslandTheme.InkA(48))) g.FillEllipse(b, q);
                             float cx = q.Left + q.Width / 2, cy = q.Top + q.Height / 2, u = q.Width / 32f;
-                            using (var pen = new Pen(Color.White, 2f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            using (var pen = new Pen(IslandTheme.Ink, 2f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                                 if (i == 0)
                                     for (int half = 0; half < 2; half++)
                                     {
@@ -667,7 +667,7 @@ namespace MacDock
                                         double end = (from + sweep) * Math.PI / 180;
                                         float tx = cx + (float)Math.Cos(end) * 7.5f * u, ty = cy + (float)Math.Sin(end) * 7.5f * u;
                                         float dx = -(float)Math.Sin(end), dy = (float)Math.Cos(end); // along the arc
-                                        g.FillPolygon(Brushes.White, new[] { new PointF(tx + dx * 4 * u, ty + dy * 4 * u), new PointF(tx - dy * 3 * u, ty + dx * 3 * u), new PointF(tx + dy * 3 * u, ty - dx * 3 * u) });
+                                        g.FillPolygon(IslandTheme.InkBrush, new[] { new PointF(tx + dx * 4 * u, ty + dy * 4 * u), new PointF(tx - dy * 3 * u, ty + dx * 3 * u), new PointF(tx + dy * 3 * u, ty - dx * 3 * u) });
                                     }
                                 else
                                     foreach (var star in new[] { new[] { -2f, 1f, 8f }, new[] { 6.5f, -6f, 3.8f } })
@@ -678,9 +678,9 @@ namespace MacDock
                                             shape.AddBezier(sx + a, sy, sx + k, sy + k, sx + k, sy + k, sx, sy + a);
                                             shape.AddBezier(sx, sy + a, sx - k, sy + k, sx - k, sy + k, sx - a, sy);
                                             shape.AddBezier(sx - a, sy, sx - k, sy - k, sx - k, sy - k, sx, sy - a);
-                                            g.FillPath(Brushes.White, shape);
+                                            g.FillPath(IslandTheme.InkBrush, shape);
                                         }
-                            g.DrawStringAA(i == 0 ? "Smart Rotate" : "Suggestions", nameFont, Brushes.White, new RectangleF(cx - 66 * Ds, q.Bottom + 1, 132 * Ds, 17 * Ds), sf);
+                            g.DrawStringAA(i == 0 ? "Smart Rotate" : "Suggestions", nameFont, IslandTheme.InkBrush, new RectangleF(cx - 66 * Ds, q.Bottom + 1, 132 * Ds, 17 * Ds), sf);
                             g.DrawStringAA(on ? "On" : "Off", nameFont, dim, new RectangleF(cx - 66 * Ds, q.Bottom + 15 * Ds, 132 * Ds, 17 * Ds), sf);
                         }
                     }

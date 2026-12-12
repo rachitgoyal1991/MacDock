@@ -97,7 +97,7 @@ namespace MacDock
                 return;
             }
             string name = Typography.Safe(LiveActivity.Name), detail = Typography.Safe(LiveActivity.Detail);
-            CardText(c, name, Typography.FontFor(boldFont, name), Color.White, r.Left + 18, r.Top + 27 * s, r.Width * 0.5f - 18, 20 * s);
+            CardText(c, name, Typography.FontFor(boldFont, name), IslandTheme.Ink, r.Left + 18, r.Top + 27 * s, r.Width * 0.5f - 18, 20 * s);
             CardText(c, detail.Length > 0 ? detail : LiveActivity.Percent + "%", Typography.FontFor(boldFont, detail), SysGreen, r.Left + r.Width * 0.5f, r.Top + 27 * s, r.Width * 0.5f - 18, 20 * s, StringAlignment.Far);
             Bar(c, r.Left + 18, r.Top + 52 * s, r.Width - 36, 6 * s, LiveActivity.Percent / 100.0, SysGreen);
             float right = r.Right - 18, w = 52 * s, cy = r.Top + 74 * s;
@@ -111,7 +111,7 @@ namespace MacDock
         {
             float s = c.Scale, right = r.Right - 18, w = 52 * s;
             CardHeader(c, r, "hourglass", "Timers and laps", SysOrange);
-            CardText(c, Elapsed(SwElapsed), boldFont, swOn ? Color.White : Secondary, r.Left + 18, r.Top + 28 * s, 62 * s, 22 * s);
+            CardText(c, Elapsed(SwElapsed), boldFont, swOn ? IslandTheme.Ink : Secondary, r.Left + 18, r.Top + 28 * s, 62 * s, 22 * s);
             if (laps.Count > 0)
             {
                 int n = laps.Count;
@@ -195,7 +195,7 @@ namespace MacDock
                     int n = i;
                     S.Say(g, labels[i], S.Small, S.Gray(a), new RectangleF(left + 4, y, w, 18 * s)); y += 20 * s;
                     var box = new RectangleF(left, y, w, 34 * s);
-                    S.Round(g, box, 10 * s, field == i ? IslandSheet.A(Color.FromArgb(60, 255, 255, 255), a) : S.Fill(a));
+                    S.Round(g, box, 10 * s, field == i ? IslandSheet.A(IslandTheme.InkA(60), a) : S.Fill(a));
                     inputs[i].Sync(i == 0 ? LiveActivity.Name : LiveActivity.Detail);
                     inputs[i].Draw(g, new RectangleF(box.Left + 12, box.Top, box.Width - 24, box.Height), S.Row, S.White(a), IslandSheet.A(SysGreen, a), S.Faint(a), null, field == i);
                     S.AddHit(Rectangle.Round(box), () => { field = n; inputs[n].Click(S.Pointer.X); S.Changed(); });

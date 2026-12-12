@@ -298,7 +298,7 @@ namespace MacDock
             g.DrawStringAA(devices, nameFont, gray, new RectangleF(pill.Left + 24, top + h / 2f + 3, 200 * Ds, h / 2f - 3), new StringFormat(fmt) { LineAlignment = StringAlignment.Near });
 
             float step = 36 * Ds, x = pill.Right - 18 - 15 * Ds;
-            Color neutral = Color.FromArgb(70, 255, 255, 255), red = Color.FromArgb(255, 69, 58);
+            Color neutral = IslandTheme.InkA(70), red = Color.FromArgb(255, 69, 58);
             if (m.LeaveKeys != null && m.Window != IntPtr.Zero) { HubButton(g, x, cy, "phone.down", red, alpha, delegate { MeetingWatch.Send(m, m.LeaveKeys); }); x -= step; }
             else if (m.Window != IntPtr.Zero) { HubButton(g, x, cy, "window", neutral, alpha, delegate { MeetingWatch.Focus(m); }); x -= step; }
             if (m.CamKeys != null && m.Window != IntPtr.Zero) { HubButton(g, x, cy, m.Cam ? "video" : "video.slash", neutral, alpha, delegate { MeetingWatch.Send(m, m.CamKeys); }); x -= step; }

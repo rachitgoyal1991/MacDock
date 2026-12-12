@@ -33,7 +33,7 @@ namespace MacDock
                 standIns[id] = card = new IslandCard(id, 0, () => true, s => (int)(76 * s), (c, r) =>
                 {
                     float s = c.Scale, y = r.Top + r.Height / 2f;
-                    CardText(c, IslandCardOrder.Name(id), boldFont, Color.White, r.Left + 18, y - 20 * s, r.Width - 36, 20 * s, StringAlignment.Center);
+                    CardText(c, IslandCardOrder.Name(id), boldFont, IslandTheme.Ink, r.Left + 18, y - 20 * s, r.Width - 36, 20 * s, StringAlignment.Center);
                     CardText(c, "Appears when it has something to show", nameFont, Secondary, r.Left + 18, y + 2 * s, r.Width - 36, 18 * s, StringAlignment.Center);
                 });
             return card;

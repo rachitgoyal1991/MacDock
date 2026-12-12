@@ -193,7 +193,7 @@ namespace MacDock
                     Action act = () => Press(k[0]);
                     if (k == "Swap") act = () => { int x = from; from = to; to = x; S.Changed(); };
                     if (k == "Copy") act = () => { try { Clipboard.SetText(Convert_(v).ToString("0.######", CultureInfo.InvariantCulture)); } catch (Exception e) { Program.Log("Converter copy: " + e.Message); } };
-                    S.Button(g, r, k == "<" ? "⌫" : k == "-" ? "±" : k, k.Length > 1 ? SysGreen : Color.White, a, act);
+                    S.Button(g, r, k == "<" ? "⌫" : k == "-" ? "±" : k, k.Length > 1 ? SysGreen : IslandTheme.Ink, a, act);
                 }
             }
 

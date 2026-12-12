@@ -63,7 +63,7 @@ namespace MacDock
                             {
                                 float w = 320, h = 48;
                                 int extra = i - toasts.Length;
-                                toastMoving = false; aPop.Snap(1); toastColor = Color.White;
+                                toastMoving = false; aPop.Snap(1); toastColor = IslandTheme.Ink;
                                 if (extra < 0)
                                 {
                                     object[] t = toasts[i];
@@ -79,7 +79,7 @@ namespace MacDock
                                 var pill = new RectangleF(i % columns * cellW + (cellW - w) / 2, i / columns * cellH + (cellH - h) / 2, w, h);
                                 using (var path = Continuous(pill, Math.Min(h / 2, 34))) g.FillPath(Brushes.Black, path);
                                 if (mode == Mode.Notif)
-                                    using (var white = new SolidBrush(Color.White))
+                                    using (var white = new SolidBrush(IslandTheme.Ink))
                                         DrawLargeNotification(g, pill, new NotificationInfo { App = "Mail", Title = "Weekly summary", Body = longText }, white, null, 255);
                                 else DrawContent(g, pill, 255);
                             }

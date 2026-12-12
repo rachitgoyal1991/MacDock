@@ -224,7 +224,7 @@ namespace MacDock
 
         // ---------- generic toast ----------
         string toastText, toastSub, toastGlyph;
-        Color toastColor = Color.White;
+        Color toastColor = IslandTheme.Ink;
         int toastKind;          // 0 none, 1 volume, 2 key, 3 water, 4 stand, 5 timer, 6 brightness, 7 focus / do not disturb
         double toastBar = -1;   // 0..1, or -1 for no bar
         Action toastClick;
@@ -410,7 +410,7 @@ namespace MacDock
             int d = dnd;
             if (d >= 0 && d != lastDnd)
             {
-                if (lastDnd >= 0 && IslandCfg.DndPopOn) ShowToast("Do Not Disturb", d == 1 ? "On" : "Off", d == 1 ? Color.FromArgb(125, 122, 255) : Color.White, 7, -1, 1.8, null, null);
+                if (lastDnd >= 0 && IslandCfg.DndPopOn) ShowToast("Do Not Disturb", d == 1 ? "On" : "Off", d == 1 ? Color.FromArgb(125, 122, 255) : IslandTheme.Ink, 7, -1, 1.8, null, null);
                 lastDnd = d;
             }
 
@@ -422,8 +422,8 @@ namespace MacDock
                 if (!capsInit) { capsInit = true; lastCaps = caps; lastNum = num; }
                 else if (IslandCfg.LocksOn)
                 {
-                    if (caps != lastCaps) ShowToast("Caps Lock", caps ? "On" : "Off", caps ? Color.FromArgb(255, 214, 10) : Color.White, 2, -1, 1.8, caps ? "capslock.fill" : "capslock", null);
-                    else if (num != lastNum) ShowToast("Num Lock", num ? "On" : "Off", num ? Color.FromArgb(255, 214, 10) : Color.White, 2, -1, 1.8, num ? "number.fill" : "number", null);
+                    if (caps != lastCaps) ShowToast("Caps Lock", caps ? "On" : "Off", caps ? Color.FromArgb(255, 214, 10) : IslandTheme.Ink, 2, -1, 1.8, caps ? "capslock.fill" : "capslock", null);
+                    else if (num != lastNum) ShowToast("Num Lock", num ? "On" : "Off", num ? Color.FromArgb(255, 214, 10) : IslandTheme.Ink, 2, -1, 1.8, num ? "number.fill" : "number", null);
                 }
                 lastCaps = caps; lastNum = num;
                 lap = Perf.Lap("island.extras:locks", lap);
@@ -438,7 +438,7 @@ namespace MacDock
                     {
                         lastVol = vol; lastMuted = muted;
                         if (IslandCfg.VolumeOn)
-                            ShowToast(muted ? "Muted" : "Volume", muted ? "" : Math.Round(vol * 100) + "%", Color.White, 1, muted ? 0 : vol, 1.6, null, null);
+                            ShowToast(muted ? "Muted" : "Volume", muted ? "" : Math.Round(vol * 100) + "%", IslandTheme.Ink, 1, muted ? 0 : vol, 1.6, null, null);
                     }
                 }
             }
@@ -499,8 +499,8 @@ namespace MacDock
             double frac = pomoTotal <= 0 ? 0 : Math.Max(0, Math.Min(1, PomoRemain / pomoTotal));
             Color c = pomo == PomoState.Focus ? Color.FromArgb(255, 69, 58) : Color.FromArgb(48, 209, 88);
             var r = new RectangleF(pill.Left + 3, pill.Top + 3, pill.Width - 6, pill.Height - 6);
-            using (var track = new Pen(Color.FromArgb(50, 255, 255, 255), 2f))
-            using (var pen = new Pen(pomoPaused ? Color.FromArgb(150, 255, 255, 255) : c, 2f))
+            using (var track = new Pen(IslandTheme.InkA(50), 2f))
+            using (var pen = new Pen(pomoPaused ? IslandTheme.InkA(150) : c, 2f))
             {
                 g.DrawEllipse(track, r);
                 if (frac > 0.002) g.DrawArc(pen, r, -90, (float)(360 * frac));
@@ -526,7 +526,7 @@ namespace MacDock
         // iOS tinted buttons: green to start, red to stop, neutral otherwise.
         static Color ButtonInk(string text)
         {
-            return text == "Start" || text == "Resume" ? Color.FromArgb(48, 209, 88) : text == "Stop" ? Color.FromArgb(255, 69, 58) : Color.White;
+            return text == "Start" || text == "Resume" ? Color.FromArgb(48, 209, 88) : text == "Stop" ? Color.FromArgb(255, 69, 58) : IslandTheme.Ink;
         }
 
         static Color ButtonFill(string text, bool hot)

@@ -339,7 +339,7 @@ namespace MacDock
         }
 
         void Group(Graphics g, float x, float y, float w, float h, int a) { S.Round(g, new RectangleF(x, y, w, h), 12 * S.Ds, S.Fill(a)); }
-        void Line(Graphics g, float x, float y, float w, int a) { using (var pen = new Pen(IslandSheet.A(Color.FromArgb(34, 255, 255, 255), a), 1f)) g.DrawLine(pen, x + 14, y, x + w, y); }
+        void Line(Graphics g, float x, float y, float w, int a) { using (var pen = new Pen(IslandSheet.A(IslandTheme.InkA(34), a), 1f)) g.DrawLine(pen, x + 14, y, x + w, y); }
 
         void Input(Graphics g, RectangleF area, RectangleF r, int which, string value, string hint, int a)
         {

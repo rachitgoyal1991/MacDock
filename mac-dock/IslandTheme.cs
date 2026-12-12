@@ -1,4 +1,4 @@
-// The island's design tokens: one set of surfaces, corner radii and motion, in order of elevation
+﻿// The island's design tokens: one set of surfaces, corner radii and motion, in order of elevation
 // panel > tab pill > cards > rows and buttons. No blur anywhere.
 
 using System.Drawing;
@@ -8,21 +8,30 @@ namespace MacDock
     static class IslandTheme
     {
         // surfaces (white at this alpha over the black panel)
-        public static readonly Color Panel = Color.Black;
-        public static readonly Color PillFill = White(33);          // the tab pill's track
-        public static readonly Color PillActive = White(52);
+        // Light amount, 0 (the black island) to 1 (a light panel): Windows' light theme turns the opened panel light while the
+        // small pill stays black like a notch. Set once per step from how far the island is open (IslandForm.Step).
+        public static float Lt;
+        static int Mix(int dark, int light) { return (int)System.Math.Round(dark + (light - dark) * Lt); }
+        // The foreground: white on the black panel, near-black on the light one. InkA: the same at an alpha.
+        public static Color Ink { get { return Color.FromArgb(Mix(255, 28), Mix(255, 28), Mix(255, 30)); } }
+        public static Color InkA(int alpha) { return Color.FromArgb(alpha, Mix(255, 28), Mix(255, 28), Mix(255, 30)); }
+        static readonly SolidBrush darkInk = new SolidBrush(Color.FromArgb(28, 28, 30));
+        public static Brush InkBrush { get { return Lt < 0.5f ? Brushes.White : (Brush)darkInk; } }
+        public static Color Panel { get { return Color.FromArgb(Mix(0, 244), Mix(0, 244), Mix(0, 247)); } }
+        public static Color PillFill { get { return White(33); } }          // the tab pill's track
+        public static Color PillActive { get { return White(52); } }
         public static Color CardTop { get { return White(Styles.ClearWidgets ? 10 : 33); } }
         public static Color CardBottom { get { return White(Styles.ClearWidgets ? 6 : 28); } }
         public static Color Row { get { return White(Styles.ClearWidgets ? 8 : 20); } }
-        public static readonly Color Button = White(44);
-        public static readonly Color Rim = White(16);               // the one hairline
-        public static readonly Color PanelRim = White(38);
-        public static readonly Color Sheet = Color.FromArgb(24, 24, 24); // the edit view's dim sheet and bottom bar
+        public static Color Button { get { return White(44); } }
+        public static Color Rim { get { return White(Lt > 0.5f ? 30 : 16); } }               // the one hairline
+        public static Color PanelRim { get { return White(Lt > 0.5f ? 50 : 38); } }
+        public static Color Sheet { get { return Color.FromArgb(Mix(24, 234), Mix(24, 234), Mix(24, 238)); } } // the edit view's dim sheet and bottom bar
 
         // text and accents
-        public static readonly Color TextPrimary = Color.White;
+        public static Color TextPrimary { get { return Ink; } }
         public static Color TextSecondary { get { return White(Styles.ClearWidgets ? 215 : 150); } }
-        public static readonly Color TextTertiary = White(90);
+        public static Color TextTertiary { get { return White(90); } }
         public static readonly Color Accent = Color.FromArgb(10, 132, 255);
         public static readonly Color Positive = Color.FromArgb(48, 209, 88);
         public static readonly Color Badge = Color.FromArgb(255, 69, 58);
@@ -58,6 +67,6 @@ namespace MacDock
             }
         }
 
-        static Color White(int alpha) { return Color.FromArgb(alpha, 255, 255, 255); }
+        static Color White(int alpha) { return InkA(alpha); } // an overlay in the foreground colour
     }
 }

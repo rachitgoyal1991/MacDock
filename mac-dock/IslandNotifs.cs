@@ -91,7 +91,7 @@ namespace MacDock
             using (var path = Layered.RoundedRect(r, h / 2f))
             using (var b = new SolidBrush(A(Color.FromArgb(255, 69, 58), alpha))) g.FillPath(b, path);
             var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip };
-            using (var b = new SolidBrush(A(Color.White, alpha)))
+            using (var b = new SolidBrush(A(IslandTheme.Ink, alpha)))
                 g.DrawStringAA(text, badgeFont, b, r, center);
         }
     }
@@ -161,7 +161,7 @@ namespace MacDock
                     g.SetClip(view, CombineMode.Intersect);
                     float y = view.Top - S.Scroll;
                     using (var white = new SolidBrush(S.White(a)))
-                    using (var soft = new SolidBrush(IslandSheet.A(Color.FromArgb(215, 255, 255, 255), a)))
+                    using (var soft = new SolidBrush(IslandSheet.A(IslandTheme.InkA(215), a)))
                     {
                         if (th > 0) g.DrawStringAA(title, tf, white, new RectangleF(view.Left, y, tw, th + 2), wrap);
                         if (yh > 0) g.DrawStringAA(body, bf, soft, new RectangleF(view.Left, y + th + gap, tw, yh + 2), wrap);

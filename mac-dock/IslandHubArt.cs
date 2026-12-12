@@ -11,7 +11,7 @@ namespace MacDock
         // frac < 0: spinning (size unknown).
         public static void Ring(Graphics g, RectangleF r, float width, Color c, double frac, int alpha)
         {
-            using (var track = new Pen(Color.FromArgb(55 * alpha / 255, 255, 255, 255), width))
+            using (var track = new Pen(IslandTheme.InkA(55 * alpha / 255), width))
             using (var pen = new Pen(Color.FromArgb(alpha, c), width) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 g.DrawEllipse(track, r);

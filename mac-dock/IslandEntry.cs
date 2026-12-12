@@ -350,7 +350,7 @@ namespace MacDock
                 float radius = Math.Min(pill.Height / 2f, 28f);
                 IslandGlass.Shadow(g, pill, radius, (float)((w - 120 * Ds) / (targetW - 120 * Ds)));
                 using (var path = Layered.RoundedRect(pill, radius))
-                using (var fill = new SolidBrush(Color.Black))
+                using (var fill = new SolidBrush(IslandTheme.Panel))
                 {
                     g.FillPath(fill, path);
                 }
@@ -378,9 +378,9 @@ namespace MacDock
 
         void DrawContent(Graphics g, RectangleF p, int a)
         {
-            using (var white = new SolidBrush(A(Color.White, a)))
-            using (var gray = new SolidBrush(A(Color.FromArgb(150, 255, 255, 255), a)))
-            using (var dim = new SolidBrush(A(Color.FromArgb(90, 255, 255, 255), a)))
+            using (var white = new SolidBrush(A(IslandTheme.Ink, a)))
+            using (var gray = new SolidBrush(A(IslandTheme.InkA(150), a)))
+            using (var dim = new SolidBrush(A(IslandTheme.InkA(90), a)))
             using (var accent = new SolidBrush(A(calc ? Color.FromArgb(255, 159, 10) : Color.FromArgb(255, 214, 10), a)))
             using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (var right = new StringFormat(left) { Alignment = StringAlignment.Far })
@@ -397,7 +397,7 @@ namespace MacDock
                 {
                     bool isCalc = name == "Calculate";
                     var r = new RectangleF(tx, y, tw, th);
-                    if (isCalc == calc) Fill(g, r, th / 2f, A(Color.FromArgb(56, 255, 255, 255), a));
+                    if (isCalc == calc) Fill(g, r, th / 2f, A(IslandTheme.InkA(56), a));
                     g.DrawStringAA(name, small, isCalc == calc ? white : gray, r, mid);
                     hits.Add(new KeyValuePair<Rectangle, Action>(Rectangle.Round(r), () => SetTab(isCalc)));
                     tx += tw;
@@ -406,7 +406,7 @@ namespace MacDock
 
                 // field
                 var field = new RectangleF(p.Left + 16, y, p.Width - 32, 36 * Ds);
-                Fill(g, field, 12, A(Color.FromArgb(30, 255, 255, 255), a));
+                Fill(g, field, 12, A(IslandTheme.InkA(30), a));
                 var inner = new RectangleF(field.Left + 12, field.Top, field.Width - 24, field.Height);
                 if (!calc)
                 {
@@ -457,7 +457,7 @@ namespace MacDock
                 {
                     var r = new RectangleF(p.Left + 12, y, p.Width - 24, row - 2);
                     bool hot = r.Contains(cur);
-                    if (hot && !PressFx.On) Fill(g, r, 9, A(Color.FromArgb(30, 255, 255, 255), a));
+                    if (hot && !PressFx.On) Fill(g, r, 9, A(IslandTheme.InkA(30), a));
                     if (calc)
                     {
                         string q = Typography.Safe(history[i][0]), ans = Typography.Safe(history[i][1]), raw = history[i][1];
@@ -475,7 +475,7 @@ namespace MacDock
                         string whole = n.Text;
                         hits.Add(new KeyValuePair<Rectangle, Action>(Rectangle.Round(r), () => Copy(whole)));
                         var x = new RectangleF(r.Right - 24, r.Top + (r.Height - 16) / 2f, 16, 16);
-                        using (var pen = new Pen(A(Color.FromArgb(hot ? 230 : 90, 255, 255, 255), a), 1.5f))
+                        using (var pen = new Pen(A(IslandTheme.InkA(hot ? 230 : 90), a), 1.5f))
                         {
                             g.DrawLine(pen, x.Left + 4, x.Top + 4, x.Right - 4, x.Bottom - 4);
                             g.DrawLine(pen, x.Right - 4, x.Top + 4, x.Left + 4, x.Bottom - 4);

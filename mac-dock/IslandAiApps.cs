@@ -31,10 +31,10 @@ namespace MacDock
                 var hit = Rectangle.Round(new RectangleF(first + i * slot, top - 3 * s, slot, d + 27 * s));
                 if (!PressFx.On && hit.Contains(c.Cursor))
                     using (var p = Layered.RoundedRect(hit, (int)(10 * s)))
-                    using (var b = new SolidBrush(c.Fade(Color.FromArgb(30, 255, 255, 255)))) c.G.FillPath(b, p);
+                    using (var b = new SolidBrush(c.Fade(IslandTheme.InkA(30)))) c.G.FillPath(b, p);
                 AiApps.Tile(c.G, e, t, c.Alpha);
                 string name = Typography.Safe(e.Name);
-                CardText(c, name, Typography.FontFor(tinyFont, name), Color.White, first + i * slot - 3, top + d + 7 * s, slot + 6, 16 * s, StringAlignment.Center);
+                CardText(c, name, Typography.FontFor(tinyFont, name), IslandTheme.Ink, first + i * slot - 3, top + d + 7 * s, slot + 6, 16 * s, StringAlignment.Center);
                 c.AddHit(hit, () => { AiApps.Open(e); ClosePanel(); });
             }
         }
@@ -111,7 +111,7 @@ namespace MacDock
                 AiEntry e = l[i];
                 var cell = new RectangleF(area.Left + 14 + (i % cols) * cw, top + (i / cols) * ch, cw, ch);
                 bool on = now != null && e.Id == now.Id, over = cell.Contains(S.Pointer);
-                if (on || over) S.Round(g, RectangleF.Inflate(cell, -3, -1), 14 * s, IslandSheet.A(Color.FromArgb(on ? 42 : 22, 255, 255, 255), a));
+                if (on || over) S.Round(g, RectangleF.Inflate(cell, -3, -1), 14 * s, IslandSheet.A(IslandTheme.InkA(on ? 42 : 22), a));
                 float pad = Math.Max(2 * s, (ch - d - 23 * s) / 2);
                 AiApps.Tile(g, e, new RectangleF(cell.Left + (cw - d) / 2, cell.Top + pad, d, d), a);
                 S.Say(g, e.Name, S.Caption, S.White(a), new RectangleF(cell.Left + 2, cell.Top + pad + d + 6 * s, cw - 4, 17 * s), StringAlignment.Center);

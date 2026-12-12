@@ -89,7 +89,7 @@ namespace MacDock
             if (before == ChargeMode.Unknown || charge == ChargeMode.Unknown || before == charge || !SetCfg.GetBool("island-lenovo-pop", true)) return;
             bool on = charge != ChargeMode.Normal;
             int i = (on ? charge : before) == ChargeMode.Rapid ? LvRapid : LvSave;
-            ShowToast(i == LvRapid ? "Rapid Charge" : "Conservation", on ? "On" : "Off", on ? lvTint[i] : Color.White,
+            ShowToast(i == LvRapid ? "Rapid Charge" : "Conservation", on ? "On" : "Off", on ? lvTint[i] : IslandTheme.Ink,
                 ToastLenovo, -1, 2.2, lvGlyph[i], null);
         }
 
@@ -160,7 +160,7 @@ namespace MacDock
                 lvPressTo[i] = down ? 1f : 0f;
                 float pk = (float)Math.Max(0, Math.Min(1, lvPress[i].Value));
                 float sc = 1f - 0.06f * pk;
-                Color off = Color.FromArgb(46, 255, 255, 255), on = tint[i];
+                Color off = IslandTheme.InkA(46), on = tint[i];
                 Color fill = Color.FromArgb((int)(off.A + (255 - off.A) * k), (int)(off.R + (on.R - off.R) * k), (int)(off.G + (on.G - off.G) * k), (int)(off.B + (on.B - off.B) * k));
                 GraphicsState st = g.Save();
                 g.TranslateTransform(cx, top + d / 2f);
@@ -170,12 +170,12 @@ namespace MacDock
                 using (var path = Layered.RoundedRect(o, 10 * s))
                 {
                     using (var b = new SolidBrush(c.Fade(fill))) g.FillPath(b, path);
-                    if (!PressFx.On && usable && o.Contains(c.Cursor)) using (var b = new SolidBrush(c.Fade(Color.FromArgb(22, 255, 255, 255)))) g.FillPath(b, path);
+                    if (!PressFx.On && usable && o.Contains(c.Cursor)) using (var b = new SolidBrush(c.Fade(IslandTheme.InkA(22)))) g.FillPath(b, path);
                     if (pk > 0.01f) using (var b = new SolidBrush(c.Fade(Color.FromArgb((int)(40 * pk), 0, 0, 0)))) g.FillPath(b, path);
                 }
                 // white glyph; dark on the yellow tile; it pops a little while the state changes
                 float pop = 1f + 0.15f * (float)Math.Sin(Math.PI * k);
-                Color dark = i == LvSaver ? Color.FromArgb(40, 40, 40) : Color.White;
+                Color dark = i == LvSaver ? Color.FromArgb(40, 40, 40) : IslandTheme.Ink;
                 Color ink = Color.FromArgb(usable ? 255 : 80, (int)(255 + (dark.R - 255) * k), (int)(255 + (dark.G - 255) * k), (int)(255 + (dark.B - 255) * k));
                 if (i == LvSaver) IslandSharp.Cc(g, "saver", cx, top + d / 2f, d / 40f * pop, c.Fade(ink));
                 else LenovoGlyph(g, lvGlyph[i], cx, top + d / 2f, d / 40f * pop, c.Fade(ink));

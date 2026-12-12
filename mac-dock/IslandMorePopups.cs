@@ -247,7 +247,7 @@ namespace MacDock
             if (lastLayout != 0 && now != lastLayout && MorePopCfg.On("layout"))
             {
                 var c = new CultureInfo((int)(now & 0xFFFF));
-                MorePop(c.Parent.EnglishName, c.TwoLetterISOLanguageName.ToUpperInvariant(), "keyboard", Color.White, 1.8);
+                MorePop(c.Parent.EnglishName, c.TwoLetterISOLanguageName.ToUpperInvariant(), "keyboard", IslandTheme.Ink, 1.8);
             }
             lastLayout = now;
         }
@@ -355,7 +355,7 @@ namespace MacDock
             if (!MorePopCfg.On("screenshot")) return;
             System.Threading.Thread.Sleep(400); // MacDock's own capture reports itself first
             if ((DateTime.Now - shotAt).TotalSeconds < 3) return;
-            MorePop("Screenshot", "Saved", "shot", Color.White, 3, delegate { try { CaptureOpen.Open(path); } catch (Exception ex) { Program.Log(ex); } });
+            MorePop("Screenshot", "Saved", "shot", IslandTheme.Ink, 3, delegate { try { CaptureOpen.Open(path); } catch (Exception ex) { Program.Log(ex); } });
         }
 
         // ---------- test hook ----------
@@ -385,7 +385,7 @@ namespace MacDock
                 case "mic-on": MorePop("Microphone", "Unmuted", "mic.fill", PopOrange); break;
                 case "recording": MorePop("Screen recording", "Started", "rec", PopRed); break;
                 case "full": MorePop("Fully charged", "100%", "battery.full", PopGreen); break;
-                case "layout": MorePop("English", "EN", "keyboard", Color.White); break;
+                case "layout": MorePop("English", "EN", "keyboard", IslandTheme.Ink); break;
                 case "track": MorePop("A fairly long song title here", "Artist name", "music.note", Color.FromArgb(255, 55, 95)); break;
                 case "bluetooth": ShowRing("AirPods Pro", 80); break;
                 case "drive-in": OnUi(delegate { ShowDrive(TestDrive(), false); }); break;
@@ -395,7 +395,7 @@ namespace MacDock
                 case "press-eject": // only ever a disc or disk image, never a real drive
                     OnUi(delegate { if (popDrive != null && popDrive.Optical && popDriveEject != null) popDriveEject(); }); return;
                 case "usb": MorePop("USB Input Device", "Plugged in", "usb", PopBlue); break;
-                case "screenshot": MorePop("Screenshot", "Saved", "shot", Color.White); break;
+                case "screenshot": MorePop("Screenshot", "Saved", "shot", IslandTheme.Ink); break;
                 case "sheet": OnUi(SavePopSheet); return;
                 default: return;
             }

@@ -63,7 +63,7 @@ namespace MacDock
                 c.G.DrawStringAA(text, font, b, new RectangleF(x, y, w, h), sf);
         }
 
-        static Color Secondary { get { return Color.FromArgb(160, 255, 255, 255); } }
+        static Color Secondary { get { return IslandTheme.InkA(160); } }
 
         // Widget header: tinted symbol and title on the 18 px content margin.
         void CardHeader(IslandCardContext c, RectangleF r, string symbol, string title, Color tint)
@@ -76,7 +76,7 @@ namespace MacDock
         void Bar(IslandCardContext c, float x, float y, float w, float h, double fraction, Color color)
         {
             using (var p = Layered.RoundedRect(new Rectangle((int)x, (int)y, (int)w, (int)h), (int)h / 2))
-            using (var b = new SolidBrush(c.Fade(Color.FromArgb(45, 255, 255, 255))))
+            using (var b = new SolidBrush(c.Fade(IslandTheme.InkA(45))))
                 c.G.FillPath(b, p);
             int fw = (int)(w * Math.Max(0, Math.Min(1, fraction)));
             if (fw < (int)h) return;
@@ -104,7 +104,7 @@ namespace MacDock
                 bool pc = rows[i].Key == "macbook";
                 float cx = first + i * slot + slot / 2f;
                 DrawBatteryRing(c.G, cx - d / 2, top, d, rows[i].Value, pc && (SystemInfo.OnAc || SystemInfo.Charging), pc && SystemInfo.Saver, rows[i].Key, c.Alpha);
-                CardText(c, rows[i].Value + "%", bodyFont, Color.White, cx - slot / 2f, top + d + 5 * s, slot, 18 * s, StringAlignment.Center);
+                CardText(c, rows[i].Value + "%", bodyFont, IslandTheme.Ink, cx - slot / 2f, top + d + 5 * s, slot, 18 * s, StringAlignment.Center);
             }
         }
 
@@ -126,7 +126,7 @@ namespace MacDock
             for (int i = 0; i < 3; i++, y += 22 * s)
             {
                 CardText(c, names[i], nameFont, col[i], x, y, r.Right - 18 - x - 52 * s, 20 * s);
-                CardText(c, v[i] < 0 ? "…" : v[i] + "%", boldFont, Color.White, r.Right - 18 - 52 * s, y, 52 * s, 20 * s, StringAlignment.Far);
+                CardText(c, v[i] < 0 ? "…" : v[i] + "%", boldFont, IslandTheme.Ink, r.Right - 18 - 52 * s, y, 52 * s, 20 * s, StringAlignment.Far);
             }
         }
 
@@ -139,11 +139,11 @@ namespace MacDock
             CardHeader(c, r, "network", "Connectivity", SysBlue);
             float cy = r.Top + 46 * s, rad = 16 * s;
             bool on = net != NetKind.None;
-            using (var b = new SolidBrush(c.Fade(on ? SysBlue : Color.FromArgb(50, 255, 255, 255)))) c.G.FillEllipse(b, r.Left + 18, cy - rad, rad * 2, rad * 2);
-            if (net == NetKind.Ethernet) IslandSharp.Stack(c.G, "network", r.Left + 18 + rad, cy, 0.8f * s, c.Fade(Color.White));
-            else IslandSharp.Cc(c.G, "wifi", r.Left + 18 + rad, cy, 0.75f * s, c.Fade(Color.White));
+            using (var b = new SolidBrush(c.Fade(on ? SysBlue : IslandTheme.InkA(50)))) c.G.FillEllipse(b, r.Left + 18, cy - rad, rad * 2, rad * 2);
+            if (net == NetKind.Ethernet) IslandSharp.Stack(c.G, "network", r.Left + 18 + rad, cy, 0.8f * s, c.Fade(IslandTheme.Ink));
+            else IslandSharp.Cc(c.G, "wifi", r.Left + 18 + rad, cy, 0.75f * s, c.Fade(IslandTheme.Ink));
             float x = r.Left + 26 + rad * 2, half = r.Right - 18 - x - 100 * s;
-            CardText(c, net == NetKind.Wifi ? "Wi-Fi" : net == NetKind.Ethernet ? "Ethernet" : "Offline", boldFont, Color.White, x, cy - 18 * s, half, 18 * s);
+            CardText(c, net == NetKind.Wifi ? "Wi-Fi" : net == NetKind.Ethernet ? "Ethernet" : "Offline", boldFont, IslandTheme.Ink, x, cy - 18 * s, half, 18 * s);
             CardText(c, on ? "Connected" : "Not connected", nameFont, Secondary, x, cy, half, 18 * s);
             CardText(c, "↓ " + Rate(d.Down), nameFont, SysGreen, r.Right - 18 - 100 * s, cy - 18 * s, 100 * s, 18 * s, StringAlignment.Far);
             CardText(c, "↑ " + Rate(d.Up), nameFont, SysOrange, r.Right - 18 - 100 * s, cy, 100 * s, 18 * s, StringAlignment.Far);
@@ -163,7 +163,7 @@ namespace MacDock
             float s = c.Scale;
             DateTime now = DateTime.Now, first = new DateTime(now.Year, now.Month, 1);
             CardHeader(c, r, "calendar", now.ToString("MMMM"), SysRed);
-            CardText(c, now.Day.ToString(), bigFont, Color.White, r.Left + 18, r.Top + 28 * s, 90 * s, 34 * s);
+            CardText(c, now.Day.ToString(), bigFont, IslandTheme.Ink, r.Left + 18, r.Top + 28 * s, 90 * s, 34 * s);
             CardText(c, now.ToString("dddd"), nameFont, Secondary, r.Left + 18, r.Top + 64 * s, 90 * s, 18 * s);
             var fmt = CultureInfo.CurrentCulture.DateTimeFormat;
             int start = (int)fmt.FirstDayOfWeek, lead = ((int)first.DayOfWeek - start + 7) % 7, days = DateTime.DaysInMonth(now.Year, now.Month);
@@ -178,7 +178,7 @@ namespace MacDock
                 if (day == now.Day)
                     using (var b = new SolidBrush(c.Fade(SysRed))) c.G.FillEllipse(b, x + cw / 2f - rh / 2f - 1, y - 1, rh + 2, rh + 2);
                 bool holiday = day != now.Day && Holidays.NameOn(new DateTime(now.Year, now.Month, day)) != null;
-                CardText(c, day.ToString(), tinyFont, holiday ? SysRed : Color.White, x - 4, y, cw + 8, rh + 1, StringAlignment.Center);
+                CardText(c, day.ToString(), tinyFont, holiday ? SysRed : IslandTheme.Ink, x - 4, y, cw + 8, rh + 1, StringAlignment.Center);
             }
         }
 
@@ -195,8 +195,8 @@ namespace MacDock
             CardHeader(c, r, daytime ? "sunset" : "sunrise", w != null ? "Sunrise and sunset" : "Sunrise and sunset (approximate)", SysOrange);
             if (!ok) { CardText(c, "No sunrise or sunset today", bodyFont, Secondary, r.Left + 18, r.Top + 36 * s, r.Width - 36, 20 * s); return; }
             float half = (r.Width - 36) / 2f, x = r.Left + 18;
-            CardText(c, rise.ToString("t"), bigFont, Color.White, x, r.Top + 27 * s, half, 32 * s);
-            CardText(c, set.ToString("t"), bigFont, Color.White, x + half, r.Top + 27 * s, half, 32 * s, StringAlignment.Far);
+            CardText(c, rise.ToString("t"), bigFont, IslandTheme.Ink, x, r.Top + 27 * s, half, 32 * s);
+            CardText(c, set.ToString("t"), bigFont, IslandTheme.Ink, x + half, r.Top + 27 * s, half, 32 * s, StringAlignment.Far);
             Bar(c, x, r.Top + 64 * s, r.Width - 36, 5 * s, (now - rise).TotalSeconds / (set - rise).TotalSeconds, SysYellow);
             TimeSpan len = set - rise;
             CardText(c, "Sunrise", nameFont, Secondary, x, r.Top + 71 * s, 70 * s, 17 * s);
@@ -210,7 +210,7 @@ namespace MacDock
             double age = SkyMaths.MoonAge(DateTime.UtcNow), phase = age / SkyMaths.Month;
             CardHeader(c, r, "moon", "Moon", SysIndigo);
             float d = 54 * s, x = r.Left + 20, y = r.Top + 30 * s, rad = d / 2f, cx = x + rad, cy = y + rad;
-            using (var dark = new SolidBrush(c.Fade(Color.FromArgb(52, 255, 255, 255)))) c.G.FillEllipse(dark, x, y, d, d);
+            using (var dark = new SolidBrush(c.Fade(IslandTheme.InkA(52)))) c.G.FillEllipse(dark, x, y, d, d);
             // Lit part: the limb on one side, the terminator (a half ellipse) on the other.
             var pts = new List<PointF>();
             double k = Math.Cos(2 * Math.PI * phase), side = phase < 0.5 ? 1 : -1;
@@ -218,7 +218,7 @@ namespace MacDock
             for (int i = 32; i >= 0; i--) { double a = Math.PI * i / 32 - Math.PI / 2; pts.Add(new PointF(cx + (float)(side * k * rad * Math.Cos(a)), cy + (float)(rad * Math.Sin(a)))); }
             using (var lit = new SolidBrush(c.Fade(Color.FromArgb(235, 232, 218)))) c.G.FillPolygon(lit, pts.ToArray());
             float tx = x + d + 14, tw = r.Right - 18 - tx;
-            CardText(c, SkyMaths.MoonName(phase), boldFont, Color.White, tx, y + 2 * s, tw, 18 * s);
+            CardText(c, SkyMaths.MoonName(phase), boldFont, IslandTheme.Ink, tx, y + 2 * s, tw, 18 * s);
             CardText(c, (int)Math.Round((1 - k) * 50) + "% lit", nameFont, Secondary, tx, y + 20 * s, tw, 17 * s);
             double toFull = (SkyMaths.Month / 2 - age + SkyMaths.Month) % SkyMaths.Month;
             CardText(c, toFull < 1 || toFull > SkyMaths.Month - 1 ? "Full moon now" : "Full moon in " + (int)Math.Round(toFull) + " days", nameFont, Secondary, tx, y + 37 * s, tw, 17 * s);
@@ -229,7 +229,7 @@ namespace MacDock
             float s = c.Scale;
             ScreenPeriod day = ScreenUse.Read(false);
             CardHeader(c, r, "hourglass", "Screen Time", SysIndigo);
-            CardText(c, ScreenUse.Span(day.Total) + " today", boldFont, Color.White, r.Right - 18 - 120 * s, r.Top + 6 * s, 120 * s, 18 * s, StringAlignment.Far);
+            CardText(c, ScreenUse.Span(day.Total) + " today", boldFont, IslandTheme.Ink, r.Right - 18 - 120 * s, r.Top + 6 * s, 120 * s, 18 * s, StringAlignment.Far);
             if (day.Apps.Count == 0) { CardText(c, "Counting app use…", bodyFont, Secondary, r.Left + 18, r.Top + 40 * s, r.Width - 36, 20 * s); return; }
             float y = r.Top + 29 * s, icon = 16 * s, nameX = r.Left + 18 + icon + 8 * s, nameW = r.Width * 0.42f, timeW = 56 * s;
             float bx = nameX + nameW + 8 * s, bw = r.Right - 18 - timeW - 8 * s - bx;
@@ -238,7 +238,7 @@ namespace MacDock
                 ScreenApp app = day.Apps[i];
                 DrawAppIcon(c.G, app, new RectangleF(r.Left + 18, y + (19 * s - icon) / 2, icon, icon), c.Alpha);
                 string name = Typography.Safe(app.Name);
-                CardText(c, name, Typography.FontFor(bodyFont, name), Color.White, nameX, y, nameW, 19 * s);
+                CardText(c, name, Typography.FontFor(bodyFont, name), IslandTheme.Ink, nameX, y, nameW, 19 * s);
                 Bar(c, bx, y + 7 * s, bw, 5 * s, (double)app.Seconds / Math.Max(1, day.Apps[0].Seconds), SysIndigo);
                 CardText(c, ScreenUse.Span(app.Seconds), nameFont, Secondary, r.Right - 18 - timeW, y, timeW, 19 * s, StringAlignment.Far);
             }
@@ -265,7 +265,7 @@ namespace MacDock
                 g.FillPath(b, p);
             if (tinyFont == null) tinyFont = Typography.Text(7.5f, Weight.Medium);
             string letter = Typography.Safe(app.Name.Length > 0 ? app.Name.Substring(0, 1).ToUpper() : "?");
-            using (var b = new SolidBrush(Color.FromArgb(alpha, Color.White)))
+            using (var b = new SolidBrush(Color.FromArgb(alpha, IslandTheme.Ink)))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 g.DrawStringAA(letter, Typography.FontFor(tinyFont, letter), b, RectangleF.Inflate(r, 3, 3), sf);
         }
@@ -291,8 +291,8 @@ namespace MacDock
             using (var g = new LinearGradientBrush(RectangleF.Inflate(shade, 0, 1), Color.Transparent, c.Fade(Color.FromArgb(170, 0, 0, 0)), LinearGradientMode.Vertical))
                 c.G.FillRectangle(g, shade);
             c.G.Restore(state);
-            IslandSharp.Stack(c.G, "photo", box.Left + 16 * s, box.Bottom - 14 * s, 0.62f * s, c.Fade(Color.White));
-            CardText(c, DateTime.Now.ToString("dddd, d MMMM"), boldFont, Color.White, box.Left + 28 * s, box.Bottom - 24 * s, box.Width - 36 * s, 20 * s);
+            IslandSharp.Stack(c.G, "photo", box.Left + 16 * s, box.Bottom - 14 * s, 0.62f * s, c.Fade(IslandTheme.Ink));
+            CardText(c, DateTime.Now.ToString("dddd, d MMMM"), boldFont, IslandTheme.Ink, box.Left + 28 * s, box.Bottom - 24 * s, box.Width - 36 * s, 20 * s);
         }
     }
 

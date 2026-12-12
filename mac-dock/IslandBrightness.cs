@@ -97,11 +97,11 @@ namespace MacDock
             if (!IslandCfg.BrightOn) return;
             int b = Displays.PanelLevel;
             popDisplays = Displays.List();
-            if (popDisplays.Count < 2) ShowToast("Brightness", b + "%", Color.White, 6, b / 100.0, 1.6, null, null);
+            if (popDisplays.Count < 2) ShowToast("Brightness", b + "%", IslandTheme.Ink, 6, b / 100.0, 1.6, null, null);
             else
             {
                 if (mode != Mode.Toast || toastKind != ToastDisplays) popBars.Clear(); // a new pop-up fills its bars in
-                ShowToast("Brightness", "", Color.White, ToastDisplays, b / 100.0, 2.4, "sunmin", null);
+                ShowToast("Brightness", "", IslandTheme.Ink, ToastDisplays, b / 100.0, 2.4, "sunmin", null);
             }
         }
 
@@ -129,7 +129,7 @@ namespace MacDock
                     float valueW = PopWidth(g, known ? "100%" : value, boldFont);
                     PopLine(g, Typography.Safe(d.Name), boldFont, known ? title : detail, x, right - x - valueW - 10, baseline);
                     PopLine(g, value, boldFont, detail, right - valueW, valueW, baseline, StringAlignment.Far);
-                    IslandSharp.Cc(g, "sunmin", left + 9, top + 22, 0.72f + 0.2f * (float)level, A(known ? Color.White : IslandTheme.TextSecondary, alpha));
+                    IslandSharp.Cc(g, "sunmin", left + 9, top + 22, 0.72f + 0.2f * (float)level, A(known ? IslandTheme.Ink : IslandTheme.TextSecondary, alpha));
 
                     float h = hot ? 8 : 6, cy = top + 30;
                     var track = new RectangleF(x, cy - h / 2, right - x, h);
@@ -150,7 +150,7 @@ namespace MacDock
                 var sw = new RectangleF(right - 36, mid - 11, 36, 22);
                 using (var track = new SolidBrush(A(on ? Color.FromArgb(52, 199, 89) : IslandTheme.Button, alpha)))
                 using (var path = Layered.RoundedRect(sw, 11)) g.FillPath(track, path);
-                using (var knob = new SolidBrush(A(Color.White, alpha))) g.FillEllipse(knob, on ? sw.Right - 20 : sw.Left + 2, sw.Top + 2, 18, 18);
+                using (var knob = new SolidBrush(A(IslandTheme.Ink, alpha))) g.FillEllipse(knob, on ? sw.Right - 20 : sw.Left + 2, sw.Top + 2, 18, 18);
                 hits.Add(new Hit { Rect = Rectangle.Round(new RectangleF(left, mid - 15, right - left, 30)), Click = () =>
                 {
                     SetCfg.SetBool(Displays.LinkKey, !Displays.Linked);

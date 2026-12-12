@@ -45,7 +45,7 @@ namespace MacDock
             DateTime? end = FocusTimer.Until;
             string sub = !on ? "Off" : end == null ? "On" : "On, " + Math.Max(1, (int)Math.Ceiling((end.Value - DateTime.UtcNow).TotalMinutes)) + " min left";
             float w = 46 * Ds, right = FocusRight(pill);
-            FocusRowText(g, pill, top, "moon", on ? Color.FromArgb(125, 122, 255) : Color.White, "Do Not Disturb", sub, right - 3 * w - 12, white, gray, alpha);
+            FocusRowText(g, pill, top, "moon", on ? Color.FromArgb(125, 122, 255) : IslandTheme.Ink, "Do Not Disturb", sub, right - 3 * w - 12, white, gray, alpha);
 
             string[] labels = { "1 h", "30 m", on ? "Off" : "On" };
             Action[] actions =

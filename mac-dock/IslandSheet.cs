@@ -266,10 +266,10 @@ namespace MacDock
         public readonly Font Huge = Typography.Display(34f, Weight.Semibold);
 
         // The island's text and fill colours at an opacity.
-        public Color White(int a) { return A(Color.White, a); }
-        public Color Gray(int a) { return A(Color.FromArgb(150, 255, 255, 255), a); }
-        public Color Faint(int a) { return A(Color.FromArgb(80, 255, 255, 255), a); }
-        public Color Fill(int a) { return A(Color.FromArgb(28, 255, 255, 255), a); }
+        public Color White(int a) { return A(IslandTheme.Ink, a); }
+        public Color Gray(int a) { return A(IslandTheme.InkA(150), a); }
+        public Color Faint(int a) { return A(IslandTheme.InkA(80), a); }
+        public Color Fill(int a) { return A(IslandTheme.InkA(28), a); }
 
         public void Empty(Graphics g, RectangleF area, string text, int a) { Say(g, text, Caption, Gray(a), new RectangleF(area.Left + 18, area.Top + area.Height / 2 - 40 * Ds, area.Width - 36, 24 * Ds), StringAlignment.Center); }
 
@@ -286,13 +286,13 @@ namespace MacDock
         // A capsule track; a click sets the value when "set" is given.
         public void Slider(Graphics g, RectangleF r, float value, Color color, int a, Action<float> set)
         {
-            Round(g, r, r.Height / 2, A(Color.FromArgb(50, 255, 255, 255), a));
+            Round(g, r, r.Height / 2, A(IslandTheme.InkA(50), a));
             if (set != null) color = White(a); // a slider is white; a progress bar keeps its colour
             float w = r.Width * Math.Max(0, Math.Min(1, value));
             if (w >= r.Height) Round(g, new RectangleF(r.Left, r.Top, w, r.Height), r.Height / 2, color);
             if (set == null) return;
             bool held = (Control.MouseButtons & MouseButtons.Left) != 0 && RectangleF.Inflate(r, 6, 10 * Ds).Contains(Pointer);
-            if (a >= 128) SliderKnob.Draw(g, r, value, held, r.Height / 6f, color, A(Color.FromArgb(50, 255, 255, 255), a), "view" + (int)r.Left + "," + (int)r.Top, Changed);
+            if (a >= 128) SliderKnob.Draw(g, r, value, held, r.Height / 6f, color, A(IslandTheme.InkA(50), a), "view" + (int)r.Left + "," + (int)r.Top, Changed);
             sliders.Add(Tuple.Create(r, set));
         }
 
@@ -651,7 +651,7 @@ namespace MacDock
             {
                 IslandGlass.Shadow(g, pill, radius, (float)((h - 120 * Ds) / (targetH - 120 * Ds)));
                 using (var path = Layered.RoundedRect(pill, radius))
-                using (var fill = new SolidBrush(Color.Black))
+                using (var fill = new SolidBrush(IslandTheme.Panel))
                 {
                     g.FillPath(fill, path);
                 }
@@ -685,30 +685,30 @@ namespace MacDock
         {
             SheetView shown = view;
             var back = new RectangleF(p.Left + 18, p.Top + 14 * Ds, 74 * Ds, 28 * Ds);
-            Round(g, back, back.Height / 2, A(Color.FromArgb(!PressFx.On && back.Contains(Pointer) ? 66 : 36, 255, 255, 255), a));
+            Round(g, back, back.Height / 2, A(IslandTheme.InkA(!PressFx.On && back.Contains(Pointer) ? 66 : 36), a));
             float cx = back.Left + 16 * Ds, cy = back.Top + back.Height / 2, u = back.Height / 8f;
             if (shown.BackLabel == "Back")
             {
-                using (var pen = new Pen(A(Color.White, a), 2f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                using (var pen = new Pen(A(IslandTheme.Ink, a), 2f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                     g.DrawLines(pen, new[] { new PointF(cx + u * 0.7f, cy - u * 1.4f), new PointF(cx - u * 0.7f, cy), new PointF(cx + u * 0.7f, cy + u * 1.4f) });
-                Say(g, "Back", Caption, A(Color.White, a), new RectangleF(back.Left + 22 * Ds, back.Top, back.Width - 26 * Ds, back.Height));
+                Say(g, "Back", Caption, A(IslandTheme.Ink, a), new RectangleF(back.Left + 22 * Ds, back.Top, back.Width - 26 * Ds, back.Height));
             }
             else Say(g, shown.BackLabel, Caption, A(shown.Tint, a), back, StringAlignment.Center);
             AddRoundHit(Rectangle.Round(back), () => shown.Back());
             float tw = Math.Min(p.Width - 220 * Ds, g.MeasureString(shown.Title, Row).Width + 4), x = p.Left + (p.Width - tw) / 2 + (shown.Symbol == null ? 0 : 9 * Ds);
             if (shown.Symbol != null) IslandSharp.Stack(g, shown.Symbol, x - 12 * Ds, cy, 0.65f * Ds, A(shown.Tint, a));
-            Say(g, shown.Title, Row, A(Color.White, a), new RectangleF(x, back.Top, tw + 8, back.Height));
+            Say(g, shown.Title, Row, A(IslandTheme.Ink, a), new RectangleF(x, back.Top, tw + 8, back.Height));
             if (shown.ActionLabel != null)
             {
                 var r = new RectangleF(p.Right - 18 - 74 * Ds, back.Top, 74 * Ds, back.Height);
-                Round(g, r, r.Height / 2, shown.ActionEnabled ? A(shown.Tint, a) : A(Color.FromArgb(36, 255, 255, 255), a));
-                Say(g, shown.ActionLabel, Row, shown.ActionEnabled ? A(Color.White, a) : Faint(a), r, StringAlignment.Center);
+                Round(g, r, r.Height / 2, shown.ActionEnabled ? A(shown.Tint, a) : A(IslandTheme.InkA(36), a));
+                Say(g, shown.ActionLabel, Row, shown.ActionEnabled ? A(IslandTheme.Ink, a) : Faint(a), r, StringAlignment.Center);
                 AddRoundHit(Rectangle.Round(r), () => shown.Act());
             }
             else if (shown.HasPlus)
             {
                 var r = new RectangleF(p.Right - 18 - back.Height, back.Top, back.Height, back.Height);
-                Round(g, r, r.Height / 2, A(Color.FromArgb(!PressFx.On && r.Contains(Pointer) ? 66 : 36, 255, 255, 255), a));
+                Round(g, r, r.Height / 2, A(IslandTheme.InkA(!PressFx.On && r.Contains(Pointer) ? 66 : 36), a));
                 float px = r.Left + r.Width / 2, py = r.Top + r.Height / 2, arm = 7 * Ds;
                 if (shown.PlusGlyph != null) NoteGlyphs.Draw(g, shown.PlusGlyph, px, py, 1.05f * Ds, A(shown.Tint, a));
                 else using (var pen = new Pen(A(shown.Tint, a), 2.2f * Ds) { StartCap = LineCap.Round, EndCap = LineCap.Round })

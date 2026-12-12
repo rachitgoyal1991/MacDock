@@ -92,7 +92,7 @@ namespace MacDock
             public override void DrawStill(Graphics g, RectangleF p, int a)
             {
                 MediaInfo m = Feed.Media;
-                if (m == null) { S.Button(g, new RectangleF(p.Left + p.Width / 2 - 70 * S.Ds, p.Top + p.Height / 2, 140 * S.Ds, 32 * S.Ds), "Play music", Color.White, a, MediaFeed.TogglePlayPause); return; }
+                if (m == null) { S.Button(g, new RectangleF(p.Left + p.Width / 2 - 70 * S.Ds, p.Top + p.Height / 2, 140 * S.Ds, 32 * S.Ds), "Play music", IslandTheme.Ink, a, MediaFeed.TogglePlayPause); return; }
                 float s = S.Ds, left = p.Left + 28, w = p.Width - 56, cx = p.Left + p.Width / 2, bottom = p.Bottom;
 
                 Scrubber(g, left, bottom - 166 * s, w, a);
@@ -188,7 +188,7 @@ namespace MacDock
             void ButtonFace(Graphics g, float cx, float cy, int a, bool on, bool hover)
             {
                 float s = S.Ds;
-                if (on || hover) S.Dot(g, IslandSheet.A(Color.FromArgb(on ? hover ? 66 : 44 : 36, 255, 255, 255), a), cx, cy, 32 * s);
+                if (on || hover) S.Dot(g, IslandSheet.A(IslandTheme.InkA(on ? hover ? 66 : 44 : 36), a), cx, cy, 32 * s);
                 Color c = on ? S.White(a) : S.Gray(a);
                 var st = g.Save();
                 g.TranslateTransform(cx, cy); g.ScaleTransform(s, s);
@@ -217,7 +217,7 @@ namespace MacDock
             {
                 float s = S.Ds;
                 var r = new RectangleF(cx - 18 * s, cy - 18 * s, 36 * s, 36 * s);
-                if (!PressFx.On && r.Contains(S.Pointer)) S.Dot(g, IslandSheet.A(Color.FromArgb(36, 255, 255, 255), a), cx, cy, 36 * s);
+                if (!PressFx.On && r.Contains(S.Pointer)) S.Dot(g, IslandSheet.A(IslandTheme.InkA(36), a), cx, cy, 36 * s);
                 bool on = Favorites.Has(m);
                 var points = new PointF[10];
                 for (int i = 0; i < 10; i++)
@@ -241,7 +241,7 @@ namespace MacDock
                 string name = o.All.Where(d => d.Key == o.Default).Select(d => d.Value).FirstOrDefault() ?? "Sound output";
                 float s = S.Ds, tw = Math.Min(150 * s, g.MeasureString(Typography.Safe(name), S.Caption).Width + 2), pw = tw + 46 * s;
                 var r = new RectangleF(cx - pw / 2, cy - 15 * s, pw, 30 * s);
-                S.Round(g, r, r.Height / 2, IslandSheet.A(Color.FromArgb(!PressFx.On && r.Contains(S.Pointer) ? 66 : 36, 255, 255, 255), a));
+                S.Round(g, r, r.Height / 2, IslandSheet.A(IslandTheme.InkA(!PressFx.On && r.Contains(S.Pointer) ? 66 : 36), a));
                 IslandSharp.Cc(g, "speakerwave", r.Left + 20 * s, cy, 0.75f * s, S.White(a));
                 S.Say(g, name, S.Caption, S.White(a), new RectangleF(r.Left + 33 * s, r.Top, tw + 4 * s, r.Height));
                 S.AddRoundHit(Rectangle.Round(r), () => S.Show(new SoundOutputView()));
@@ -271,7 +271,7 @@ namespace MacDock
                 {
                     var r = new RectangleF(left, y, w, rowH);
                     bool current = d.Key == o.Default;
-                    S.Round(g, r, IslandTheme.CardRadius * s / 1.6f, IslandSheet.A(Color.FromArgb(!PressFx.On && r.Contains(S.Pointer) ? 44 : 22, 255, 255, 255), a));
+                    S.Round(g, r, IslandTheme.CardRadius * s / 1.6f, IslandSheet.A(IslandTheme.InkA(!PressFx.On && r.Contains(S.Pointer) ? 44 : 22), a));
                     S.Say(g, d.Value, S.Row, S.White(a), new RectangleF(r.Left + 14 * s, r.Top, r.Width - 52 * s, r.Height));
                     if (current)
                         using (var pen = new Pen(IslandSheet.A(Tint, a), 2.2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })

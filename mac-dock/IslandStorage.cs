@@ -249,7 +249,7 @@ namespace MacDock
             if (!popDriveGone && used > 0.005f)
                 using (var arc = new Pen(A(used > 0.9f ? IslandTheme.Badge : IslandTheme.Accent, alpha), 3.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawArc(arc, ring, -90, 360 * Math.Min(1, used));
-            IslandSharp.Cc(g, popDriveGone ? "eject" : "externaldrive", left + d / 2, cy, 0.8f, A(Color.White, alpha));
+            IslandSharp.Cc(g, popDriveGone ? "eject" : "externaldrive", left + d / 2, cy, 0.8f, A(IslandTheme.Ink, alpha));
 
             if (!popDriveGone)
             {
@@ -278,7 +278,7 @@ namespace MacDock
             using (var path = Layered.RoundedRect(r, 14))
             using (var fill = new SolidBrush(A(primary ? IslandTheme.Accent : IslandTheme.Button, alpha)))
                 g.FillPath(fill, path);
-            using (var ink = new SolidBrush(A(Color.White, alpha)))
+            using (var ink = new SolidBrush(A(IslandTheme.Ink, alpha)))
                 PopLine(g, text, nameFont, ink, r.Left, r.Width, (float)Math.Round(cy + PopCap(g, nameFont) / 2), StringAlignment.Center);
             return r.Left;
         }

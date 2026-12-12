@@ -177,7 +177,7 @@ namespace MacDock
             float wa = icon + open + label[a], wb = icon + open + label[b];
             float ra = mid - (noteRoom + edges + n * icon + open + label[a]) / 2 + noteRoom + PillPad + a * (icon + PillGap);
             float rb = mid - (noteRoom + edges + n * icon + open + label[b]) / 2 + noteRoom + PillPad + b * (icon + PillGap);
-            PillGlass(g, new RectangleF(ra + (rb - ra) * f, ty, wa + (wb - wa) * f, h), h / 2f, Color.FromArgb(43, 255, 255, 255), alpha);
+            PillGlass(g, new RectangleF(ra + (rb - ra) * f, ty, wa + (wb - wa) * f, h), h / 2f, IslandTheme.InkA(43), alpha);
 
             Point cur = clickable ? PointToClient(Cursor.Position) : new Point(-1000, -1000);
             using (var sf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center })
@@ -188,8 +188,8 @@ namespace MacDock
                     bool hot = hit.Contains(cur) && k[i] < 0.5f;
                     if (hot)
                         using (var path = Continuous(cell, h / 2f))
-                        using (var br = new SolidBrush(A(Color.FromArgb(23, 255, 255, 255), alpha))) g.FillPath(br, path);
-                    Color ink = A(Color.FromArgb(hot ? 255 : 158 + (int)(97 * k[i]), 255, 255, 255), alpha);
+                        using (var br = new SolidBrush(A(IslandTheme.InkA(23), alpha))) g.FillPath(br, path);
+                    Color ink = A(IslandTheme.InkA(hot ? 255 : 158 + (int)(97 * k[i])), alpha);
                     float cx = left[i] + icon / 2, cy = ty + h / 2;
                     TabGlyph(g, tabs[i], cx, cy, glyph, ink);
                     if (labels && k[i] > 0.02f)
@@ -219,7 +219,7 @@ namespace MacDock
             using (var path = Continuous(r, radius))
             {
                 using (var br = new SolidBrush(A(fill, alpha))) g.FillPath(br, path);
-                using (var shine = new LinearGradientBrush(RectangleF.Inflate(r, 1, 1), A(Color.FromArgb(62, 255, 255, 255), alpha), A(Color.FromArgb(26, 255, 255, 255), alpha), 90f))
+                using (var shine = new LinearGradientBrush(RectangleF.Inflate(r, 1, 1), A(IslandTheme.InkA(62), alpha), A(IslandTheme.InkA(26), alpha), 90f))
                 if (!GlassRim.Around(g, r, radius, alpha / 255f * GlassRim.Soft))
                     using (var rim = new Pen(shine, 1f)) g.DrawPath(rim, path);
             }
@@ -229,7 +229,7 @@ namespace MacDock
         void DrawNotePill(Graphics g, RectangleF r, int alpha, bool clickable)
         {
             bool hot = !PressFx.On && clickable && r.Contains(PointToClient(Cursor.Position));
-            PillGlass(g, r, 16, hot ? Color.FromArgb(48, 255, 255, 255) : Color.FromArgb(140, 34, 34, 42), alpha);
+            PillGlass(g, r, 16, hot ? IslandTheme.InkA(48) : Color.FromArgb(140, 34, 34, 42), alpha);
             DrawToolGlyph(g, "note", r.Left + r.Width / 2, r.Top + r.Height / 2, 1.1f, A(Color.FromArgb(255, 214, 10), alpha));
             if (!clickable) return;
             tabCells.Add(Rectangle.Round(r));
@@ -349,8 +349,8 @@ namespace MacDock
                     Typography.Prepare(g);
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    using (var white = new SolidBrush(Color.White))
-                    using (var gray = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
+                    using (var white = new SolidBrush(IslandTheme.Ink))
+                    using (var gray = new SolidBrush(IslandTheme.InkA(150)))
                     using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                     using (var right = new StringFormat(left) { Alignment = StringAlignment.Far })
                         DrawTabBody(g, pill, top, white, gray, left, right, 255);
@@ -440,7 +440,7 @@ namespace MacDock
                 g.Clear(Color.Transparent);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (GraphicsPath shape = Continuous(pill, 34f))
-                g.FillPath(Brushes.Black, shape);
+                g.FillPath(new SolidBrush(IslandTheme.Panel), shape);
                 Typography.Prepare(g);
                 DrawTabPill(g, pill, top - TabH, pos, 255, false);
             }

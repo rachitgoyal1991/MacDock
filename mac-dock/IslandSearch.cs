@@ -28,7 +28,7 @@ namespace MacDock
             CardHeader(c, r, "search", "Search", SysBlue);
             var box = new RectangleF(r.Left + 18, r.Top + 38 * s, r.Width - 36, 34 * s);
             using (var p = Layered.RoundedRect(Rectangle.Round(box), (int)(box.Height / 2)))
-            using (var b = new SolidBrush(c.Fade(Color.FromArgb(!PressFx.On && box.Contains(c.Cursor) ? 60 : 40, 255, 255, 255)))) c.G.FillPath(b, p);
+            using (var b = new SolidBrush(c.Fade(IslandTheme.InkA(!PressFx.On && box.Contains(c.Cursor) ? 60 : 40)))) c.G.FillPath(b, p);
             CardText(c, "Apps, files, maths and units", bodyFont, Secondary, box.Left + 16, box.Top, box.Width - 32, box.Height);
             c.AddHit(Rectangle.Round(box), () => ExpandCard("search"));
             ExpandTap("search", r);

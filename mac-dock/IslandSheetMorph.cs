@@ -46,7 +46,7 @@ namespace MacDock
                 plate = Layer(r.Width + 2 * Margin, r.Height + 2 * Margin, g =>
                 {
                     IslandGlass.Shadow(g, r, 32f, 1);
-                    using (var path = Layered.RoundedRect(r, 32f)) g.FillPath(Brushes.Black, path);
+                    using (var path = Layered.RoundedRect(r, 32f)) g.FillPath(new SolidBrush(IslandTheme.Panel), path);
                 });
             }
             timer.Stop();
@@ -106,7 +106,7 @@ namespace MacDock
                     {
                         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                         g.ScaleTransform(us, us);
-                        using (var path = Layered.RoundedRect(pill, Math.Min(h / 2f, 32f))) g.FillPath(Brushes.Black, path);
+                        using (var path = Layered.RoundedRect(pill, Math.Min(h / 2f, 32f))) g.FillPath(new SolidBrush(IslandTheme.Panel), path);
                     }
 
                 var all = new Rectangle(0, 0, target.Width, target.Height);

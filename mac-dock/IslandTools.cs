@@ -238,7 +238,7 @@ namespace MacDock
             using (var path = Squircle(new RectangleF(cx - d / 2f, top, d, d)))
             using (var b = new SolidBrush(c.Fade(Color.FromArgb(filled ? (int)(220 + 35 * hov) : (int)(46 + 34 * hov), color))))
                 c.G.FillPath(b, path);
-            DrawToolGlyph(c.G, glyph, cx, top + d / 2f, s, c.Fade(filled ? Color.White : color));
+            DrawToolGlyph(c.G, glyph, cx, top + d / 2f, s, c.Fade(filled ? IslandTheme.Ink : color));
             c.G.Restore(st);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 c.G.DrawStringAA(label, toolFont, filled || hov > 0.5f ? c.White : c.Gray, new RectangleF(x - 6, top + d + gap, w + 12, 18 * s), sf);

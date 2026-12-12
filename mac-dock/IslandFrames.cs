@@ -245,8 +245,8 @@ namespace MacDock
                 if (which != FxToggles && IslandStack.On) { DrawTile(g, cardTile, 255); inTile = true; }
                 if (which == FxToggles) DrawToggles(g, panelLayout, togY, 255);
                 else
-                    using (var white = new SolidBrush(Color.White))
-                    using (var gray = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
+                    using (var white = new SolidBrush(IslandTheme.Ink))
+                    using (var gray = new SolidBrush(IslandTheme.InkA(150)))
                     {
                         var card = new IslandCardContext { G = g, Scale = Ds, Alpha = 255, White = white, Gray = gray, Cursor = PointToClient(System.Windows.Forms.Cursor.Position), AddHit = (r, click) => { } };
                         // A scaled tile: the band is on screen, the card draws it at the default size.

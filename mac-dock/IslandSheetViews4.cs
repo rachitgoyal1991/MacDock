@@ -148,7 +148,7 @@ namespace MacDock
                 {
                     float cx = x + slot * i + slot / 2;
                     float h = max == 0 || d.Bars[i] == 0 ? 3 * s : Math.Max(3 * s, (bottom - top) * d.Bars[i] / max);
-                    S.Round(g, new RectangleF(cx - bar / 2, bottom - h, bar, h), Math.Min(bar, h) / 2.5f, IslandSheet.A(d.Bars[i] == 0 ? Color.FromArgb(40, 255, 255, 255) : SysIndigo, a));
+                    S.Round(g, new RectangleF(cx - bar / 2, bottom - h, bar, h), Math.Min(bar, h) / 2.5f, IslandSheet.A(d.Bars[i] == 0 ? IslandTheme.InkA(40) : SysIndigo, a));
                     if (week || i % 6 == 0)
                     {
                         string label = week ? DateTime.Today.AddDays(i - 6).ToString("ddd") : DateTime.Today.AddHours(i).ToString("h tt");
@@ -355,8 +355,8 @@ namespace MacDock
                     var r = new RectangleF(left, y, w, 70 * s);
                     S.Round(g, r, 16 * s, S.Fill(a));
                     float cx = r.Left + 34 * s, cy = r.Top + r.Height / 2;
-                    S.Dot(g, IslandSheet.A(on ? (i == LvSaver ? lvYellow : lvBlue) : Color.FromArgb(46, 255, 255, 255), a), cx, cy, 40 * s);
-                    Color ink = IslandSheet.A(on ? Color.FromArgb(20, 45, 80) : Color.White, a);
+                    S.Dot(g, IslandSheet.A(on ? (i == LvSaver ? lvYellow : lvBlue) : IslandTheme.InkA(46), a), cx, cy, 40 * s);
+                    Color ink = IslandSheet.A(on ? Color.FromArgb(20, 45, 80) : IslandTheme.Ink, a);
                     if (i == LvSaver) IslandSharp.Cc(g, "saver", cx, cy, 1.1f * s, ink); else LenovoGlyph(g, lvGlyph[i], cx, cy, 1.1f * s, ink);
                     S.Say(g, lvLabel[i] + (on ? "  ·  On" : ""), S.Row, usable ? S.White(a) : S.Gray(a), new RectangleF(r.Left + 64 * s, r.Top + 12 * s, w - 76 * s, 22 * s));
                     S.Say(g, usable ? about[i] : "Needs a Lenovo PC", S.Caption, S.Gray(a), new RectangleF(r.Left + 64 * s, r.Top + 36 * s, w - 76 * s, 20 * s));

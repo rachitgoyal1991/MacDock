@@ -128,8 +128,8 @@ namespace MacDock
             {
                 float y = r.Top + (26 + i * 21) * s;
                 Color move = q[i].Change >= 0 ? SysGreen : SysRed;
-                CardText(c, q[i].Symbol, boldFont, Color.White, r.Left + 18, y, r.Width * 0.35f, 20 * s);
-                CardText(c, q[i].Price.ToString("#,##0.00") + " " + q[i].Currency, bodyFont, Color.White, r.Left + r.Width * 0.38f, y, r.Width * 0.36f, 20 * s, StringAlignment.Far);
+                CardText(c, q[i].Symbol, boldFont, IslandTheme.Ink, r.Left + 18, y, r.Width * 0.35f, 20 * s);
+                CardText(c, q[i].Price.ToString("#,##0.00") + " " + q[i].Currency, bodyFont, IslandTheme.Ink, r.Left + r.Width * 0.38f, y, r.Width * 0.36f, 20 * s, StringAlignment.Far);
                 CardText(c, (q[i].Change >= 0 ? "+" : "") + q[i].Change.ToString("0.00") + "%", boldFont, move, r.Right - 18 - 70 * s, y, 70 * s, 20 * s, StringAlignment.Far);
             }
         }
@@ -139,7 +139,7 @@ namespace MacDock
             float s = c.Scale;
             CardHeader(c, r, "book", OnlineTranslate ? "Translate and currency  ·  online" : "Phrasebook  ·  offline", SysBlue);
             CardText(c, Phrases.English(phraseAt), nameFont, Secondary, r.Left + 18, r.Top + 27 * s, r.Width - 36, 18 * s);
-            CardText(c, Phrases.Lookup(Phrases.English(phraseAt), phraseLang), boldFont, Color.White, r.Left + 18, r.Top + 45 * s, r.Width - 36, 20 * s);
+            CardText(c, Phrases.Lookup(Phrases.English(phraseAt), phraseLang), boldFont, IslandTheme.Ink, r.Left + 18, r.Top + 45 * s, r.Width - 36, 20 * s);
             float right = r.Right - 18, cy = r.Top + 76 * s;
             CardButton(c, right, cy, 62 * s, 22 * s, "Type", () => ExpandCard("translate"));
             CardButton(c, right - 68 * s, cy, 62 * s, 22 * s, "Next", () => phraseAt = (phraseAt + 1) % Phrases.Count);
@@ -214,7 +214,7 @@ namespace MacDock
                 for (int i = 0; i < Phrases.Languages.Length; i++)
                 {
                     int n = i;
-                    S.Button(g, new RectangleF(left + i * (cw + 8), y, cw, 28 * s), Phrases.Languages[i], i == phraseLang ? SysBlue : Color.White, a, () => { phraseLang = n; answer = note = ""; S.Changed(); });
+                    S.Button(g, new RectangleF(left + i * (cw + 8), y, cw, 28 * s), Phrases.Languages[i], i == phraseLang ? SysBlue : IslandTheme.Ink, a, () => { phraseLang = n; answer = note = ""; S.Changed(); });
                 }
                 y += 40 * s;
                 var box = new RectangleF(left, y, w, 36 * s);

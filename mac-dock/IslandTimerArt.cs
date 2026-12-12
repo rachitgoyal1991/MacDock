@@ -220,7 +220,7 @@ namespace MacDock
                     using (GraphicsPath path = Layered.RoundedRect(new RectangleF(cx + i * 4.55f - 3.2f, cy - 10.4f, 6.4f, 20.8f), 1.8f))
                     using (var br = new SolidBrush(Orange)) g.FillPath(br, path);
             float xx = b.Left + b.Width / 2, xy = b.Top + b.Height / 2;
-            using (var pen = new Pen(Color.White, 2.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var pen = new Pen(IslandTheme.Ink, 2.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 g.DrawLine(pen, xx - 8.2f, xy - 8.2f, xx + 8.2f, xy + 8.2f);
                 g.DrawLine(pen, xx + 8.2f, xy - 8.2f, xx - 8.2f, xy + 8.2f);

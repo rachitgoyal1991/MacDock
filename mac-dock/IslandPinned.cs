@@ -83,7 +83,7 @@ namespace MacDock
             Rectangle thumb = thumbRect, scrub = scrubRect, bright = brightRect, volume = volumeRect;
             RectangleF rings = ringsBand, shots = shotsBand; bool loop = loopDrawn;
             var strips = stripRects.ToList();
-            using (var wb = new SolidBrush(Color.White))
+            using (var wb = new SolidBrush(IslandTheme.Ink))
             using (var gb = new SolidBrush(IslandTheme.TextSecondary))
             {
                 var c = new IslandCardContext { G = g, Scale = Ds, Alpha = 255, White = wb, Gray = gb, Cursor = cursor, AddHit = (rc, click) => hits.Add(new Hit { Rect = rc, Click = click }) };
@@ -180,13 +180,13 @@ namespace MacDock
                     g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     var tile = new RectangleF(Pad, Pad, TileW, TileH);
                     using (var path = Continuous(RectangleF.Inflate(tile, 1, 1), IslandTheme.CardRadius + 1))
-                    using (var black = new SolidBrush(Color.Black)) g.FillPath(black, path);
+                    using (var black = new SolidBrush(IslandTheme.Panel)) g.FillPath(black, path);
                     island.RenderPinned(g, CardId, tile, hover ? Local(PointToClient(Cursor.Position)) : new Point(-1000, -1000), clicks);
                     if (hover)
                     {
                         var x = CloseBox;
                         using (var b = new SolidBrush(Color.FromArgb(235, 90, 90, 96))) g.FillEllipse(b, x);
-                        using (var pen = new Pen(Color.White, 1.6f))
+                        using (var pen = new Pen(IslandTheme.Ink, 1.6f))
                         {
                             g.DrawLine(pen, x.Left + 6, x.Top + 6, x.Right - 6, x.Bottom - 6);
                             g.DrawLine(pen, x.Right - 6, x.Top + 6, x.Left + 6, x.Bottom - 6);

@@ -20,7 +20,7 @@ namespace MacDock
 
             void Cover(Graphics g, MediaInfo m, RectangleF box, float radius, int a)
             {
-                S.Round(g, box, radius, IslandSheet.A(Color.FromArgb(40, 255, 255, 255), a));
+                S.Round(g, box, radius, IslandSheet.A(IslandTheme.InkA(40), a));
                 Bitmap cover = m.Art;
                 if (cover != null)
                     using (var path = Layered.RoundedRect(box, radius))
@@ -60,7 +60,7 @@ namespace MacDock
             void Transport(Graphics g, float cx, float cy, string glyph, float scale, int a, Action act)
             {
                 var r = new RectangleF(cx - 23 * S.Ds, cy - 23 * S.Ds, 46 * S.Ds, 46 * S.Ds);
-                if (!PressFx.On && r.Contains(S.Pointer)) S.Dot(g, IslandSheet.A(Color.FromArgb(36, 255, 255, 255), a), cx, cy, 46 * S.Ds);
+                if (!PressFx.On && r.Contains(S.Pointer)) S.Dot(g, IslandSheet.A(IslandTheme.InkA(36), a), cx, cy, 46 * S.Ds);
                 IslandGlyphs.DrawSharp(g, glyph, cx, cy, scale * S.Ds, S.White(a));
                 S.AddRoundHit(Rectangle.Round(r), () => { act(); S.Changed(); });
             }
