@@ -1,12 +1,12 @@
 # Handoff: MacDock responsiveness work (branch `perf/cc-open`)
 
-Last updated 2026-12-12. Spec: "MacDock responsiveness: spec and plan" (Claude Doc,
+Last updated 2026-12-12 (sliders, panel widths, island light theme added). Spec: "MacDock responsiveness: spec and plan" (Claude Doc,
 https://claude.ai/artifact/Nk2wxrpqSRnCZkad3SDLuT). This note covers what was done on this branch, how it was
 measured, and what is left.
 
 ## Where things stand
 
-- Branch `perf/cc-open`, 9 commits ahead of `main` (`a3169b2`), pushed to the fork (PR #13). Remotes: `origin` and `fork`
+- Branch `perf/cc-open`, 17 commits ahead of `main` (`a3169b2`), pushed to the fork (PR #13). Remotes: `origin` and `fork`
   are both rachitgoyal1991/MacDock; `upstream` is gadgetcue/MacDock (never push there). Open the PR into `main`
   on rachitgoyal1991/MacDock.
 - Working tree clean. Build passes, 39 tests pass, deployed and running on the dev PC.
@@ -20,6 +20,11 @@ measured, and what is left.
 | `f2171e0` | Applications panel (search button / Win+Space): opens in ~0.3 s, no freeze, no colour flash |
 | `3ad3398` | Click the wallpaper beside the dock to reveal the desktop (first version, used a window over the strip) |
 | `c60cdc8` | Same feature without a window: a 16 ms poll of the left button (right-click menu now works) |
+| `71a5eb0` | Control Center sliders: only the dragged slider is redrawn while dragging (5-10 fps -> ~25-30 ms a move) |
+| `4f9d3ba` | Island volume slider: repaints only the toggles band while dragging (75-105 ms -> 10-19 ms) |
+| `d8f8445`, `4c458fd` | Settings Size / Magnification sliders: cheaper repaint per move (see below) |
+| `e71652a` | Menu bar panels (Wi-Fi, Battery, ...) use the scaled width, so labels are no longer cut off |
+| `7691936`, `37514b1` | Dynamic Island: light panel in Windows' light theme (see below) |
 
 Each commit message lists its changes in detail.
 
@@ -60,6 +65,36 @@ Dock sides (`DockSides.cs`): clicking bare wallpaper in the dock's reserved stri
   `SHELLDLL_DefView`, `WorkerW`, `Progman`) inside the strip. Off with setting `click-wallpaper-reveals` = false.
 - Not measured: the timer's idle CPU cost. It only calls `GetAsyncKeyState` per tick; check the PERF line if worried.
 - The strip exists only while the dock reserves space (dock shown, not auto-hide).
+
+## Sliders, panels and the island theme
+
+Slider drags (measured with real mouse drags, `SLIDERDBG` timing logs added and removed again):
+- Control Center (`Panels.cs`): `FastSlider` restores the row from a base picture and redraws only that slider, then
+  presents. The base is built once per drag with the row skipped.
+- Island volume slider (`Island.cs` Step): a drag frame on a panel at rest repaints only the toggles band
+  (`PaintEffects(FxToggles)`). A full island paint is 75-105 ms; an occasional full repaint still happens (~1 frame in 4).
+- Settings Size / Magnification (`MacDock.cs` `SetDockSize`): per move, the handler was 100-280 ms. Now: icons of a size
+  not made yet are drawn from the nearest made size with the fastest GDI+ path (`sizeSliding`), the settings-file write,
+  the `RefreshIcons` and the `ReserveBottom` (three Explorer calls) wait for a 400 ms pause, and a move that changes nothing
+  returns early. Dock repaint per move is now ~40-70 ms (15-25 fps); not 60. Where the rest goes: the pill 8-27 ms and
+  each icon 2-7 ms (a scaled DrawImage onto the layered surface); not explained.
+- Not measured: the island's brightness/volume cards (`IslandControls.cs`), the brightness popup and the sheet sliders.
+
+Menu bar panels (`Panels.cs`): every panel except the Control Center used a fixed 330 px width while its text scales, so
+at 125% labels were cut. All panels now use `Sx(Width)`. Only Wi-Fi and Battery were looked at on screen.
+
+Island light theme (`IslandTheme.cs`, `Island.cs` Step, `Anim.cs` `OverBlack`):
+- The opened panel is light in Windows' light theme; the small pill stays black. `IslandTheme.Lt` is 0 or 1, set each Step
+  from `targetH`/`curH` (> IdleH + 60 means a panel). Setting `island-light` = false keeps it black.
+- Colours go through `IslandTheme.Ink`, `InkA(alpha)`, `InkBrush` and `Panel`. About 250 hard-coded `Color.White` /
+  `Brushes.White` / `Color.FromArgb(n,255,255,255)` in `Island*.cs` and `DeskStyle.cs` were replaced by them; panel fills
+  that were `Color.Black` / `Brushes.Black` use `IslandTheme.Panel`.
+- `Surface.OverBlack` (page slides and content blits) now composites over the panel colour, not black.
+- Left black on purpose: icon/sheet caches cleared to black (`IslandBatteryIcon`, `IslandIconSheet`), `PaintBars`, timer layer.
+- Not checked on screen: calendar, media/lyrics, edit and widget sheets, toasts, notification list. The battery ring glyph
+  at the top right looks faint (probably a cached white glyph). White icons on coloured buttons now draw dark in light mode.
+- Cached pictures keep the colours of the theme they were made in; `Lt` flips only when a panel starts opening or has
+  closed, so nothing cached should be drawn in the wrong theme, but a theme change while open repaints only on the next Step.
 
 ## What is left (in order of what users feel)
 
