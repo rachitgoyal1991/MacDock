@@ -588,6 +588,48 @@ namespace MacDock
         }
         [DllImport("gdi32.dll")] static extern int ExtSelectClipRgn(IntPtr hdc, IntPtr region, int mode);
 
+        // Like OverBlack, but composites "source" over a background Surface (e.g. blurred wallpaper) in one fast pass.
+        public unsafe void OverSurface(Surface source, Point at, Surface bg, Rectangle area, byte opacity)
+        {
+            Writable(true);
+            area.Intersect(new Rectangle(0, 0, Width, Height));
+            area.Intersect(new Rectangle(0, 0, bg.Width, bg.Height));
+            if (area.Width <= 0 || area.Height <= 0) return;
+            Rectangle from = Rectangle.Empty;
+            if (source != null && opacity > 0) from = Rectangle.Intersect(area, new Rectangle(at.X, at.Y, source.Width, source.Height));
+            uint op = opacity;
+            for (int y = area.Top; y < area.Bottom; y++)
+            {
+                uint* d = (uint*)bits + (long)y * Width;
+                uint* bptr = (uint*)bg.bits + (long)y * bg.Width;
+                bool row = from.Width > 0 && y >= from.Top && y < from.Bottom;
+                int a = row ? from.Left : area.Right, b = row ? from.Right : area.Right, x = area.Left;
+                for (; x < a; x++) d[x] = bptr[x];
+                if (row)
+                {
+                    uint* s = (uint*)source.bits + (long)(y - at.Y) * source.Width - at.X;
+                    for (; x < b; x++)
+                    {
+                        uint c = s[x];
+                        uint bp = bptr[x];
+                        uint sa = (((c >> 24) & 0xFF) * op + 127) / 255;
+                        if (sa == 0) { d[x] = bp; continue; }
+                        if (sa == 255) { d[x] = c; continue; }
+                        uint inv = 255 - sa;
+                        uint sr = (((c >> 16) & 0xFF) * op + 127) / 255;
+                        uint sg = (((c >> 8) & 0xFF) * op + 127) / 255;
+                        uint sb = ((c & 0xFF) * op + 127) / 255;
+                        uint oa = sa + ((((bp >> 24) & 0xFF) * inv + 127) / 255);
+                        uint or_ = sr + ((((bp >> 16) & 0xFF) * inv + 127) / 255);
+                        uint og = sg + ((((bp >> 8) & 0xFF) * inv + 127) / 255);
+                        uint ob = sb + (((bp & 0xFF) * inv + 127) / 255);
+                        d[x] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+                    }
+                }
+                for (; x < area.Right; x++) d[x] = bptr[x];
+            }
+        }
+
         // Writes "source" (placed at "at") over "bg" (premultiplied ARGB, default solid black) at "opacity" into "area":
         // one pass instead of filling and then alpha-blending, several times faster on a large panel.
         public unsafe void OverBlack(Surface source, Point at, Rectangle area, byte opacity, uint bg = 0xFF000000)

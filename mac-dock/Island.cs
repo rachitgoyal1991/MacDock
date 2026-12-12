@@ -842,9 +842,10 @@ namespace MacDock
                 }
             }
             uint shellBg = !LiveBlur.On && !(timerShape && mode != Mode.Panel) ? IslandGlass.ShellPargb((float)Math.Max(0, Math.Min(1, (curW - IdleW) / 100.0))) : 0xFF000000;
-            if (shrinking && !solid.IsEmpty) surface.OverBlack(null, Point.Empty, solid, 0, shellBg); // before the ghost fades over it
+            Surface blurSurf = !LiveBlur.On && !blurBusy && !(timerShape && mode != Mode.Panel) ? islandBlurSurf : null;
+            if (shrinking && !solid.IsEmpty) { if (blurSurf != null) surface.OverSurface(null, Point.Empty, blurSurf, solid, 0); else surface.OverBlack(null, Point.Empty, solid, 0, shellBg); } // before the ghost fades over it
             if (!cached && !IdleGhost) DrawGhost(new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH), Math.Min((float)curH / 2f, corner), us);
-            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow, shellBg); // after GDI+ has let go of the surface
+            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow, shellBg, blurSurf); // after GDI+ has let go of the surface
             // The closed pill stays solid black; as it opens it turns into dark glass over the live blur.
             var shell = new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH);
             IslandGlass.Apply(this, surface, shell, Math.Min(shell.Height / 2f, corner), timerShape && mode != Mode.Panel ? 0 : (curH - IdleH) / 60.0, us); // the timer card stays solid black
@@ -860,6 +861,7 @@ namespace MacDock
         }
 
         Bitmap islandBlur;
+        Surface islandBlurSurf;
         bool blurBusy, blurAsked;
         int blurGen;
 
@@ -884,8 +886,14 @@ namespace MacDock
                         {
                             blurBusy = false;
                             if (gen != blurGen || mode != Mode.Panel || IsDisposed) { if (bmp != null) bmp.Dispose(); return; }
+                            if (islandBlurSurf != null) { islandBlurSurf.Dispose(); islandBlurSurf = null; }
                             if (islandBlur != null) islandBlur.Dispose();
                             islandBlur = bmp;
+                            if (bmp != null)
+                            {
+                                islandBlurSurf = IslandCfg.NewSurface(bmp.Width, bmp.Height);
+                                using (Graphics bg = islandBlurSurf.Begin()) bg.DrawImageUnscaled(bmp, 0, 0);
+                            }
                             Wake();
                         }));
                     else if (bmp != null) bmp.Dispose();
@@ -897,6 +905,7 @@ namespace MacDock
         void DropIslandBlur()
         {
             blurGen++; blurAsked = false;
+            if (islandBlurSurf != null) { islandBlurSurf.Dispose(); islandBlurSurf = null; }
             if (islandBlur != null) { islandBlur.Dispose(); islandBlur = null; }
         }
 
