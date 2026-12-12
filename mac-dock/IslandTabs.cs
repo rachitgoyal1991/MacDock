@@ -385,9 +385,6 @@ namespace MacDock
                 RenderTabLayer(i);
                 return;
             }
-            // then the ones further off, once: a tap slides through them, and drawing one there drops frames
-            for (int i = 0; i < TabCount && i < tabLayers.Length; i++)
-                if (tabLayers[i] == null) { tabPrewarmT = now; RenderTabLayer(i); return; }
         }
 
         // Blends inside "window", with the bottom corners of "shape" rounded: the curved part goes down in thin strips.
