@@ -1353,22 +1353,23 @@ namespace MacDock
         void MaskPanelCorners(Graphics g)
         {
             Rectangle pn = PanelRect;
-            using (var path = new GraphicsPath(System.Drawing.Drawing2D.FillMode.Alternate))
+            using (GraphicsPath rounded = Layered.RoundedRect(pn, PanelRadius))
             {
-                path.AddRectangle(pn);
-                path.AddPath(Layered.RoundedRect(pn, PanelRadius), false);
                 GraphicsState st = g.Save();
-                g.CompositingMode = CompositingMode.SourceCopy;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                // only the bottom corners differ from the square panel; keep the AA fill off the rest
+                // only the bottom corners differ from the square panel; keep the clear and shadow strictly outside the rounded curve
                 int c = PanelRadius + 2;
-                using (var corners = new Region(new Rectangle(pn.Left - 1, pn.Bottom - c, c + 2, c + 1)))
+                using (var corners = new Region(new Rectangle(pn.Left - 2, pn.Bottom - c, c + 4, c + 4)))
                 {
-                    corners.Union(new Rectangle(pn.Right - c - 1, pn.Bottom - c, c + 2, c + 1));
-                    g.IntersectClip(corners);
-                    using (var clear = new SolidBrush(Color.FromArgb(2, 0, 0, 0))) g.FillPath(clear, path);
+                    corners.Union(new Rectangle(pn.Right - c - 2, pn.Bottom - c, c + 4, c + 4));
+                    g.SetClip(corners, CombineMode.Intersect);
+                    g.SetClip(rounded, CombineMode.Exclude);
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    using (var clear = new SolidBrush(Color.FromArgb(2, 0, 0, 0)))
+                    using (Region clip = g.Clip)
+                        g.FillRegion(clear, clip);
                     g.CompositingMode = CompositingMode.SourceOver;
-                    if (LiveBlur.On) { g.IntersectClip(pn); PanelShadow(g, pn, PanelRadius); } // the clear took the shadow in these corners with it
+                    PanelShadow(g, pn, PanelRadius); // restore the shadow in the cleared corners (LiveBlur on or off)
                 }
                 g.Restore(st);
             }
