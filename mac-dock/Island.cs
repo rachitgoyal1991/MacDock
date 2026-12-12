@@ -892,7 +892,11 @@ namespace MacDock
                             if (bmp != null)
                             {
                                 islandBlurSurf = IslandCfg.NewSurface(bmp.Width, bmp.Height);
-                                using (Graphics bg = islandBlurSurf.Begin()) bg.DrawImageUnscaled(bmp, 0, 0);
+                                using (Graphics bg = islandBlurSurf.Begin())
+                                {
+                                    bg.CompositingMode = CompositingMode.SourceCopy;
+                                    bg.DrawImage(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
+                                }
                             }
                             Wake();
                         }));

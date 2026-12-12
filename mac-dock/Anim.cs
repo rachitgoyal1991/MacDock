@@ -608,22 +608,29 @@ namespace MacDock
                 if (row)
                 {
                     uint* s = (uint*)source.bits + (long)(y - at.Y) * source.Width - at.X;
+                    uint wasC = 0, wasB = 0, made = bptr[x];
                     for (; x < b; x++)
                     {
-                        uint c = s[x];
-                        uint bp = bptr[x];
-                        uint sa = (((c >> 24) & 0xFF) * op + 127) / 255;
-                        if (sa == 0) { d[x] = bp; continue; }
-                        if (sa == 255) { d[x] = c; continue; }
-                        uint inv = 255 - sa;
-                        uint sr = (((c >> 16) & 0xFF) * op + 127) / 255;
-                        uint sg = (((c >> 8) & 0xFF) * op + 127) / 255;
-                        uint sb = ((c & 0xFF) * op + 127) / 255;
-                        uint oa = sa + ((((bp >> 24) & 0xFF) * inv + 127) / 255);
-                        uint or_ = sr + ((((bp >> 16) & 0xFF) * inv + 127) / 255);
-                        uint og = sg + ((((bp >> 8) & 0xFF) * inv + 127) / 255);
-                        uint ob = sb + (((bp & 0xFF) * inv + 127) / 255);
-                        d[x] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+                        uint c = s[x], bp = bptr[x];
+                        if (c == 0) { d[x] = bp; continue; }
+                        if (c == wasC && bp == wasB) { d[x] = made; continue; }
+                        wasC = c; wasB = bp;
+                        uint sa = ((((c >> 24) & 0xFF) * op) + 128) >> 8;
+                        if (sa == 0) made = bp;
+                        else if (sa == 255) made = c;
+                        else
+                        {
+                            uint inv = 255 - sa;
+                            uint sr = ((((c >> 16) & 0xFF) * op) + 128) >> 8;
+                            uint sg = ((((c >> 8) & 0xFF) * op) + 128) >> 8;
+                            uint sb = (((c & 0xFF) * op) + 128) >> 8;
+                            uint oa = sa + (((((bp >> 24) & 0xFF) * inv) + 128) >> 8);
+                            uint or_ = sr + (((((bp >> 16) & 0xFF) * inv) + 128) >> 8);
+                            uint og = sg + (((((bp >> 8) & 0xFF) * inv) + 128) >> 8);
+                            uint ob = sb + ((((bp & 0xFF) * inv) + 128) >> 8);
+                            made = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+                        }
+                        d[x] = made;
                     }
                 }
                 for (; x < area.Right; x++) d[x] = bptr[x];
