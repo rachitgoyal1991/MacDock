@@ -17,9 +17,12 @@ namespace MacDock
         {
             if (LiveBlur.On || open <= 0.01f) return Color.Black;
             float k = Math.Max(0f, Math.Min(1f, open));
-            byte targetA = Styles.ClearWidgets ? (byte)148 : (byte)185;
-            return Color.FromArgb((int)Math.Round(255 - (255 - targetA) * k), (int)Math.Round(30 * k), (int)Math.Round(28 * k), (int)Math.Round(34 * k));
+            byte targetA = Styles.ClearWidgets ? (byte)148 : (byte)236;
+            return Color.FromArgb((int)Math.Round(255 - (255 - targetA) * k), (int)Math.Round(14 * k), (int)Math.Round(14 * k), (int)Math.Round(17 * k));
         }
+
+        // The opaque colour the edit and note sheets are filled with: the glass panel at rest, so opening one does not jump to black.
+        public static Color SheetColor { get { return LiveBlur.On ? Color.Black : Color.FromArgb(22, 22, 25); } }
 
         // Premultiplied ARGB version of ShellColor for Surface.OverBlack's fast single-pass fill.
         public static uint ShellPargb(float open)
@@ -48,13 +51,20 @@ namespace MacDock
                 }
                 finally { if (hwnd != IntPtr.Zero) SetWindowDisplayAffinity(hwnd, 0); }
 
-                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 16, blurRgn))
+                using (Bitmap blurred = GlassPanel.BlurBitmap(shot, 28, blurRgn))
                 {
                     var tinted = new Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                     using (Graphics g = Graphics.FromImage(tinted))
                     {
                         g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                        g.DrawImage(blurred, 0, 0, screenRect.Width, screenRect.Height);
+                        using (var ia = new System.Drawing.Imaging.ImageAttributes())
+                        {   // desaturate and dim the wallpaper behind the glass so it reads as one even tone, not a colour ramp
+                            float sat = 0.7f, br = 0.8f, ir = (1 - sat) * 0.3086f, ig = (1 - sat) * 0.6094f, ib = (1 - sat) * 0.0820f;
+                            ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix(new float[][] {
+                                new float[] { (ir + sat) * br, ir * br, ir * br, 0, 0 }, new float[] { ig * br, (ig + sat) * br, ig * br, 0, 0 },
+                                new float[] { ib * br, ib * br, (ib + sat) * br, 0, 0 }, new float[] { 0, 0, 0, 1, 0 }, new float[] { 0, 0, 0, 0, 1 } }));
+                            g.DrawImage(blurred, new Rectangle(0, 0, screenRect.Width, screenRect.Height), 0, 0, blurred.Width, blurred.Height, GraphicsUnit.Pixel, ia);
+                        }
                         g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
                         using (var tint = new SolidBrush(ShellColor(1f)))
                             g.FillRectangle(tint, 0, 0, screenRect.Width, screenRect.Height);

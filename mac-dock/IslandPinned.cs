@@ -177,10 +177,10 @@ namespace MacDock
                     g.ScaleTransform(us, us);
                     g.SmoothingMode = SmoothingMode.AntiAlias; Typography.Prepare(g);
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                     var tile = new RectangleF(Pad, Pad, TileW, TileH);
                     using (var path = Continuous(RectangleF.Inflate(tile, 1, 1), IslandTheme.CardRadius + 1))
-                    using (var black = new SolidBrush(Color.Black)) g.FillPath(black, path);
+                    using (var black = new SolidBrush(IslandGlass.SheetColor)) g.FillPath(black, path);
                     island.RenderPinned(g, CardId, tile, hover ? Local(PointToClient(Cursor.Position)) : new Point(-1000, -1000), clicks);
                     if (hover)
                     {

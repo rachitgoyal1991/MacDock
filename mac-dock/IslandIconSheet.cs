@@ -23,7 +23,7 @@ namespace MacDock
             {
                 g.Clear(Color.Black);
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 for (int row = 0; row < rows.Length; row++)
                     for (int i = 0; i < rows[row].Length; i++)
                     {

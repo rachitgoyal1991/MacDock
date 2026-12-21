@@ -20,7 +20,7 @@ namespace MacDock
 
     sealed partial class IslandSheet
     {
-        const double FadeIn = 0.20, FadeOut = 0.14;
+        const double FadeIn = 0.26, FadeOut = 0.17;
         Surface morph;
         bool morphStale = true;
         double morphStart = -1;
@@ -46,7 +46,7 @@ namespace MacDock
                 plate = Layer(r.Width + 2 * Margin, r.Height + 2 * Margin, g =>
                 {
                     IslandGlass.Shadow(g, r, 32f, 1);
-                    using (var path = Layered.RoundedRect(r, 32f)) g.FillPath(Brushes.Black, path);
+                    using (var path = Layered.RoundedRect(r, 32f)) { using (var sf = new SolidBrush(IslandGlass.SheetColor)) g.FillPath(sf, path); };
                 });
             }
             timer.Stop();
@@ -106,11 +106,11 @@ namespace MacDock
                     {
                         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                         g.ScaleTransform(us, us);
-                        using (var path = Layered.RoundedRect(pill, Math.Min(h / 2f, 32f))) g.FillPath(Brushes.Black, path);
+                        using (var path = Layered.RoundedRect(pill, Math.Min(h / 2f, 32f))) { using (var sf = new SolidBrush(IslandGlass.SheetColor)) g.FillPath(sf, path); };
                     }
 
                 var all = new Rectangle(0, 0, target.Width, target.Height);
-                double alpha = close ? (1 - t) * (1 - t) : 1 - (1 - t) * (1 - t);
+                double alpha = close ? (1 - t) * (1 - t) : t * t * (3 - 2 * t); // opens on a smooth S-curve: no abrupt start
                 float k = (float)Math.Min(1, Math.Min(w / s.targetW, h / s.targetH));
                 if (alpha > 0)
                     target.BlendScaled(s.morph, Rectangle.Round(new RectangleF(s.canvasW / 2f * (1 - k) * us, 4 * (1 - k) * us, s.morph.Width * k, s.morph.Height * k)), all, (byte)(255 * alpha));
@@ -148,7 +148,7 @@ namespace MacDock
             double t = morphStart < 0 ? 0 : (watch.Elapsed.TotalSeconds - morphStart) / (closing ? FadeOut : FadeIn);
             if (!closing && t >= 1 && Math.Abs(sw.Value - targetW) < 1 && Math.Abs(sh.Value - targetH) < 1) { opened = true; if (morph != null) { morph.Dispose(); morph = null; } return false; }
             t = Math.Max(0, Math.Min(1, t));
-            double alpha = closing ? (1 - t) * (1 - t) : 1 - (1 - t) * (1 - t);
+            double alpha = closing ? (1 - t) * (1 - t) : t * t * (3 - 2 * t); // opens on a smooth S-curve: no abrupt start
 
             var full = new RectangleF((float)Math.Round((canvasW - targetW) / 2), 4, (float)targetW, (float)targetH);
             if (morph == null) { morph = IslandCfg.NewSurface(Width, Height); morphStale = true; }

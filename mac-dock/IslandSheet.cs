@@ -651,7 +651,7 @@ namespace MacDock
             {
                 IslandGlass.Shadow(g, pill, radius, (float)((h - 120 * Ds) / (targetH - 120 * Ds)));
                 using (var path = Layered.RoundedRect(pill, radius))
-                using (var fill = new SolidBrush(Color.Black))
+                using (var fill = new SolidBrush(IslandGlass.SheetColor))
                 {
                     g.FillPath(fill, path);
                 }
@@ -669,7 +669,7 @@ namespace MacDock
             g.ScaleTransform(us, us);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Typography.Prepare(g);
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
         }
 
         void PaintContent(Graphics g, RectangleF full, RectangleF pill, float radius, int a, bool stillOnly)

@@ -254,7 +254,7 @@ namespace MacDock
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 if (which != FxToggles && IslandStack.On) { DrawTile(g, cardTile, 255); inTile = true; }
                 if (which == FxToggles) DrawToggles(g, panelLayout, togY, 255);
                 else

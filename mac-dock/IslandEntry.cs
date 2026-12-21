@@ -344,13 +344,13 @@ namespace MacDock
                 g.ScaleTransform(us, us);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 float w = (float)sw.Value, h = (float)sh.Value;
                 var pill = new RectangleF((canvasW - w) / 2f, 4, w, h);
                 float radius = Math.Min(pill.Height / 2f, 28f);
                 IslandGlass.Shadow(g, pill, radius, (float)((w - 120 * Ds) / (targetW - 120 * Ds)));
                 using (var path = Layered.RoundedRect(pill, radius))
-                using (var fill = new SolidBrush(Color.Black))
+                using (var fill = new SolidBrush(IslandGlass.SheetColor))
                 {
                     g.FillPath(fill, path);
                 }

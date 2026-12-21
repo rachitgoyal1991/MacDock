@@ -799,6 +799,8 @@ namespace MacDock
                     }
                     if (glassShell && landed) // only at rest: a changing size misses the rim cache every morph frame
                         GlassRim.Around(g, pill, radius, open * GlassRim.Soft);
+                    else if (glassShell) // mid-morph: a plain hairline, so the edge never blinks on at the end
+                        using (var hair = new Pen(Color.FromArgb((int)(38 * open), 255, 255, 255), 1f)) g.DrawPath(hair, path);
                     DrawHubGlow(g, pill, radius);
                     g.Restore(whole);
 
@@ -928,7 +930,7 @@ namespace MacDock
             }
             StringFormat left = fmtLeft, right = fmtRight;
             // Grayscale grid-fit AA: ClearType showed colour fringes on the layered window.
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
             Color white = A(Color.White, alpha), gray = A(Color.FromArgb(150, 255, 255, 255), alpha);
 
             using (var wb = new SolidBrush(white))
