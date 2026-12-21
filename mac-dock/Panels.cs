@@ -28,6 +28,9 @@ namespace MacDock
         public bool Checked;
         public bool Editable;            // big row: the name can be clicked and renamed
         public Rectangle AvatarRect, NameRect;
+        public int Signal = -1;          // item row: a Wi-Fi network (0..100 signal): round icon, lock and signal like the Mac list
+        public bool Secure;              // Wi-Fi network row: shows a lock
+        public bool Sentence;            // header row: sentence case, as on the Mac, not capitals
         public bool KeepOpen;            // item/button keeps the panel open after a click
         public bool? Toggle;             // non-null = draws a switch at the right edge
         public bool Spin;                // item row: animated spinner at the right edge
@@ -68,7 +71,7 @@ namespace MacDock
                     case RowKind.Big: return Sc(66);
                     case RowKind.Info: return Sc(24);
                     case RowKind.Header: return Sc(26);
-                    case RowKind.Item: return Sc(Glyph != null ? 46 : Half ? 32 : 38);
+                    case RowKind.Item: return Sc(Signal >= 0 ? 42 : Glyph != null ? 46 : Half ? 32 : 38);
                     case RowKind.Button: return Sc(32);
                     case RowKind.Slider: return Card ? 64 : 40;
                     case RowKind.Tile: return Menu ? Sc(42) : 64;
@@ -129,6 +132,7 @@ namespace MacDock
         readonly Font body = Typography.Secondary();
         readonly Font semibold = Typography.Text(12.5f, Weight.Semibold);
         readonly Font header = Typography.Text(8.25f, Weight.Semibold);
+        readonly Font section = Typography.Text(10f, Weight.Semibold);
         readonly Font big = Typography.Display(26f, Weight.Semibold);
         readonly Font small = Typography.Caption();
         readonly Font tileTitle = Typography.Heading();
@@ -964,7 +968,7 @@ namespace MacDock
                                 g.DrawStringAA(r.Text, semibold, textBrush, new Rectangle(rc.Left + 6, rc.Top, rc.Width - 70, rc.Height), left);
                                 if (r.Toggle.HasValue)
                                 {
-                                    r.ToggleRect = new Rectangle(rc.Right - 50, rc.Top + (rc.Height - 24) / 2, 42, 24);
+                                    r.ToggleRect = new Rectangle(rc.Right - Sx(46), rc.Top + (rc.Height - Sx(22)) / 2, Sx(38), Sx(22));
                                     DrawSwitch(g, r.ToggleRect, r.Toggle.Value, light);
                                 }
                                 if (r.Menu) g.DrawStringAA(r.Sub ?? "", body, mutedBrush, new Rectangle(rc.Left + 6, rc.Top, rc.Width - 12, rc.Height), right);
@@ -1000,10 +1004,12 @@ namespace MacDock
                                 break;
 
                             case RowKind.Header:
-                                g.DrawStringAA((r.Text ?? "").ToUpperInvariant(), header, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
+                                if (r.Sentence) g.DrawStringAA(r.Text ?? "", section, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
+                                else g.DrawStringAA((r.Text ?? "").ToUpperInvariant(), header, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
                                 break;
 
                             case RowKind.Item:
+                                if (r.Signal >= 0) { DrawNetworkRow(g, r, text, muted, accent, light, hot, hoverFill, textBrush, mutedBrush, left, right); break; }
                                 if (hot) FillRound(g, rc, Sx(7), hoverFill);
                                 if (r.Checked) DrawCheck(g, rc.Left + 16, rc.Top + rc.Height / 2f, text);
                                 // The right-hand text takes the width it needs (up to 55%); the name gets the rest.
@@ -1052,6 +1058,37 @@ namespace MacDock
             }
         }
 
+        // A Wi-Fi network as on the Mac: a round Wi-Fi icon (blue when connected), the name, then a lock and the signal.
+        void DrawNetworkRow(Graphics g, PanelRow r, Color text, Color muted, Color accent, bool light, bool hot, Color hoverFill, Brush textBrush, Brush mutedBrush, StringFormat left, StringFormat right)
+        {
+            Rectangle rc = r.Rect;
+            if (hot) FillRound(g, rc, Sx(8), hoverFill);
+            int d = Sx(28);
+            var ic = new Rectangle(rc.Left + Sx(6), rc.Top + (rc.Height - d) / 2, d, d);
+            using (var b = new SolidBrush(r.Checked ? accent : light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(b, ic);
+            CcGlyphs.Draw(g, "wifi", ic.Left + d / 2f, ic.Top + d / 2f, d / 36f, r.Checked ? Color.White : text);
+            bool status = !string.IsNullOrEmpty(r.Sub); // Connecting... / Disconnecting...
+            int rightW = status ? TextWidth(g, r.Sub, small, rc.Width / 2) + Sx(8) : Sx(r.Secure ? 50 : 30);
+            DrawSafe(g, r.Text, body, textBrush, new Rectangle(ic.Right + Sx(10), rc.Top, rc.Width - d - Sx(22) - rightW, rc.Height), left);
+            if (status) { DrawSafe(g, r.Sub, small, mutedBrush, new Rectangle(rc.Right - rightW - Sx(4), rc.Top, rightW, rc.Height), right); if (r.Spin) DrawSpinner(g, rc.Right - 18, rc.Top + rc.Height / 2f, muted); return; }
+            float cy = rc.Top + rc.Height / 2f, rx = rc.Right - Sx(14);
+            int a = Math.Max(90, Math.Min(255, 90 + r.Signal * 165 / 100));
+            CcGlyphs.Draw(g, "wifi", rx - Sx(2), cy, Sx(14) / 36f * 1.5f, Color.FromArgb(a, muted.R, muted.G, muted.B));
+            if (r.Secure) DrawLock(g, rx - Sx(26), cy, muted);
+        }
+
+        static void DrawLock(Graphics g, float cx, float cy, Color c)
+        {
+            float k = PanelRow.Scale;
+            var body = new RectangleF(cx - 4 * k, cy - 0.5f * k, 8 * k, 6.5f * k);
+            using (var pen = new Pen(c, 1.4f * k))
+            using (var b = new SolidBrush(c))
+            {
+                g.DrawArc(pen, cx - 2.6f * k, cy - 5 * k, 5.2f * k, 6f * k, 180, 180);
+                using (GraphicsPath p = Layered.RoundedRect(body, 1.6f * k)) g.FillPath(b, p);
+            }
+        }
+
         // SF Symbols "checkmark": one rounded stroke.
         static void DrawCheck(Graphics g, float cx, float cy, Color c)
         {
@@ -1084,15 +1121,23 @@ namespace MacDock
             }
         }
 
+        // The macOS switch: blue when on (the system accent), a soft grey track when off, a white knob with a soft shadow.
         static void DrawSwitch(Graphics g, Rectangle r, bool on, bool light)
         {
-            Color track = on ? Color.FromArgb(52, 199, 89) : (light ? Color.FromArgb(70, 120, 120, 128) : Color.FromArgb(90, 120, 120, 128));
+            var sm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color track = on ? Color.FromArgb(10, 132, 255) : (light ? Color.FromArgb(41, 120, 120, 128) : Color.FromArgb(92, 120, 120, 128));
             FillRound(g, r, r.Height / 2f, track);
-            int knob = r.Height - 4;
-            int kx = on ? r.Right - knob - 2 : r.Left + 2;
-            using (var shadow = new SolidBrush(Color.FromArgb(40, 0, 0, 0)))
-                g.FillEllipse(shadow, kx, r.Top + 3, knob, knob);
-            g.FillEllipse(Brushes.White, kx, r.Top + 2, knob, knob);
+            using (GraphicsPath edge = Layered.RoundedRect(new RectangleF(r.Left + 0.5f, r.Top + 0.5f, r.Width - 1, r.Height - 1), (r.Height - 1) / 2f))
+            using (var pen = new Pen(Color.FromArgb(on ? 0 : 22, 0, 0, 0), 1f)) g.DrawPath(pen, edge);
+            float pad = Math.Max(2f, r.Height / 11f), knob = r.Height - 2 * pad;
+            float kx = on ? r.Right - knob - pad : r.Left + pad, ky = r.Top + pad;
+            for (int i = 3; i >= 1; i--) // a soft shadow: a few faint rings, a little lower than the knob
+                using (var sh = new SolidBrush(Color.FromArgb(i == 1 ? 34 : 14, 0, 0, 0)))
+                    g.FillEllipse(sh, kx - i * 0.5f, ky + 0.7f - i * 0.5f, knob + i, knob + i);
+            g.FillEllipse(Brushes.White, kx, ky, knob, knob);
+            using (var rim = new Pen(Color.FromArgb(26, 0, 0, 0), 0.8f)) g.DrawEllipse(rim, kx, ky, knob, knob);
+            g.SmoothingMode = sm;
         }
 
         // Track runs between the two speaker glyphs.
@@ -1918,17 +1963,20 @@ namespace MacDock
             else if (radio == null)
                 rows.Add(PanelRow.Info("Wi-Fi", "Not available on this PC"));
             else
-                rows.Add(current != null ? PanelRow.Info("Connected", current.Name) : PanelRow.Info("Status", radio == true ? "Not connected" : "Off"));
+                { if (current == null) rows.Add(PanelRow.Info("Status", radio == true ? "Not connected" : "Off")); }
 
             if (radio == true)
             {
                 rows.Add(PanelRow.Separator());
-                rows.Add(PanelRow.Header("Networks"));
+                PanelRow head = PanelRow.Header(current != null ? "Known Network" : "Networks"); head.Sentence = true;
+                rows.Add(head);
+                bool other = false;
                 foreach (WifiNetwork net in networks.Take(8))
                 {
                     WifiNetwork n = net;
-                    string detail = (n.Profile != null ? "Saved" : n.Security) + "  " + n.Signal + "%";
-                    PanelRow item = PanelRow.Item(n.Name, n.Connected ? "Disconnect" : detail, n.Connected, null);
+                    if (current != null && !n.Connected && !other) { other = true; rows.Add(PanelRow.Separator()); PanelRow oh = PanelRow.Header("Other Networks"); oh.Sentence = true; rows.Add(oh); }
+                    PanelRow item = PanelRow.Item(n.Name, null, n.Connected, null);
+                    item.Signal = n.Signal; item.Secure = n.Secured;
                     item.KeepOpen = true;
                     item.Click = () => WifiClick(panel, item, n);
                     rows.Add(item);
@@ -1937,10 +1985,6 @@ namespace MacDock
                 else if (networks.Count == 0) rows.Add(PanelRow.Info("Networks", rescan ? "None found" : "Scanning..."));
             }
             rows.Add(PanelRow.Separator());
-            PanelRow again = PanelRow.Button("Rescan", null);
-            again.KeepOpen = true;
-            again.Click = () => { again.Text = "Scanning..."; Background(panel, () => WifiRows(panel, true)); };
-            rows.Add(again);
             rows.Add(PanelRow.Button("Wi-Fi Settings...", Open("ms-settings:network-wifi")));
             return rows;
         }
@@ -1965,7 +2009,7 @@ namespace MacDock
                 Background(panel, () =>
                 {
                     List<PanelRow> r2 = WifiRows(panel);
-                    if (result != null) r2.Insert(2, PanelRow.Info("Error", result));
+                    if (result != null) r2.Insert(1, PanelRow.Info("Error", result));
                     return r2;
                 });
             });
