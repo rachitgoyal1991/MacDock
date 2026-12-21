@@ -257,11 +257,13 @@ unsafe fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             LRESULT(0)
         }
         WM_STATUS => {
-            let t = a.stat.get().trash_full;
+            let st = a.stat.get();
+            let t = st.trash_full;
             if t != a.trash_full {
                 a.trash_full = t;
                 a.dock.on_windows(&a.wins, &mut a.cfg, &mut a.icons, a.trash_full, a.fg);
             }
+            a.dock.refresh_cpu_tile(&mut a.icons, st.cpu, &st.cpu_hist);
             a.bar.dirty();
             a.island.dirty();
             a.cc.dirty();
@@ -364,6 +366,7 @@ unsafe fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     let _ = RegisterHotKey(Some(h), 1, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32);
                     let _ = RegisterHotKey(Some(h), 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4C);
                     let _ = RegisterHotKey(Some(h), 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_UP.0 as u32);
+                    let _ = RegisterHotKey(Some(h), 4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x44);
                     a.mc.start_gestures();
                     a.tp.register(h);
                     if !a.test {
@@ -435,9 +438,10 @@ unsafe fn msg_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_HOTKEY => {
             match wp.0 {
-                1 => a.spot.toggle(),
+                1 => a.lp.toggle(),
                 2 => a.lp.toggle(),
                 3 => a.mc.toggle(),
+                4 => a.dock.reveal(),
                 _ => {}
             }
             LRESULT(0)
@@ -533,7 +537,7 @@ fn test_trigger() {
         "@settings" => a.set.show(0),
         "@launchpad" => a.lp.toggle(),
         "@mission" => a.mc.toggle(),
-        "@spotlight" => a.spot.toggle(),
+        "@spotlight" => a.lp.toggle(),
         "@cc" => a.cc.toggle(),
         "@wifi" => a.panel.toggle("wifi", 1500),
         "@bt" => a.panel.toggle("bluetooth", 1500),
@@ -656,7 +660,7 @@ fn main() {
         SetTimer(Some(msg), T_CLAMP, 350, None);
         SetTimer(Some(msg), T_TRIGGER, 500, None);
         SetTimer(Some(msg), T_STATUS, 4000, None);
-        // Ctrl+Alt+D focus-dock key is not ported; Spotlight = Alt+Space, Launchpad = Ctrl+Alt+L, Mission Control = Ctrl+Alt+Up
+        // Hotkeys: Spotlight = Alt+Space, Launchpad = Ctrl+Alt+L, Mission Control = Ctrl+Alt+Up, Reveal Dock = Ctrl+Alt+D
         log(&format!("ready: dock shown {} ms after main()", T0.get().map(|t| t.elapsed().as_millis()).unwrap_or(0)));
         SetTimer(Some(msg), T_LATE, 40, None);
 

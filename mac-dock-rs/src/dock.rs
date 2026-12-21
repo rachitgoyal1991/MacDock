@@ -215,7 +215,7 @@ impl Dock {
             gap: 6.0,
             pad_x: 12.0,
             pad_y: 8.0,
-            margin: 8.0,
+            margin: 0.0,
             group_gap: 14.0,
             glass_style: 0,
             glass_mul: 1.0,
@@ -265,7 +265,7 @@ impl Dock {
         // GPU compositor glass and icons start after the dock is first shown (enable_gpu, from the background
         // services timer) so they never delay startup; the acrylic window stack is the fallback without them.
         if !Self::gpu_wanted() {
-            self.glass = Some(win::Glass::new(0x5A1E1E1E));
+            self.glass = Some(win::Glass::new(0x1C1E1E1E));
         }
         self.hwnd = win::create(ID_DOCK, true, true, true, false, 0, 0, 10, 10);
         crate::clock::pace_by(self.hwnd);
@@ -289,14 +289,17 @@ impl Dock {
             return;
         }
         let t = std::time::Instant::now();
-        self.cglass = crate::compglass::CompGlass::new(0x5A1E1E1E);
+        self.cglass = crate::compglass::CompGlass::new(0x4628303E);
+        if let Some(g) = &self.cglass {
+            g.set_blur(false); // exact C# MacDock.cs DrawPillShape: sharp wallpaper shines through cool glass tint
+        }
         if self.cglass.is_some() {
             if let Some(mut g) = self.glass.take() {
                 g.hide();
             }
             log(&format!("GPU dock path ready in {} ms", t.elapsed().as_millis()));
         } else if self.glass.is_none() {
-            self.glass = Some(win::Glass::new(0x5A1E1E1E));
+            self.glass = Some(win::Glass::new(0x1C1E1E1E));
         }
         self.hit_key = (0, 0, 0, 0, 0, 0, 0, 0);
         self.apply_theme();
@@ -305,6 +308,23 @@ impl Dock {
 
     pub fn dirty(&mut self) {
         self.need_draw = true;
+        self.start_timer();
+    }
+    pub fn refresh_cpu_tile(&mut self, icons: &mut Icons, cpu: f32, hist: &[u8; 24]) {
+        if let Some(p) = crate::icons::cpu_tile(cpu, hist) {
+            icons.insert("w:cpu", p);
+            if let Some(it) = self.items.iter_mut().find(|i| i.target == "[cpu]") {
+                it.icon = icons.get_or_logo("w:cpu", "", None);
+            }
+            self.dirty();
+        }
+    }
+    pub fn reveal(&mut self) {
+        self.hide.goal = 0.0;
+        self.need_draw = true;
+        unsafe {
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
         self.start_timer();
     }
     fn start_timer(&mut self) {
@@ -331,8 +351,8 @@ impl Dock {
         let sp = match cfg.os("dock-spacing", "normal").as_str() { "compact" => 0.4, "roomy" => 1.8, _ => 1.0 };
         self.gap = 6.0 * scale * sp;
         self.pad_x = 12.0 * scale;
-        self.pad_y = 8.0 * scale;
-        self.margin = 8.0 * scale;
+        self.pad_y = 10.0 * scale;
+        self.margin = 0.0;
         self.group_gap = 14.0 * scale;
         self.scr = screen_rect();
         let a = app();
@@ -473,6 +493,9 @@ impl Dock {
                 ordered.push(Want { key: format!("min:{}", w.hwnd), e, kind: Kind::Minimized, pinned: false, running_exe: w.exe.clone() });
             }
         }
+        ordered.push(Want { key: "w:cpu".into(), e: Entry { section: 3, label: Some("CPU".into()), target: "[cpu]".into(), sep_before: true }, kind: Kind::Special, pinned: false, running_exe: String::new() });
+        ordered.push(Want { key: "w:shot".into(), e: Entry { section: 3, label: Some("Screenshot".into()), target: "[screenshot]".into(), sep_before: false }, kind: Kind::Special, pinned: false, running_exe: String::new() });
+        ordered.push(Want { key: "w:rec".into(), e: Entry { section: 3, label: Some("Record".into()), target: "[record]".into(), sep_before: false }, kind: Kind::Special, pinned: false, running_exe: String::new() });
         ordered.push(Want { key: "trash".into(), e: Entry { section: 3, label: Some("Trash".into()), target: "shell:RecycleBinFolder".into(), sep_before: false }, kind: Kind::Trash, pinned: false, running_exe: String::new() });
         // drop a duplicate trash if user pinned one
         let mut trash_seen = false;
@@ -597,6 +620,9 @@ impl Dock {
                 Kind::Trash => format!("trash:{}", trash_full),
                 Kind::Start => "start".into(),
                 Kind::Launchpad => "pack:apps".into(),
+                Kind::Special if it.target == "[cpu]" => "w:cpu".into(),
+                Kind::Special if it.target == "[screenshot]" => "w:shot".into(),
+                Kind::Special if it.target == "[record]" => "w:rec".into(),
                 Kind::Running | Kind::Minimized => format!("exe:{}{}", it.exe, it.pkg),
                 _ => format!("t:{}", it.target.to_lowercase()),
             };
@@ -605,6 +631,28 @@ impl Dock {
                 it.img_key = key.clone();
                 it.icon = match it.kind {
                     Kind::Start => { it.ready = true; icons.get_or_logo("start", "", None) }
+                    Kind::Trash => {
+                        let k = format!("trash:{}", trash_full);
+                        if let Some(p) = crate::icons::trash_icon(trash_full) { icons.insert(&k, p); }
+                        it.ready = true;
+                        icons.get_or_logo(&k, "", None)
+                    }
+                    Kind::Special if it.target == "[cpu]" => {
+                        let st = crate::app().stat.get();
+                        if let Some(p) = crate::icons::cpu_tile(st.cpu, &st.cpu_hist) { icons.insert("w:cpu", p); }
+                        it.ready = true;
+                        icons.get_or_logo("w:cpu", "", None)
+                    }
+                    Kind::Special if it.target == "[screenshot]" => {
+                        if let Some(p) = crate::icons::screenshot_tile() { icons.insert("w:shot", p); }
+                        it.ready = true;
+                        icons.get_or_logo("w:shot", "", None)
+                    }
+                    Kind::Special if it.target == "[record]" => {
+                        if let Some(p) = crate::icons::record_tile() { icons.insert("w:rec", p); }
+                        it.ready = true;
+                        icons.get_or_logo("w:rec", "", None)
+                    }
                     _ => {
                         let pack = if it.kind == Kind::Launchpad {
                             icons.pack.get("apps").or(icons.pack.get("launchpad")).cloned()
@@ -729,7 +777,7 @@ impl Dock {
         self.base + 2.0 * self.pad_y
     }
     fn icon_bottom(&self) -> f32 {
-        self.win_h as f32 - self.margin - self.pad_y
+        self.win_h as f32 - self.margin - self.pad_y - 2.0 * self.s
     }
     fn icon_top(&self, it: &Item) -> f32 {
         self.icon_bottom() - it.sz - self.bounce_h(it)
@@ -1083,7 +1131,7 @@ impl Dock {
         for it in self.items.iter() {
             if self.show_ind && !it.wins.is_empty() && it.appear.v > 0.6 && !matches!(it.kind, Kind::Minimized | Kind::Split) && it.sz >= 1.0 {
                 let cx = it.x + it.sz / 2.0;
-                let cy = pt + ph - self.pad_y * 0.5 + 1.0 * s;
+                let cy = pt + ph - 6.0 * s;
                 dots.push((cx, cy, 2.0 * s, if it.minimized_only { with_alpha(c, 0.5) } else { c }));
             }
         }
@@ -1173,7 +1221,7 @@ impl Dock {
         // running indicator
         if self.show_ind && !it.wins.is_empty() && it.appear.v > 0.6 && !matches!(it.kind, Kind::Minimized | Kind::Split) {
             let cx = x + it.sz / 2.0;
-            let cy = self.pill_rect.1 + self.pill_rect.3 - self.pad_y * 0.5 + 1.0 * self.s;
+            let cy = self.pill_rect.1 + self.pill_rect.3 - 6.0 * self.s;
             let c = if dark { argb(215, 255, 255, 255) } else { argb(200, 30, 30, 30) };
             g.fill_circle(cx, cy, 2.0 * self.s, if it.minimized_only { with_alpha(c, 0.5) } else { c });
         }
@@ -1208,9 +1256,9 @@ impl Dock {
 
     pub fn apply_theme(&mut self) {
         let dark = app().cfg.s.dark;
-        let (base_a, rgb) = if dark { (0x5Au32, 0x1E1E1Eu32) } else { (0x66u32, 0xF5F5F5u32) };
+        let (base_a, rgb) = if dark { (0x46u32, 0x28303Eu32) } else { (0x40u32, 0xF5F5F5u32) };
         let clear = if self.glass_style == 2 { 0.55 } else { 1.0 };
-        let a = ((base_a as f32 * self.glass_mul * clear).round() as u32).clamp(8, 0xE0);
+        let a = ((base_a as f32 * self.glass_mul * clear).round() as u32).clamp(6, 0xE0);
         let tint = (a << 24) | rgb;
         if let Some(g) = self.glass.as_mut() {
             g.set_tint(tint);
@@ -1722,6 +1770,18 @@ pub fn launch_item(i: usize, force_new: bool) {
         Kind::Launchpad => {
             it.bounce = -1.0;
             a.lp.toggle();
+        }
+        Kind::Special if it.target == "[cpu]" => {
+            it.bounce = -1.0;
+            crate::sys::shell_open("taskmgr.exe");
+        }
+        Kind::Special if it.target == "[screenshot]" => {
+            it.bounce = -1.0;
+            crate::capture::screenshot();
+        }
+        Kind::Special if it.target == "[record]" => {
+            it.bounce = -1.0;
+            crate::capture::toggle_record();
         }
         Kind::Trash => shell_open("shell:RecycleBinFolder"),
         Kind::Running => {

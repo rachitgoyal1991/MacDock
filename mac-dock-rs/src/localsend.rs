@@ -268,7 +268,7 @@ fn handle(stream: TcpStream, fp: &str, sessions: &Arc<Mutex<HashMap<String, Sess
                 respond(&mut out, 403, "{}");
                 return Ok(());
             };
-            let dest = unique(&base_dir(), std::path::Path::new(&name).file_name().and_then(|s| s.to_str()).unwrap_or("file"));
+            let dest = unique(&base_dir(), safe_file_name(&name));
             let mut f = std::fs::File::create(&dest)?;
             let mut left = len;
             let mut buf = vec![0u8; 256 * 1024];
@@ -504,5 +504,24 @@ pub unsafe fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_ERASEBKGND => LRESULT(1),
         _ => DefWindowProcW(h, m, wp, lp),
+    }
+}
+
+fn safe_file_name(name: &str) -> &str {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name).trim().trim_matches('.');
+    if base.is_empty() { "file" } else { base }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_incoming_filenames() {
+        assert_eq!(safe_file_name("report.pdf"), "report.pdf");
+        assert_eq!(safe_file_name("../../evil.exe"), "evil.exe");
+        assert_eq!(safe_file_name(r"C:\Windows\System32\cmd.exe"), "cmd.exe");
+        assert_eq!(safe_file_name("..."), "file");
+        assert_eq!(safe_file_name("   "), "file");
     }
 }

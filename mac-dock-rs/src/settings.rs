@@ -102,39 +102,110 @@ impl SettingsWin {
         g.shadow(m, m, pw_, ph, 16.0 * s, 26.0 * s, 200);
         let liquid = a.cfg.os("glass-style", "liquid") != "classic";
         let (ba, sa, ca) = if liquid { if dark { (150u8, 105u8, 195u8) } else { (165, 120, 215) } } else { (255, 255, 255) };
-        let bg = if dark { argb(ba, 30, 30, 34) } else { argb(ba, 242, 242, 246) };
-        let side = if dark { argb(sa, 40, 40, 45) } else { argb(sa, 230, 230, 236) };
-        let fg = if dark { argb(255, 240, 240, 244) } else { argb(255, 28, 28, 32) };
-        let dim = if dark { argb(255, 150, 150, 160) } else { argb(255, 110, 110, 120) };
-        let card = if dark { argb(ca, 44, 44, 50) } else { argb(ca, 255, 255, 255) };
-        let line = if dark { argb(255, 64, 64, 72) } else { argb(255, 224, 224, 230) };
+        let bg = if dark { argb(255, 30, 30, 34) } else { argb(255, 244, 244, 248) };
+        let side = if dark { argb(255, 38, 38, 42) } else { argb(255, 232, 232, 238) };
+        let fg = if dark { argb(255, 244, 244, 246) } else { argb(255, 28, 28, 32) };
+        let dim = if dark { argb(255, 148, 148, 158) } else { argb(255, 110, 110, 120) };
+        let card = if dark { argb(255, 46, 46, 52) } else { argb(255, 255, 255, 255) };
+        let line = if dark { argb(255, 68, 68, 76) } else { argb(255, 224, 224, 230) };
         let accent = crate::gfx::accent();
-        if !liquid { g.fill_round(m, m, pw_, ph, 16.0 * s, argb(255, 0, 0, 0)); }
         g.fill_round(m, m, pw_, ph, 16.0 * s, bg);
         // sidebar
-        let sw = 190.0 * s;
+        let sw = 216.0 * s;
         g.fill_round(m, m, sw, ph, 16.0 * s, side);
         g.fill_rect(m + sw - 20.0 * s, m, 20.0 * s, ph, side);
-        if liquid { g.liquid_glass(m, m, pw_, ph, 16.0 * s, dark, 0.9); } else { g.stroke_round(m + 0.5, m + 0.5, pw_ - 1.0, ph - 1.0, 16.0 * s, 1.0, argb(60, 255, 255, 255)); }
+        g.line(m + sw, m + 1.0, m + sw, m + ph - 1.0, 1.0, if dark { argb(40, 255, 255, 255) } else { argb(30, 0, 0, 0) });
+        if liquid { g.liquid_glass(m, m, pw_, ph, 16.0 * s, dark, 0.5); } else { g.stroke_round(m + 0.5, m + 0.5, pw_ - 1.0, ph - 1.0, 16.0 * s, 1.0, argb(55, 255, 255, 255)); }
         self.hits.clear();
         // window dots
-        g.fill_circle(m + 22.0 * s, m + 22.0 * s, 6.0 * s, argb(255, 255, 95, 87));
-        g.fill_circle(m + 42.0 * s, m + 22.0 * s, 6.0 * s, argb(255, 254, 188, 46));
-        g.fill_circle(m + 62.0 * s, m + 22.0 * s, 6.0 * s, argb(255, 40, 200, 64));
-        self.hits.push((m + 14.0 * s, m + 14.0 * s, 16.0 * s, 16.0 * s, Act::Close));
+        g.fill_circle(m + 22.0 * s, m + 20.0 * s, 6.0 * s, argb(255, 255, 95, 87));
+        g.fill_circle(m + 42.0 * s, m + 20.0 * s, 6.0 * s, argb(255, 254, 188, 46));
+        g.fill_circle(m + 62.0 * s, m + 20.0 * s, 6.0 * s, argb(255, 40, 200, 64));
+        self.hits.push((m + 14.0 * s, m + 12.0 * s, 16.0 * s, 16.0 * s, Act::Close));
+        // Search pill (C# MacDock Settings sidebar)
+        let spy = m + 38.0 * s;
+        g.fill_round(m + 12.0 * s, spy, sw - 24.0 * s, 26.0 * s, 7.0 * s, if dark { argb(255, 58, 58, 64) } else { argb(255, 218, 218, 224) });
+        g.stroke_circle(m + 24.0 * s, spy + 12.5 * s, 4.2 * s, 1.3 * s, dim);
+        g.line(m + 27.2 * s, spy + 15.8 * s, m + 30.0 * s, spy + 18.6 * s, 1.3 * s, dim);
+        g.text("Search", m + 35.0 * s, spy, sw - 54.0 * s, 26.0 * s, 12.0 * s, false, 0, true, false, dim);
+        // User profile header (avatar circle + username + subtitle)
+        let py = m + 74.0 * s;
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "User".into());
+        let initial = user.chars().next().unwrap_or('U').to_uppercase().to_string();
+        g.fill_circle(m + 29.0 * s, py + 17.0 * s, 16.0 * s, accent);
+        g.text(&initial, m + 13.0 * s, py + 1.0 * s, 32.0 * s, 32.0 * s, 14.0 * s, true, 1, true, false, argb(255, 255, 255, 255));
+        g.text(&user, m + 52.0 * s, py + 2.0 * s, sw - 64.0 * s, 18.0 * s, 13.0 * s, true, 0, true, false, fg);
+        g.text("Launcher settings", m + 52.0 * s, py + 18.0 * s, sw - 64.0 * s, 15.0 * s, 10.5 * s, false, 0, true, false, dim);
         let pages = ["General", "Dock", "Menu Bar", "Island", "Appearance", "About"];
+        let mut sy = m + 118.0 * s;
         for (i, p) in pages.iter().enumerate() {
-            let y = m + 60.0 * s + i as f32 * 38.0 * s;
-            if self.page == i as u32 {
-                g.fill_round(m + 10.0 * s, y, sw - 20.0 * s, 32.0 * s, 8.0 * s, accent);
+            if let Some(hdr) = match i { 0 => Some("MacDock"), 1 => Some("Desktop & Dock"), 2 => Some("Menu Bar & Island"), 5 => Some("MacDock App"), _ => None } {
+                if i > 0 { sy += 8.0 * s; }
+                g.text(hdr, m + 16.0 * s, sy, sw - 32.0 * s, 16.0 * s, 10.5 * s, true, 0, true, false, dim);
+                sy += 19.0 * s;
             }
-            g.text(p, m + 28.0 * s, y, sw - 40.0 * s, 32.0 * s, 13.5 * s, self.page == i as u32, 0, true, false, if self.page == i as u32 { argb(255, 255, 255, 255) } else { fg });
-            self.hits.push((m + 10.0 * s, y, sw - 20.0 * s, 32.0 * s, Act::Page(i as u32)));
+            let y = sy;
+            sy += 34.0 * s;
+            let sel = self.page == i as u32;
+            if sel {
+                g.fill_round(m + 10.0 * s, y, sw - 20.0 * s, 30.0 * s, 8.0 * s, accent);
+            }
+            // SF-style sidebar icons (C# SideIcons.cs)
+            let (ix, iy) = (m + 28.0 * s, y + 15.0 * s);
+            let badge = [
+                argb(255, 142, 142, 147), // General
+                argb(255, 10, 132, 255),  // Dock
+                argb(255, 94, 92, 230),   // Menu Bar
+                argb(255, 255, 159, 10),  // Island
+                argb(255, 191, 90, 242),  // Appearance
+                argb(255, 48, 209, 88),   // About
+            ][i];
+            g.fill_round(ix - 9.0 * s, iy - 9.0 * s, 18.0 * s, 18.0 * s, 5.0 * s, if sel { argb(64, 255, 255, 255) } else { badge });
+            let ic = argb(255, 255, 255, 255);
+            match i {
+                0 => {
+                    g.stroke_circle(ix, iy, 4.2 * s, 1.5 * s, ic);
+                    for a_ in 0..4 {
+                        let ang = a_ as f32 * std::f32::consts::FRAC_PI_2;
+                        g.line(ix + ang.cos() * 4.5 * s, iy + ang.sin() * 4.5 * s, ix + ang.cos() * 6.0 * s, iy + ang.sin() * 6.0 * s, 1.4 * s, ic);
+                    }
+                }
+                1 => {
+                    g.fill_round(ix - 5.5 * s, iy + 1.5 * s, 11.0 * s, 3.2 * s, 1.5 * s, ic);
+                    for dx in [-3.5, 0.0, 3.5] {
+                        g.fill_circle(ix + dx * s, iy - 2.2 * s, 1.3 * s, ic);
+                    }
+                }
+                2 => {
+                    g.fill_round(ix - 5.5 * s, iy - 4.0 * s, 11.0 * s, 3.0 * s, 1.2 * s, ic);
+                    g.line(ix - 5.5 * s, iy + 2.5 * s, ix + 5.5 * s, iy + 2.5 * s, 1.4 * s, ic);
+                }
+                3 => {
+                    g.fill_round(ix - 5.5 * s, iy - 2.6 * s, 11.0 * s, 5.2 * s, 2.6 * s, ic);
+                }
+                4 => {
+                    g.fill_circle(ix, iy, 4.5 * s, argb(190, 255, 255, 255));
+                    g.stroke_circle(ix, iy, 4.5 * s, 1.2 * s, ic);
+                }
+                _ => {
+                    g.fill_circle(ix, iy - 2.8 * s, 1.2 * s, ic);
+                    g.line(ix, iy - 0.3 * s, ix, iy + 4.2 * s, 1.8 * s, ic);
+                }
+            }
+            g.text(p, m + 46.0 * s, y, sw - 56.0 * s, 30.0 * s, 13.0 * s, sel, 0, true, false, if sel { ic } else { fg });
+            self.hits.push((m + 10.0 * s, y, sw - 20.0 * s, 30.0 * s, Act::Page(i as u32)));
         }
         let cx = m + sw + 24.0 * s;
         let cw = pw_ - sw - 48.0 * s;
-        let mut y = m + 22.0 * s;
-        g.text(pages[self.page as usize], cx, y, cw, 30.0 * s, 20.0 * s, true, 0, true, false, fg);
+        let mut y = m + 20.0 * s;
+        // Back/forward pill + page title (C# MacDock Settings header)
+        g.fill_round(cx, y + 2.0 * s, 50.0 * s, 26.0 * s, 13.0 * s, if dark { argb(255, 46, 46, 52) } else { argb(255, 224, 224, 230) });
+        g.stroke_round(cx + 0.5, y + 2.5 * s, 49.0 * s, 25.0 * s, 12.5 * s, 1.0, if dark { argb(30, 255, 255, 255) } else { argb(25, 0, 0, 0) });
+        g.line(cx + 25.0 * s, y + 7.0 * s, cx + 25.0 * s, y + 23.0 * s, 1.0, if dark { argb(40, 255, 255, 255) } else { argb(30, 0, 0, 0) });
+        g.polyline(&[(cx + 14.5 * s, y + 11.0 * s), (cx + 10.5 * s, y + 15.0 * s), (cx + 14.5 * s, y + 19.0 * s)], 1.5 * s, dim);
+        g.polyline(&[(cx + 35.5 * s, y + 11.0 * s), (cx + 39.5 * s, y + 15.0 * s), (cx + 35.5 * s, y + 19.0 * s)], 1.5 * s, dim);
+        g.text(pages[self.page as usize], cx + 62.0 * s, y, cw - 62.0 * s, 30.0 * s, 19.0 * s, true, 0, true, false, fg);
+        let _ = (ba, sa, ca);
         y += 46.0 * s;
         let content_top = y;
         let content_bottom = m + ph - 14.0 * s;
@@ -363,7 +434,7 @@ impl SettingsWin {
             }
             Act::Bar => {
                 a.cfg.s.bar_show = !a.cfg.s.bar_show;
-                a.cfg.set_option("menubar", if a.cfg.s.bar_show { "on" } else { "off" });
+                a.cfg.set_option("bar-show", if a.cfg.s.bar_show { "on" } else { "off" });
                 a.bar.set_visible(a.cfg.s.bar_show);
                 if !a.test {
                     crate::reserve();

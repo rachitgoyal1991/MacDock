@@ -59,6 +59,7 @@ pub struct CompGlass {
     shape: ContainerVisual,
     geo: CompositionRoundedRectangleGeometry,
     tint: CompositionColorBrush,
+    blur: SpriteVisual,
     win: (i32, i32, i32, i32),
     pill: (f32, f32, f32, f32, f32),
     shown: bool,
@@ -116,11 +117,14 @@ impl CompGlass {
             }
         };
         log(&format!("compositor glass ready (GPU blur, no per-frame window moves; GPU icons {})", if icons.is_some() { "on" } else { "off" }));
-        Ok(CompGlass { hwnd, _target: target, comp: comp.clone(), sheen, sheen_key: (0, 0, false, 255), icons, shape, geo, tint: tint_brush, win: (0, 0, 0, 0), pill: (0.0, 0.0, 0.0, 0.0, 0.0), shown: false })
+        Ok(CompGlass { hwnd, _target: target, comp: comp.clone(), sheen, sheen_key: (0, 0, false, 255), icons, shape, geo, tint: tint_brush, blur, win: (0, 0, 0, 0), pill: (0.0, 0.0, 0.0, 0.0, 0.0), shown: false })
     }
 
     pub fn set_tint(&mut self, tint: u32) {
         let _ = self.tint.SetColor(color(tint));
+    }
+    pub fn set_blur(&self, on: bool) {
+        let _ = self.blur.SetIsVisible(on);
     }
 
     pub fn hide(&mut self) {

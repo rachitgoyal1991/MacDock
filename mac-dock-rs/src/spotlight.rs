@@ -30,6 +30,8 @@ pub struct Spotlight {
     timer: bool,
     last: std::time::Instant,
     need: bool,
+    blur_pending: std::sync::Arc<std::sync::Mutex<Option<Pixels>>>,
+    blur_img: Option<Img>,
 }
 
 fn calc(expr: &str) -> Option<f64> {
@@ -128,7 +130,7 @@ fn calc(expr: &str) -> Option<f64> {
 
 impl Spotlight {
     pub fn new() -> Spotlight {
-        Spotlight { hwnd: HWND::default(), gfx: None, visible: false, query: String::new(), results: vec![], sel: 0, w: 0, h: 0, pos: (0, 0), open: Spring::new(0.0), timer: false, last: std::time::Instant::now(), need: true }
+        Spotlight { hwnd: HWND::default(), gfx: None, visible: false, query: String::new(), results: vec![], sel: 0, w: 0, h: 0, pos: (0, 0), open: Spring::new(0.0), timer: false, last: std::time::Instant::now(), need: true, blur_pending: Default::default(), blur_img: None }
     }
     pub fn dirty(&mut self) {
         if self.visible {
@@ -136,6 +138,21 @@ impl Spotlight {
             self.need = true;
             self.kick();
         }
+    }
+    fn start_blur_capture(&mut self) {
+        let (x, y, w, h) = (self.pos.0, self.pos.1, self.w, self.h);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let slot = self.blur_pending.clone();
+        let ex_hwnd = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
+            if let Some(px) = crate::gfx::capture_blurred_rect(x, y, w, h, 14, ex_hwnd) {
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(px);
+                }
+            }
+        });
     }
     fn kick(&mut self) {
         if !self.timer && !self.hwnd.is_invalid() {
@@ -160,6 +177,8 @@ impl Spotlight {
         }
         a.lp.close();
         a.mc.close();
+        a.cc.close();
+        a.panel.close();
         a.lp.index.ensure(a.msg.0 as isize);
         self.query.clear();
         self.sel = 0;
@@ -168,6 +187,8 @@ impl Spotlight {
         self.open.goal = 1.0;
         self.search();
         self.layout();
+        self.blur_img = None;
+        self.start_blur_capture();
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOW);
         }
@@ -286,6 +307,12 @@ impl Spotlight {
         let dt = crate::clock::frame_dt(now.duration_since(self.last).as_secs_f32());
         self.last = now;
         let moving = self.open.step(dt, 360.0, 32.0);
+        if let Ok(mut pending) = self.blur_pending.lock() {
+            if let Some(px) = pending.take() {
+                self.blur_img = Img::from_pixels(px);
+                self.need = true;
+            }
+        }
         if !self.visible && self.open.v < 0.03 {
             win::hide(self.hwnd);
             self.timer = false;
@@ -317,8 +344,17 @@ impl Spotlight {
         let ph = self.h as f32 - 2.0 * m;
         let al = |v: f32| ((v * t) as u8);
         g.shadow(m, m, pw_, ph, 18.0 * s, 26.0 * s, al(200.0));
-        g.fill_round(m, m, pw_, ph, 18.0 * s, if dark { argb(al(238.0), 30, 30, 33) } else { argb(al(240.0), 246, 246, 248) });
-        g.stroke_round(m + 0.5, m + 0.5, pw_ - 1.0, ph - 1.0, 18.0 * s, 1.0, argb(al(50.0), 255, 255, 255));
+        if let Some(blur) = &self.blur_img {
+            g.clip_round(m, m, pw_, ph, 18.0 * s);
+            g.image(blur, 0.0, 0.0, self.w as f32, self.h as f32, t);
+            g.unclip();
+            g.fill_round(m, m, pw_, ph, 18.0 * s, if dark { argb(al(175.0), 24, 24, 30) } else { argb(al(185.0), 246, 246, 250) });
+        } else {
+            g.fill_round(m, m, pw_, ph, 18.0 * s, if dark { argb(al(238.0), 30, 30, 33) } else { argb(al(240.0), 246, 246, 248) });
+        }
+        if t > 0.2 {
+            g.liquid_glass(m, m, pw_, ph, 18.0 * s, dark, 0.85 * t);
+        }
         let fg = if dark { argb(al(255.0), 245, 245, 245) } else { argb(al(255.0), 25, 25, 25) };
         let dim = if dark { argb(al(150.0), 255, 255, 255) } else { argb(al(150.0), 0, 0, 0) };
         // field

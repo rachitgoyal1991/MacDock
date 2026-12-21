@@ -12,9 +12,10 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::MARGINS;
 
 const MAX_SLICES: usize = 96;
-const MINIMIZE_MS: f64 = 500.0;
-const RESTORE_MS: f64 = 420.0;
-const DELAY: f64 = 0.44;
+const MINIMIZE_MS: f64 = 460.0;
+const RESTORE_MS: f64 = 400.0;
+const BEND_END: f64 = 0.35;
+const SLIDE_START: f64 = 0.22;
 const FADE_FROM: f64 = 0.90;
 
 pub struct Genie {
@@ -268,39 +269,49 @@ impl Genie {
     }
 
     fn layout(&mut self, t: f64) {
-        let progress = pull(if self.minimizing { t } else { 1.0 - t });
+        let p = if self.minimizing { t } else { 1.0 - t };
+        let progress = pull(p);
         let scale_fx = self.style == "scale";
         let fade_fx = self.style == "fade";
         let icon_w = 54.0 * app().scale as f64 / 1.0;
         let neck_y = self.target.1;
         let n = self.slices;
-        let alpha = if progress <= FADE_FROM { 255u8 } else { (255.0 * (1.0 - (progress - FADE_FROM) / (1.0 - FADE_FROM)).max(0.0)).round() as u8 };
+        let alpha = if p <= FADE_FROM { 255u8 } else { (255.0 * (1.0 - (p - FADE_FROM) / (1.0 - FADE_FROM)).max(0.0)).round() as u8 };
         let (rl, rt, rw, rh) = self.rest;
         let (mut x0, mut x1, mut y) = (vec![0.0f64; n + 1], vec![0.0f64; n + 1], vec![0.0f64; n + 1]);
+        // MacBook bottle-neck curve (matches C# GenieGpu.cs & Genie.cs): sides pinch early, bottom pours in while top lags
+        let bend = ease(p / BEND_END);
+        let slide = ((p - SLIDE_START) / (1.0 - SLIDE_START)).clamp(0.0, 1.0).powf(2.4);
+        let travel = (neck_y - rt).max(0.0);
+        let span = (neck_y - rt).max(40.0);
         for k in 0..=n {
             let row = k as f64 / n as f64;
-            let delay = (1.0 - row) * DELAY;
-            let u = if scale_fx || fade_fx { ease(progress) } else { ease((progress - delay) / (1.0 - DELAY)) };
             let y_rest = rt + row * rh;
             let cx = rl + rw / 2.0;
             let half_rest = rw / 2.0;
-            let mut centre = cx + (self.target.0 - cx) * u;
-            let mut half = half_rest + (icon_w / 2.0 - half_rest) * u;
-            x0[k] = centre - half;
-            x1[k] = centre + half;
-            y[k] = y_rest + (neck_y - y_rest) * u;
             if scale_fx {
-                centre = cx + (self.target.0 - cx) * u;
-                half = half_rest * (1.0 - 0.92 * u);
+                let u = ease(progress);
+                let centre = cx + (self.target.0 - cx) * u;
+                let half = half_rest * (1.0 - 0.92 * u);
                 x0[k] = centre - half;
                 x1[k] = centre + half;
+                y[k] = y_rest + (neck_y - y_rest) * u;
             } else if fade_fx {
+                let u = ease(progress);
                 let sc = 1.0 - 0.06 * u;
-                centre = cx;
-                half = half_rest * sc;
+                let half = half_rest * sc;
                 y[k] = rt + rh / 2.0 + (y_rest - rt - rh / 2.0) * sc;
+                x0[k] = cx - half;
+                x1[k] = cx + half;
+            } else {
+                let yy = (y_rest + slide * travel).min(neck_y);
+                let frac = ((yy - rt) / span).clamp(0.0, 1.0);
+                let pinch = bend * frac.powf(1.35);
+                let centre = cx + (self.target.0 - cx) * pinch;
+                let half = half_rest + (icon_w / 2.0 - half_rest) * pinch;
                 x0[k] = centre - half;
                 x1[k] = centre + half;
+                y[k] = yy;
             }
         }
         let (sl, st) = (self.scr.left as f64, self.scr.top as f64);

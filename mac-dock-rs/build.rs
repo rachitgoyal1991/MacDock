@@ -36,8 +36,33 @@ fn main() {
     let ok = Command::new("windres").current_dir(&work).args(["app.rc", "-O", "coff", "-o", "app_res.o"]).status().map(|s| s.success()).unwrap_or(false);
     if ok {
         println!("cargo:rustc-link-arg-bins={}", work.join("app_res.o").display());
+    } else if let Some(rc_exe) = find_rc_exe() {
+        let res = work.join("app.res");
+        let ok_rc = Command::new(rc_exe).current_dir(&work).args(["/nologo", "/fo", "app.res", "app.rc"]).status().map(|s| s.success()).unwrap_or(false);
+        if ok_rc && res.exists() {
+            println!("cargo:rustc-link-arg-bins={}", res.display());
+        } else {
+            println!("cargo:warning=rc.exe failed; exe icon not embedded");
+        }
     } else {
-        println!("cargo:warning=windres failed; exe icon not embedded");
+        println!("cargo:warning=neither windres nor rc.exe found; exe icon not embedded");
     }
+}
+
+fn find_rc_exe() -> Option<PathBuf> {
+    if Command::new("rc.exe").arg("/?").output().is_ok() {
+        return Some(PathBuf::from("rc.exe"));
+    }
+    let kits = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut best: Option<PathBuf> = None;
+    if let Ok(rd) = fs::read_dir(kits) {
+        for e in rd.flatten() {
+            let p = e.path().join("x64").join("rc.exe");
+            if p.is_file() {
+                best = Some(p);
+            }
+        }
+    }
+    best
 }
 

@@ -80,7 +80,7 @@ unsafe fn enum_apps() -> Vec<AppEntry> {
             parse = format!("shell:AppsFolder\\{}", parse);
         }
         let l = name.to_lowercase();
-        if l.contains("uninstall") || l.ends_with(" help") || l.contains("readme") || l.contains("release notes") {
+        if l.contains("uninstall") || l.ends_with(" help") || l.contains("readme") || l.contains("release notes") || l == "documentation" || l.starts_with("documentation for ") {
             continue;
         }
         let icon_key = format!("t:{}", parse.to_lowercase());
@@ -180,7 +180,7 @@ impl Launchpad {
         self.page_vel = 0.0;
         self.refilter();
         unsafe {
-            set_acrylic(self.back, if a.cfg.s.dark { 0x99101010 } else { 0x99E8E8E8 }, false);
+            set_acrylic(self.back, if a.cfg.s.dark { 0x55101016 } else { 0x55F0F0F4 }, false);
             win::set_pos(self.back, self.scr.left, self.scr.top, self.w, self.h, Some(HWND_TOPMOST), SWP_NOACTIVATE);
             win::set_pos(self.top, self.scr.left, self.scr.top, self.w, self.h, Some(HWND_TOPMOST), SWP_NOACTIVATE);
             win::show_noactivate(self.back);

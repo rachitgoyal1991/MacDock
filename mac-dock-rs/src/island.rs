@@ -53,11 +53,29 @@ pub struct Island {
     /// The window that had the keyboard before the widget search took it.
     kb_back: Option<HWND>,
     bench: (u32, f32),
+    blur_pending: std::sync::Arc<std::sync::Mutex<Option<Pixels>>>,
+    blur_img: Option<Img>,
 }
 
 impl Island {
     pub fn new() -> Island {
-        Island { hwnd: HWND::default(), gfx: None, s: 1.0, w: 0, h: 0, scr: RECT::default(), mode: Mode::Idle, until: std::time::Instant::now(), cur: None, clip_text: String::new(), clips: vec![], power_text: String::new(), sw: Spring::new(120.0), sh: Spring::new(20.0), timer: false, last: std::time::Instant::now(), need: true, hover: false, hidden: false, last_ac: None, bar_h: 28.0, t_anim: 0.0, x: crate::islandx::Extras::new(), born_at: std::time::Instant::now(), stack: Default::default(), kb_back: None, bench: (0, 0.0) }
+        Island { hwnd: HWND::default(), gfx: None, s: 1.0, w: 0, h: 0, scr: RECT::default(), mode: Mode::Idle, until: std::time::Instant::now(), cur: None, clip_text: String::new(), clips: vec![], power_text: String::new(), sw: Spring::new(120.0), sh: Spring::new(20.0), timer: false, last: std::time::Instant::now(), need: true, hover: false, hidden: false, last_ac: None, bar_h: 28.0, t_anim: 0.0, x: crate::islandx::Extras::new(), born_at: std::time::Instant::now(), stack: Default::default(), kb_back: None, bench: (0, 0.0), blur_pending: Default::default(), blur_img: None }
+    }
+    fn start_blur_capture(&mut self) {
+        let left = self.scr.left + ((self.scr.right - self.scr.left) - self.w) / 2;
+        let (x, y, w, h) = (left, self.scr.top, self.w, self.h);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let slot = self.blur_pending.clone();
+        let ex_hwnd = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
+            if let Some(px) = crate::gfx::capture_blurred_rect(x, y, w, h, 5, ex_hwnd) {
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(px);
+                }
+            }
+        });
     }
     pub fn create(&mut self, s: f32) {
         self.hwnd = win::create(ID_ISLAND, true, true, true, false, 0, 0, 10, 10);
@@ -125,7 +143,15 @@ impl Island {
     }
     pub fn on_windows(&mut self) {}
     pub fn demo(&mut self) {
-        self.cur = Some(Note { id: -1, app_id: "Claude_pzs8sxrjxfjjc!Claude".into(), app: "Claude".into(), title: "Dynamic Island".into(), body: "Notifications spring open here".into(), launch: String::new() });
+        let app_id = app()
+            .lp
+            .index
+            .snapshot()
+            .into_iter()
+            .find(|e| e.lower == "claude")
+            .map(|e| e.target.trim_start_matches("shell:AppsFolder\\").trim_start_matches("shell:appsfolder\\").to_string())
+            .unwrap_or_else(|| "Claude_pzs8sxrjxfjjc!Claude".into());
+        self.cur = Some(Note { id: -1, app_id, app: "Claude".into(), title: "Dynamic Island".into(), body: "Notifications spring open here".into(), launch: String::new() });
         self.flash(Mode::Notif(-1), 4000);
     }
     fn flash(&mut self, m: Mode, ms: u64) {
@@ -181,7 +207,9 @@ impl Island {
         self.x.left_since = None;
         if self.mode == Mode::Center {
             self.mode = Mode::Idle;
+            self.blur_img = None;
         } else {
+            self.start_blur_capture();
             self.mode = Mode::Center;
         }
         self.need = true;
@@ -194,8 +222,12 @@ impl Island {
         let media = a.media.get();
         match self.mode.clone() {
             Mode::Idle => {
-                let d = (self.bar_h - 10.0).max(18.0);
-                (d, d)
+                let d = (self.bar_h - 8.0).max(20.0);
+                let st = a.stat.get();
+                let charging = st.battery >= 0 && (st.charging || st.ac);
+                let has_w = !crate::status::weather().is_empty();
+                let w = if (charging || has_w) && self.x.pomo == 0 && !media.playing { (82.0 * s).max(d) } else { d };
+                (w, d)
             }
             Mode::Notif(_) => (400.0 * s, 70.0 * s),
             Mode::Clip => (300.0 * s, 50.0 * s),
@@ -210,6 +242,12 @@ impl Island {
         let now = std::time::Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.05);
         self.last = now;
+        if let Ok(mut pending) = self.blur_pending.lock() {
+            if let Some(px) = pending.take() {
+                self.blur_img = Img::from_pixels(px);
+                self.need = true;
+            }
+        }
         if self.mode != Mode::Idle && self.mode != Mode::Center && self.mode != Mode::Peek && now > self.until {
             self.mode = Mode::Idle;
         }
@@ -298,7 +336,20 @@ impl Island {
         let y = if h < self.bar_h - 2.0 { ((self.bar_h - h) / 2.0).max(2.0) } else { 4.0 * s };
         let r = (h / 2.0).min(if self.mode == Mode::Center { 26.0 * s } else { 999.0 });
         g.shadow(x, y, w, h, r, 12.0 * s, 120);
-        g.fill_round(x, y, w, h, r, argb(255, 0, 0, 0));
+        if self.mode == Mode::Center {
+            if let Some(blur) = &self.blur_img {
+                g.clip_round(x, y, w, h, r);
+                g.image(blur, 0.0, 0.0, self.w as f32, self.h as f32, 1.0);
+                g.unclip();
+                g.fill_round(x, y, w, h, r, argb(158, 20, 19, 24));
+            } else {
+                g.fill_round(x, y, w, h, r, crate::sec::stack::theme::PANEL);
+            }
+            g.liquid_glass(x, y, w, h, r, true, 0.9);
+        } else {
+            g.fill_round(x, y, w, h, r, if self.mode == Mode::Idle { argb(255, 14, 14, 18) } else { crate::sec::stack::theme::PANEL });
+            g.stroke_round(x + 0.5, y + 0.5, w - 1.0, h - 1.0, r, 1.0, if self.mode == Mode::Idle { argb(42, 255, 255, 255) } else { crate::sec::stack::theme::PANEL_RIM });
+        }
         let white = argb(255, 255, 255, 255);
         let dim = argb(255, 160, 160, 168);
         let expanded = w > 200.0 * s;
@@ -420,6 +471,7 @@ pub unsafe fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
                 if i.mode == Mode::Idle {
+                    i.start_blur_capture();
                     i.mode = Mode::Peek;
                 }
                 i.kick();

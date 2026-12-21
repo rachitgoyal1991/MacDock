@@ -27,6 +27,13 @@ pub fn data_dir() -> PathBuf {
     if let Ok(p) = std::env::var("MACDOCK_DATA") {
         return PathBuf::from(p);
     }
+    // Prefer %APPDATA%\MacDock (where the C# app stores pins, settings, and icon packs).
+    if let Ok(ap) = std::env::var("APPDATA") {
+        let rd = PathBuf::from(ap).join("MacDock");
+        if rd.join("dock.txt").exists() {
+            return rd;
+        }
+    }
     let b = base_dir();
     if b.join("dock.txt").exists() {
         return b;
