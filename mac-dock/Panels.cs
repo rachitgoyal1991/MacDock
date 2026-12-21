@@ -1666,7 +1666,7 @@ namespace MacDock
                 default: rows = ProfileRows(); break;
             }
 
-            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, anchor, barHeight, closed, id == "control");
+            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : Sx(Width), rows, anchor, barHeight, closed, id == "control");
             if (id == "control") { PanelRow.Scale = CcScale(anchor); panel.EnableGlass(); } // the constructor set the screen's scale
             panel.Perf = perf; panel.PerfName = id;
 

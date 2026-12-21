@@ -796,12 +796,12 @@ namespace MacDock
                 case "slow": minimize = 550; restore = 470; break;
                 case "fast": minimize = 280; restore = 240; break;
                 case "veryfast": minimize = 200; restore = 175; break;
-                default: minimize = 380; restore = 330; break; // normal: about macOS's pace
+                default: minimize = 460; restore = 400; break; // normal: MacBook Genie pace
             }
         }
         const double FadeFrom = 0.90;    // "scale" fades out over the last tenth of the way
-        const double BendEnd = 0.5;      // the side edges have bent into the funnel at this point of the way
-        const double SlideStart = 0.15;  // the picture starts sliding down into the icon here
+        const double BendEnd = 0.35;     // the side edges pinch into the bottle neck early
+        const double SlideStart = 0.22;  // the bottom pours in while the top stays anchored longer
         const double IconSize = 54;      // the width and height of the mouth the picture slides into
         const double MaxRamp = 6;        // widest soft edge, in pixels (where the funnel runs nearly flat)
         const int Compose = 2, HandoverFrames = 2, SettleFrames = 18, SettleMs = 220; // settle: time for the restored window to paint under the last picture
@@ -1734,7 +1734,7 @@ namespace MacDock
             {
                 bend = Ease(p / BendEnd);
                 double slide = Math.Max(0, Math.Min(1, (p - SlideStart) / (1 - SlideStart)));
-                slide *= slide; // accelerating, like something being pulled in
+                slide = Math.Pow(slide, 2.4); // MacBook bottle-neck pull
                 double mouth = target.Y + IconSize / 2;
                 double shift = slide * Math.Max(0, mouth - rest.Top);
                 imgTop = rest.Top + shift;

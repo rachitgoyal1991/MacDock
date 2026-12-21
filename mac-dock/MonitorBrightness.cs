@@ -26,7 +26,7 @@ namespace MacDock
     {
         public const string EnabledKey = "ext-brightness", LinkKey = "brightness-link", PerDisplayKey = "brightness-per-display";
         public static bool PerDisplay { get { return SetCfg.GetBool(PerDisplayKey, false); } }
-        public const int Min = 10; // an external monitor is never driven darker than this, so it can't go black
+        public const int Min = 0; // 0 means no display (matches built-in panel behavior)
 
         public static bool Enabled { get { return SetCfg.GetBool(EnabledKey, true); } }
         public static bool Linked { get { return SetCfg.GetBool(LinkKey, false); } }
