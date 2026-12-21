@@ -545,9 +545,9 @@ namespace MacDock
 
         // Launchpad / All Apps glass: blurred backdrop, fixed dark tint (alpha 96), thin white rim. No sheen.
         internal static readonly Color LaunchpadTint = Color.FromArgb(96, 36, 38, 48);
-        internal static void DrawLaunchpadGlass(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge = true)
-        { var swG = System.Diagnostics.Stopwatch.StartNew(); DrawLaunchpadGlass0(g, rc, radius, backdrop, backdropOrigin, edge); Program.Slow("glass fill", swG); }
-        static void DrawLaunchpadGlass0(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge)
+        internal static void DrawLaunchpadGlass(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge = true, Color? tintOverride = null)
+        { var swG = System.Diagnostics.Stopwatch.StartNew(); DrawLaunchpadGlass0(g, rc, radius, backdrop, backdropOrigin, edge, tintOverride); Program.Slow("glass fill", swG); }
+        static void DrawLaunchpadGlass0(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge, Color? tintOverride = null)
         {
             using (GraphicsPath pp = Layered.RoundedRect(rc, radius))
             {
@@ -557,7 +557,7 @@ namespace MacDock
                         tex.TranslateTransform(backdropOrigin.X, backdropOrigin.Y);
                         g.FillPath(tex, pp);
                     }
-                using (var tint = new SolidBrush(backdrop != null || LiveBlur.On ? LaunchpadTint : Color.FromArgb(235, 30, 32, 40))) g.FillPath(tint, pp);
+                using (var tint = new SolidBrush(backdrop != null || LiveBlur.On ? (tintOverride ?? LaunchpadTint) : Color.FromArgb(235, 30, 32, 40))) g.FillPath(tint, pp);
                 if (edge && !GlassRim.Around(g, rc, radius, 1f, PanelRow.Scale))
                     using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255))) g.DrawPath(rim, pp);
             }
