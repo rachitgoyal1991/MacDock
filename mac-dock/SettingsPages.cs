@@ -144,6 +144,10 @@ namespace MacDock
                     c = NewCard();
                     Toggle(c, "Animate menus and panels", SetCfg.GetBool("cc-animation", true), v => SetCfg.SetBool("cc-animation", v));
                     Note("Off: menus and panels use a plain fade.");
+                    Head("Pointer");
+                    c = NewCard();
+                    Toggle(c, "Mac cursor", MacCursor.On, v => { SetCfg.SetBool("mac-cursor", v); MacCursor.Set(v); });
+                    Note("Mac-style arrow, text, hand and resize cursors while MacDock runs. Off puts the Windows ones back.");
                     break;
 
                 case "wallpaper": WallpaperPage(); break;

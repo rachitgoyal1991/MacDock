@@ -251,7 +251,7 @@ namespace MacDock
                 try { DisableProcessWindowsGhosting(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } // a busy UI thread must never get a "Not responding" ghost that Windows (or a click) can end
                 Application.EnableVisualStyles();
                 Log("START pid=" + Process.GetCurrentProcess().Id + " parent=" + ParentName() + " args=" + string.Join(" ", args));
-                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); };
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); MacCursor.Restore(); };
                 RunHealth.Start();
                 SettingsStore.Start(); // protect damaged settings and back the others up before anything reads them
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => DockLog.Error("UNHANDLED (terminating=" + e.IsTerminating + ") " + e.ExceptionObject);
@@ -1158,6 +1158,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
 
             Program.T("ctor-a"); LoadConfig(); Program.T("ctor-config");
             ApplyTaskbarSetting(); Program.T("ctor-taskbar");
+            MacCursor.Set(MacCursor.On); Program.T("ctor-cursor");
             IconWorker.Build = BuildIcon; IconWorker.WebFallback = IsWebFallback; IconWorker.Ready = IconReady;
             DockScan.Want(entries.Select(x => x.Target).Concat(FolderTargets())); DockScan.ScanNow(configPath); Program.T("ctor-scan");
             RebuildItems(); Program.T("ctor-rebuild");
