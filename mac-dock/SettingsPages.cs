@@ -158,8 +158,8 @@ namespace MacDock
                 case "wallpaper-location": WallpaperLocationPage(); break;
 
                 case "dock":
-                    Head("Launchpad");
-                    SubPageCard("launchpad");
+                    Head("Launchpad and corners");
+                    SubPageCard("launchpad", "corners");
                     Head("Size and magnification");
                     {
                         var prev = new SetDockPreview();
@@ -481,6 +481,23 @@ namespace MacDock
                     break;
 
                 case "touchpad": TouchpadGesturesPage(); break;
+
+                case "corners":
+                    Head("When the pointer is pushed into a corner");
+                    c = NewCard();
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int corner = k;
+                        PickerRow(c, HotCorners.Places[k], HotCorners.Names, Array.IndexOf(HotCorners.Values, HotCorners.Chosen(k)), i =>
+                        {
+                            SetCfg.Set(HotCorners.Keys[corner], i == 0 ? null : HotCorners.Values[i], false);
+                            DockForm.Instance.BeginInvoke((Action)HotCorners.Reload);
+                            return true;
+                        }, "Couldn't save");
+                    }
+                    Note("Push the pointer into the same corner again to close it.");
+                    Note("A corner where two displays meet does nothing, nor does any over a full-screen film or game.");
+                    break;
 
                 case "launchpad":
                     Head("Appearance");

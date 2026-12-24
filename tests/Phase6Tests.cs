@@ -41,5 +41,20 @@ namespace MacDock.Tests
             Assert.Equal(3, AppSwitcher.Next(0, 4, -1, false), "back from the first");
             Assert.Equal(0, AppSwitcher.Next(-1, 4, 1, false), "from the desktop");
         }
+
+        [Test]
+        public static void HotCornersOnlyWhereThePointerStops()
+        {
+            var one = new[] { new System.Drawing.Rectangle(0, 0, 2560, 1440) };
+            Assert.Equal(0, HotCorners.CornerAt(new System.Drawing.Point(0, 0), one), "top left");
+            Assert.Equal(1, HotCorners.CornerAt(new System.Drawing.Point(2559, 0), one), "top right");
+            Assert.Equal(2, HotCorners.CornerAt(new System.Drawing.Point(0, 1439), one), "bottom left");
+            Assert.Equal(3, HotCorners.CornerAt(new System.Drawing.Point(2559, 1439), one), "bottom right");
+            Assert.Equal(-1, HotCorners.CornerAt(new System.Drawing.Point(1200, 0), one), "an edge is no corner");
+            var two = new[] { one[0], new System.Drawing.Rectangle(2560, -272, 2880, 1800) };
+            Assert.Equal(-1, HotCorners.CornerAt(new System.Drawing.Point(2559, 1439), two), "the pointer goes on to the next display");
+            Assert.Equal(2, HotCorners.CornerAt(new System.Drawing.Point(2560, 1527), two), "below the neighbour the pointer stops");
+            Assert.Equal(3, HotCorners.CornerAt(new System.Drawing.Point(5439, 1527), two), "outer corner of the second display");
+        }
     }
 }

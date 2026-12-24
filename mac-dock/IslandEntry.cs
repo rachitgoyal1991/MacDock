@@ -18,12 +18,14 @@ namespace MacDock
         public static bool IsOpen { get { return open != null && !open.IsDisposed && !open.handedBack; } }
         public static Action HandBack; // the island draws its idle pill and shows again, before the box goes away
         bool handedBack;
+        IntPtr before; // the app in front when the box opened: it gets the focus back
 
         public static void Open(bool calc, int startW, int startH, int idleW, int idleH, float scale)
         {
             if (IsOpen) { open.SetTab(calc); open.TakeFocus(); return; }
             if (open != null && !open.IsDisposed) open.Close();
-            open = new IslandEntry(calc, startW, startH, idleW, idleH, scale);
+            IntPtr front = Win32.GetForegroundWindow();
+            open = new IslandEntry(calc, startW, startH, idleW, idleH, scale) { before = front };
             IntPtr created = open.Handle;
             open.Redraw(); // a layered window shows what was last presented: draw before it appears
             open.Show();
@@ -82,7 +84,13 @@ namespace MacDock
             get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x80 | 0x8; return cp; } // layered, tool window, topmost
         }
 
-        void TakeFocus() { Activate(); Native.SetForegroundWindow(Handle); Focus(); }
+        void TakeFocus()
+        {
+            Activate(); Native.SetForegroundWindow(Handle); Focus();
+            if (Win32.GetForegroundWindow() != Handle) WinUtil.FocusQuiet(Handle); // opened by a hot corner: no click or key of ours, so Windows refuses the plain call
+        }
+
+        public static void CloseOpen() { if (IsOpen) open.Dismiss(); }
 
         double lostAt = -1;
 
@@ -157,9 +165,11 @@ namespace MacDock
             {
                 if (frames != null) frames.Sleep();
                 timer.Stop();
+                bool ours = Win32.GetForegroundWindow() == Handle; // not when the user has gone on to another app
                 handedBack = true;
                 if (HandBack != null) HandBack();
                 Close();
+                if (ours && before != IntPtr.Zero && NativeMethods.IsWindow(before) && !NativeMethods.IsIconic(before)) WinUtil.FocusQuiet(before);
                 return;
             }
             bool settled = sw.IsSettled(targetW, 0.3) && sh.IsSettled(targetH, 0.3);

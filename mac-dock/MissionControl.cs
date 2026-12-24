@@ -204,6 +204,7 @@ namespace MacDock
             if (current != null && !current.IsDisposed) current.BeginClose();
         }
 
+        public static bool Gone { get { return current == null || current.IsDisposed; } } // also done closing
         public static bool IsOpen { get { return current != null && !current.IsDisposed && !current.closing; } }
 
         // A dock item was clicked while the overview is open: fade it out without handing focus back to the app that was

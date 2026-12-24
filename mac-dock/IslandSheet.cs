@@ -344,7 +344,7 @@ namespace MacDock
             get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x80 | 0x8; return cp; } // layered, tool window, topmost
         }
 
-        void TakeFocus() { Activate(); Native.SetForegroundWindow(Handle); Focus(); }
+        void TakeFocus() { Activate(); Native.SetForegroundWindow(Handle); Focus(); if (Win32.GetForegroundWindow() != Handle) WinUtil.FocusQuiet(Handle); } // see IslandEntry.TakeFocus
 
         // ---------- motion ----------
 

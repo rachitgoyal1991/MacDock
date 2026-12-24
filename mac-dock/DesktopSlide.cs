@@ -73,6 +73,8 @@ namespace MacDock
         public static bool Holds(IntPtr h) { return held.Contains(h); }
 
         // The click: slide everything away, or (while it is away or on its way) back.
+        [DllImport("user32.dll", EntryPoint = "GetShellWindow")] static extern IntPtr ShellWindow();
+
         public static void Toggle()
         {
             try
@@ -90,6 +92,10 @@ namespace MacDock
                 }, IntPtr.Zero);
                 found.RemoveAll(s => s.Area != clicked && full.Contains(s.Area));
                 if (found.Count == 0) return;
+                // With a window of MacDock in front, Windows would bring an app forward as soon as the pictures go, and that
+                // ends the reveal: the desktop takes the focus instead.
+                uint front; Native.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out front);
+                if (front == me) NativeMethods.SetForegroundWindow(ShellWindow());
                 held = new HashSet<IntPtr>(found.ConvertAll(s => s.H));
                 windows.AddRange(found);
                 shade = 0;
