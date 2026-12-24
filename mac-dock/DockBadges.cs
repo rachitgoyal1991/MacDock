@@ -214,7 +214,7 @@ namespace MacDock
         // Red pill on the icon's top right corner, a little over its edge.
         internal static void DrawBadge(Graphics g, int count, RectangleF icon)
         {
-            if (count == 0) return;
+            if (count == 0 || icon.Height < 1) return; // an icon growing back from nothing (DockDragOff.cs)
             bool dot = count == DockBadges.Dot;
             float h = icon.Height * (dot ? 0.28f : 0.40f), w = h, over = h * 0.14f;
             GraphicsPath text = null; RectangleF tb = RectangleF.Empty; float k = 0;

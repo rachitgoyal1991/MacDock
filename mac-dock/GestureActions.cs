@@ -118,6 +118,8 @@ namespace MacDock
             warm.Start();
         }
 
+        internal static void ToggleNotifications() { if (notifications != null) notifications(); }
+
         static void Post(Action a)
         {
             try { if (ui.IsHandleCreated && !ui.IsDisposed) ui.BeginInvoke((Action)(() => { try { a(); } catch (Exception ex) { Program.Log(ex); } })); }

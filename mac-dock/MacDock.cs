@@ -292,6 +292,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 bar.PopupOpening += island.ClosePanel;
                 bar.SearchClicked += spotlight.Toggle;
                 HotkeyHook.Install(spotlight.Toggle, null);
+                HotCorners.Reload();
 
                 // macOS-style touchpad gestures (Settings > Touchpad Gestures), read on their own thread.
                 try { GestureActions.Start(dock, island.TogglePanel, () => bar.TogglePanel("control")); }
@@ -860,7 +861,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         public RectangleF Rect;
         public int Badge;                                // count on the icon; 0 none, DockBadges.Dot a plain dot
 
-        public double Scale { get { return ScaleSpring.Value; } }
+        public double Scale { get { return Math.Max(0, ScaleSpring.Value); } } // 0: dragged off the dock, its place closed up
         public bool Bouncing { get { return BounceHeight > 0.01 || BounceVelocity > 0.01; } }
 
         public string Key { get { return Kind + "|" + Target; } }
@@ -1619,7 +1620,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         g.FillEllipse(dot, it.Rect.Left + it.Rect.Width / 2 - Px(2), pillRect.Bottom - Px(6), Px(4), Px(4));
                 }
 
-                if (dragItem != null)
+                if (dragItem != null && !dragOff && dragItem.Rect.Width >= 4)
                 {
                     RectangleF r = dragItem.Rect;
                     using (var shadow = new SolidBrush(Color.FromArgb(60, 0, 0, 0)))
@@ -1693,6 +1694,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         {
             if (it.Kind == Kind.Minimized && it.Handles.Count > 0 && MinimizedDock.Hidden(it.Handles[0])) { iconPath = "hidden"; return; } // its window is flying
             int sz = (int)Math.Round(Math.Min(r.Width, r.Height));
+            if (sz < 1) { iconPath = "none"; return; } // growing back after it was dragged off
             long tg = Perf.Now();
             Bitmap icon = it.Kind == Kind.Minimized || it.Kind == Kind.Widget ? it.Icon : IconGlass.Of(it.Icon); // window pictures and widgets keep their look
             Perf.Lap("dock.icon-glass", tg);
@@ -1823,7 +1825,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Screen on = Screen.FromPoint(at);
             if (at.Y < on.Bounds.Bottom - 1 || on.DeviceName == DockScreen.DeviceName || Control.MouseButtons != MouseButtons.None
                 || dragItem != null || pressItem != null || popup != null || kbIndex >= 0 || DesktopSlide.Busy || ScreenCapture.Selecting
-                || !SetCfg.GetBool("dock-follows-pointer", true) || Fullscreen.CoveredAt(at)) { pushedOn = null; return; }
+                || !SetCfg.GetBool("dock-follows-pointer", true) || Fullscreen.CoveredAt(at) || HotCorners.Holds(at)) { pushedOn = null; return; }
             int now = Environment.TickCount;
             if (pushedOn != on.DeviceName) { pushedOn = on.DeviceName; pushedSince = now; return; }
             if (unchecked(now - pushedSince) < PushMs) return;
@@ -1883,7 +1885,11 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
 
             if (!Visible)
             {
-                if (vsync.Active) { vsync.Sleep(); animTimer.Interval = 50; if (!animTimer.Enabled) animTimer.Start(); }
+                CancelDragOff(); // a full-screen app hid the dock mid-drag: the icon stays
+                if (dragItem != null && (Control.MouseButtons & MouseButtons.Left) == 0) EndDrag();
+                if (vsync.Active) vsync.Sleep();
+                if (animTimer.Interval != 50) animTimer.Interval = 50;
+                if (!animTimer.Enabled) animTimer.Start();
                 if (!away)
                 {
                     Show();       // fullscreen ended: reappear, sliding up from below
@@ -1913,9 +1919,12 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             if (dragItem != null && (Control.MouseButtons & MouseButtons.Left) == 0) EndDrag(); // the release never reached the dock
             if (dragItem != null)
             {
-                dragX = local.X;
-                ContinueDrag();
-                UpdateCombine();
+                if (!StepDragOff(local))
+                {
+                    dragX = local.X;
+                    ContinueDrag();
+                    UpdateCombine();
+                }
             }
             lap = Perf.Lap("dock.step:input", lap);
 
@@ -1977,7 +1986,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 double center = baseLeft + baseX[i] + BasePx / 2.0;
                 double dist = Math.Abs(smoothX - center);
                 double t = dist / (BasePx * 2.2);
-                if (dragItem != null) items[i].Goal = items[i] == dragItem ? DragScale : 1; // no magnifying while rearranging
+                if (dragItem != null) items[i].Goal = items[i] == dragItem ? (dragOff ? 0 : DragScale) : 1; // no magnifying while rearranging
                 else items[i].Goal = nearDock && t < 1 ? 1 + (MaxScale - 1) * Math.Pow(Math.Cos(t * Math.PI / 2), 2) : 1;
                 if (dragItem == null && nearDock && Math.Abs(local.X - center) < BasePx / 2.0) hover = i;
             }
@@ -2333,14 +2342,15 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             pressItem = null;
             Item into = combineHot;
             combineHot = combineCandidate = null;
-            if (moved == null) return;
+            bool wasOff = dragOff;
+            if (EndDragOff(moved) || moved == null) return;
             if (into != null && moved.Entry != null && into.Entry != null) { Combine(moved, into); animTimer.Interval = 16; return; }
 
             float releasedAt = moved.Rect.Left;
 
             // Dropping a pinned icon on the Recycle Bin removes it from the dock.
             Item bin = items.FirstOrDefault(i => i.Kind == Kind.Trash);
-            if (bin != null && moved != bin && !dragNew && moved.Entry != null && moved.Kind != Kind.Trash
+            if (bin != null && !wasOff && moved != bin && !dragNew && moved.Entry != null && moved.Kind != Kind.Trash
                 && dragX >= bin.Rect.Left && dragX <= bin.Rect.Right)
             {
                 if (moved.Kind == Kind.AppFolder) DeleteFolder(moved.Entry.Raw); // its apps return to the dock
@@ -2516,6 +2526,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 LoadConfig();
                 ApplyTaskbarSetting();
                 ApplyDockMode();
+                HotCorners.Reload();
             }
             Program.Mark = "RebuildItems:taskbar"; if (hideTaskbar) TaskbarControl.EnsureHidden();
 
@@ -3556,7 +3567,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (dragItem != null) { EndDrag(); return; } // dropping after a long press is not a click
+            if (dragItem != null) { if (e.Button == MouseButtons.Left) EndDrag(); return; } // dropping after a long press is not a click
             pressItem = null;
 
             int index = IndexAt(e.X, e.Y);
