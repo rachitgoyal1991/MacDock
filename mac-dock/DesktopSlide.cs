@@ -450,7 +450,7 @@ namespace MacDock
             tick = 1;
             foreach (Screen on in Screen.AllScreens)
             {
-                tick = Math.Min(tick, VsyncDriver.DisplayDt(on.DeviceName));
+                tick = Math.Min(tick, VsyncDriver.KnownDt(on.DeviceName));
                 Rectangle b = on.Bounds;
                 int t = Peek(b);
                 if (windows.Exists(s => s.Area == b)) frame.Add(new FrameSide(new Rectangle(b.Left, b.Bottom - t, b.Width, t)));
