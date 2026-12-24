@@ -251,7 +251,7 @@ namespace MacDock
                 try { DisableProcessWindowsGhosting(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } // a busy UI thread must never get a "Not responding" ghost that Windows (or a click) can end
                 Application.EnableVisualStyles();
                 Log("START pid=" + Process.GetCurrentProcess().Id + " parent=" + ParentName() + " args=" + string.Join(" ", args));
-                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); MacCursor.Restore(); };
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); MacCursor.Restore(); DesktopSlide.RestoreNow(); };
                 RunHealth.Start();
                 SettingsStore.Start(); // protect damaged settings and back the others up before anything reads them
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => DockLog.Error("UNHANDLED (terminating=" + e.IsTerminating + ") " + e.ExceptionObject);

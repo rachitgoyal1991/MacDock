@@ -45,7 +45,7 @@ namespace MacDock
                 if (down == wasDown) return;
                 wasDown = down;
                 if (down) startedOnDesktop = OnDesktop();
-                else if (startedOnDesktop && OnDesktop()) { startedOnDesktop = false; GestureActions.RevealDesktop(); }
+                else if (startedOnDesktop && OnDesktop()) { startedOnDesktop = false; if (SetCfg.GetBool("reveal-slide", true)) DesktopSlide.Toggle(); else GestureActions.RevealDesktop(); }
             }
             catch (Exception ex) { DockLog.Swallowed(ex); }
         }

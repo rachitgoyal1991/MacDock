@@ -42,11 +42,11 @@ namespace MacDock
                 using (GraphicsPath inside = Layered.RoundedRect(rf, radius)) g.SetClip(inside, CombineMode.Exclude);
             else
                 g.ExcludeClip(Rectangle.Inflate(rc, -2, -2) == rc ? rc : new Rectangle(rc.Left + (int)(radius * 0.3f), rc.Top + (int)(radius * 0.3f), rc.Width - (int)(radius * 0.6f), rc.Height - (int)(radius * 0.6f)));
-            for (int i = 6; i >= 1; i--)
+            for (int i = 5; i >= 1; i--) // macOS glass tiles have almost no drop shadow: just a faint lift
             {
-                RectangleF s = rf; s.Inflate(i * 1.2f, i * 1.2f); s.Offset(0, i * 1.1f);
+                RectangleF s = rf; s.Inflate(i * 1.0f, i * 1.0f); s.Offset(0, i * 0.8f);
                 using (GraphicsPath sp = Layered.RoundedRect(s, radius + i * 1.2f))
-                using (var sb = new SolidBrush(Color.FromArgb(4, 0, 0, 0)))
+                using (var sb = new SolidBrush(Color.FromArgb(Theme.Light ? 2 : 4, 0, 0, 0)))
                     g.FillPath(sb, sp);
             }
             g.Restore(st);

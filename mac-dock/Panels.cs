@@ -135,7 +135,8 @@ namespace MacDock
         readonly Font section = Typography.Text(10f, Weight.Semibold);
         readonly Font big = Typography.Display(26f, Weight.Semibold);
         readonly Font small = Typography.Caption();
-        readonly Font tileTitle = Typography.Heading();
+        readonly Font tileTitle = Typography.Text(10.75f, Weight.Semibold); // macOS: 13 pt semibold titles
+        readonly Font tileSub = Typography.Text(10f);
         readonly ImageAttributes fade = new ImageAttributes();
         readonly FrameClock clock = new FrameClock();
         readonly Stopwatch fadeWatch = Stopwatch.StartNew(); // times the menu-style fade; no blur window, the panel is opaque
@@ -321,7 +322,7 @@ namespace MacDock
             Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(rect, 64, 64), Screen.FromRectangle(rect).Bounds);
             if (cap.Width <= 0 || cap.Height <= 0) return null;
             Rectangle keep = new Rectangle(rect.Left - cap.Left, rect.Top - cap.Top, rect.Width, rect.Height);
-            using (Bitmap small = FastBlur.ShrinkScreen(cap, Math.Max(1, cap.Width / 20), Math.Max(1, cap.Height / 20)))
+            using (Bitmap small = FastBlur.ShrinkScreen(cap, Math.Max(1, cap.Width / 32), Math.Max(1, cap.Height / 32)))
             {
                 if (timed) capturedAt = openWatch == null ? 0 : openWatch.Elapsed.TotalMilliseconds;
                 Bitmap crop = FastBlur.Grow(small, cap.Width, cap.Height, keep, true);
@@ -571,7 +572,7 @@ namespace MacDock
         internal static Color TileTint(bool blurred, int boost = 0)
         {
             if (Styles.ClearWidgets && blurred) return Theme.Light ? Color.FromArgb(Math.Min(255, 62 + boost), 246, 246, 249) : Color.FromArgb(Math.Min(255, 24 + boost), 0, 0, 0); // Clear widget style
-            if (Theme.Light) return blurred ? Color.FromArgb(Math.Min(255, 150 + boost), 246, 246, 249) : Color.FromArgb(238, 242, 242, 246);
+            if (Theme.Light) return blurred ? Color.FromArgb(Math.Min(255, 132 + boost), 226, 229, 236) : Color.FromArgb(238, 242, 242, 246);
             return blurred ? Color.FromArgb(Math.Min(255, 96 + boost), 30, 30, 34) : Color.FromArgb(235, 36, 36, 40);
         }
 
@@ -590,17 +591,60 @@ namespace MacDock
                 {
                     FillBackdrop(g, rc, rf, radius, path, backdrop, backdropOrigin);
                 }
+                if (backdrop != null && !dark && rc.Width > 48 && rc.Height > 28) Lens(g, rc, rf, radius, backdrop, backdropOrigin);
                 bool blurred = backdrop != null || LiveBlur.On;
                 Color fill = !dark ? TileTint(blurred, boost) : blurred ? Color.FromArgb(Math.Min(255, LaunchpadTint.A + boost), LaunchpadTint) : Color.FromArgb(235, 30, 32, 40);
                 using (var tint = new SolidBrush(fill))
                     g.FillPath(tint, path);
+                // Liquid Glass depth: a soft light that fades out down the tile, so the glass reads as thick and curved
+                if (rc.Height > 8 && !dark)
+                    using (var sheen = new LinearGradientBrush(new RectangleF(rc.Left, rc.Top, rc.Width, rc.Height), Color.FromArgb(Theme.Light ? 70 : 34, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                    { sheen.SetBlendTriangularShape(0.0001f, 1f); g.FillPath(sheen, path); }
+                // light glass over a bright backdrop: the lower half is a touch darker, so the tile still reads as glass on white
+                if (rc.Height > 8 && !dark && Theme.Light)
+                    using (var shade = new LinearGradientBrush(new RectangleF(rc.Left, rc.Top, rc.Width, rc.Height), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(26, 40, 50, 70), LinearGradientMode.Vertical))
+                        g.FillPath(shade, path);
                 if (hot)
                     using (var hl = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
                         g.FillPath(hl, path);
                 if (GlassRim.On) GlassRim.Draw(g, rf, radius, PanelRow.Scale, true);
                 else using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255), 1f))
                     g.DrawPath(rim, path);
+                // Specular edge: light catches the top-left and bottom-right rim, the sides stay clear (Liquid Glass)
+                if (rc.Height > 8 && !dark)
+                    using (var spec = new LinearGradientBrush(new RectangleF(rc.Left, rc.Top, rc.Width, rc.Height), Color.FromArgb(Theme.Light ? 235 : 150, 255, 255, 255), Color.FromArgb(Theme.Light ? 200 : 110, 255, 255, 255), LinearGradientMode.ForwardDiagonal))
+                    {
+                        spec.InterpolationColors = new ColorBlend(4) { Positions = new[] { 0f, 0.3f, 0.7f, 1f }, Colors = new[] { Color.FromArgb(Theme.Light ? 235 : 150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(Theme.Light ? 200 : 110, 255, 255, 255) } };
+                        using (var pen = new Pen(spec, 1.2f)) g.DrawPath(pen, path);
+                    }
             }
+        }
+
+        // Liquid Glass bends what is behind it at the rim: a few thin bands along the edge show the backdrop slightly magnified
+        // about the tile centre, each faded in, so the edge looks like a thick lens without a visible seam.
+        static ImageAttributes lensFade;
+        static void Lens(Graphics g, Rectangle rc, RectangleF rf, float radius, Bitmap backdrop, Point origin)
+        {
+            if (lensFade == null) { lensFade = new ImageAttributes(); lensFade.SetColorMatrix(new ColorMatrix { Matrix33 = 0.3f }); lensFade.SetWrapMode(WrapMode.Clamp); }
+            int sx = rc.X - origin.X, sy = rc.Y - origin.Y;
+            if (sx < 0 || sy < 0 || sx + rc.Width > backdrop.Width || sy + rc.Height > backdrop.Height) return;
+            float zoom = 0.07f; // the source is 14% smaller than the tile: content moves out by up to ~7%
+            RectangleF src = new RectangleF(sx + rc.Width * zoom, sy + rc.Height * zoom, rc.Width * (1 - 2 * zoom), rc.Height * (1 - 2 * zoom));
+            GraphicsState st = g.Save();
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            for (int i = 0; i < 3; i++)
+            {
+                float depth = 3.5f * (i + 1) * PanelRow.Scale;
+                using (var ring = new GraphicsPath(FillMode.Alternate))
+                using (var outer = Layered.RoundedRect(rf, radius))
+                using (var inner = Layered.RoundedRect(RectangleF.Inflate(rf, -depth, -depth), Math.Max(1f, radius - depth)))
+                {
+                    ring.AddPath(outer, false); ring.AddPath(inner, false);
+                    g.SetClip(ring, CombineMode.Replace);
+                    g.DrawImage(backdrop, new Rectangle(rc.X, rc.Y, rc.Width, rc.Height), src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel, lensFade);
+                }
+            }
+            g.Restore(st);
         }
 
         // An anti-aliased texture fill in GDI+ costs ~20 ms per Control Center tile (over half of the first frame). The inside
@@ -675,6 +719,7 @@ namespace MacDock
             Color iconFill = Lerp(iconOff, pill ? Color.FromArgb(0, 255, 255, 255) : Color.White, t);
             float press = CcGlyphs.PressScale(r.Key ?? r.Glyph);
             using (var b = new SolidBrush(iconFill)) g.FillEllipse(b, RectangleF.Inflate(ic, ic.Width * (press - 1) / 2, ic.Height * (press - 1) / 2));
+            if (t < 0.5) using (var dr = new Pen(Color.FromArgb((int)((light ? 90 : 38) * (1 - t * 2)), 255, 255, 255), 1f)) g.DrawEllipse(dr, ic.X + .5f, ic.Y + .5f, ic.Width - 1, ic.Height - 1);
             DrawGlyph(g, r.Glyph, ic, Lerp(fg, accent, t), press);
             if (pill) fg = Lerp(fg, ink, t);
 
@@ -691,7 +736,7 @@ namespace MacDock
             using (var tb = new SolidBrush(fg))
                 DrawFit(g, title, tileTitle, tb, new Rectangle(rc.Left + tx0, ty, textW, th), left);
             using (var sb = new SolidBrush(Color.FromArgb(light ? 150 : 175, fg)))
-                DrawFit(g, sub, small, sb, new Rectangle(rc.Left + tx0, card ? rc.Bottom - Sx(32) : rc.Top + Sx(32), textW, sh), left);
+                DrawFit(g, sub, tileSub, sb, new Rectangle(rc.Left + tx0, card ? rc.Bottom - Sx(32) : rc.Top + Sx(32), textW, sh), left);
             r.ExtraRect = Rectangle.Empty;
             if (r.Extra != null && (narrow || card))
                 r.ExtraRect = card ? new Rectangle(rc.Left, ic.Bottom + Sx(8), rc.Width, rc.Bottom - ic.Bottom - Sx(8)) : Rectangle.FromLTRB(ic.Right + Sx(4), rc.Top, rc.Right, rc.Bottom);
@@ -748,7 +793,7 @@ namespace MacDock
             using (var tb = new SolidBrush(fg))
             using (var ab = new SolidBrush(Color.FromArgb(150, fg)))
             {
-                g.DrawStringAA(m != null && !string.IsNullOrEmpty(m.Title) ? m.Title : "Not Playing", tileTitle, tb, new Rectangle(tx, rc.Top + (hasArtist ? 16 : 26), tw, 22), left);
+                DrawFit(g, m != null && !string.IsNullOrEmpty(m.Title) ? m.Title : "Not Playing", tileTitle, tb, new Rectangle(tx, rc.Top + (hasArtist ? 16 : 26), tw, 22), left);
                 if (hasArtist) g.DrawStringAA(m.Artist, tileTitle, ab, new Rectangle(tx, rc.Top + 38, tw, 22), left);
             }
 
