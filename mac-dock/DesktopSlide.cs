@@ -1,7 +1,7 @@
-// Click the wallpaper beside the dock and the open windows slide down off the screen, leaving the top of each in view
+// Click the wallpaper beside the dock and the open windows on every display slide down off it, leaving the top of each in view
 // beside the dock (the owner wants them to go down; macOS sends them to the sides). Any click on the wallpaper or on those tops, or switching to one of
 // the windows (its dock icon, Alt+Tab), slides them back where they were. Nothing is minimized or hidden: the
-// windows are only moved. What is seen sliding are live pictures of them, all placed in the same frame: each app moving its own window
+// windows are only moved, maximized ones too (they stay maximized: giving that up made the apps draw themselves again). What is seen sliding are live pictures of them, all placed in the same frame: each app moving its own window
 // made them stutter and trail. The windows themselves wait below the screen meanwhile. The windows come back when MacDock exits.
 // Setting "reveal-slide" = false goes back to Windows' own Show Desktop (Win+D).
 
@@ -35,9 +35,6 @@ namespace MacDock
         [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-        [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int flags; }
-        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
-        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
 
         const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000, WS_EX_NOACTIVATE = 0x08000000, DWMWA_CLOAKED = 14;
@@ -50,24 +47,28 @@ namespace MacDock
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
 
-        sealed class Slid { public IntPtr H; public Point Home, Away, Park, SeenHome, SeenAway, Cur, From; public Size Seen; // Seen*, Cur, From: the visible frame, without the invisible border
+        sealed class Slid { public IntPtr H; public Point Home, Away, Park, SeenHome, SeenAway, Cur, From; public Size Seen; public Rectangle Area; // Seen*, Cur, From: the visible frame, without the invisible border
             public bool Zoomed; public WINDOWPLACEMENT Placed; public RECT Rect; }
 
         static readonly List<Slid> windows = new List<Slid>();
         static VsyncDriver driver;           // steps with the display, so the slide is even
         static readonly List<FrameSide> frame = new List<FrameSide>();
-        static Picture picture;              // what is seen while they move
+        static Pictures pictures;            // what is seen while they move
         static double shade, shadeFrom;      // 0 (no frame) to 1
         static IntPtr hook; static WinEventProc onFront; // held: Windows keeps only the pointer
         static volatile HashSet<IntPtr> held = new HashSet<IntPtr>();
         static readonly FrameClock clock = new FrameClock();
         static readonly object moving = new object(); // the steps run on the driver's thread: a busy dock must not hold up a frame
         static int run;                      // counts the slides, so that the end of one that was turned round is ignored
-        static double along;                 // seconds into the slide, counted in display frames so that every step is even
+        static double along, passed;         // seconds into the slide: counted in display frames so that every step is even, and as measured
+        static double tick = 1 / 60.0;       // one frame of the fastest display: the compositor runs at that rate
+        static int late;                     // frames in a row that took longer than that
+        static int hold;                     // until this tick count at most, the pictures wait for the windows to have left
         static bool toAway;                  // the windows are heading for (or at) the edge
         static double span = SlideOut;
 
         public static bool Out { get { return windows.Count > 0 && toAway; } }
+        public static bool Busy { get { return windows.Count > 0; } }
         // The window is away or on its way (any thread): nobody else may move, resize or clamp it.
         public static bool Holds(IntPtr h) { return held.Contains(h); }
 
@@ -77,28 +78,29 @@ namespace MacDock
             try
             {
                 if (windows.Count > 0) { Retarget(!toAway); return; }
-                Screen screen = Screen.FromPoint(Cursor.Position);
-                Rectangle area = screen.Bounds;
+                Rectangle clicked = Screen.FromPoint(Cursor.Position).Bounds;
                 uint me = (uint)Process.GetCurrentProcess().Id;
                 var found = new List<Slid>();
+                var full = new HashSet<Rectangle>(); // displays a full-screen window has to itself (a film, a game)
                 EnumWindows((h, l) =>
                 {
-                    Slid s = Describe(h, area, me);
+                    Slid s = Describe(h, me, full);
                     if (s != null) found.Add(s);
                     return true;
                 }, IntPtr.Zero);
+                found.RemoveAll(s => s.Area != clicked && full.Contains(s.Area));
                 if (found.Count == 0) return;
                 held = new HashSet<IntPtr>(found.ConvertAll(s => s.H));
                 windows.AddRange(found);
                 shade = 0;
-                Frame(screen);
+                Frame();
                 Watch(true);
                 Retarget(true);
             }
-            catch (Exception ex) { DockLog.Swallowed(ex); }
+            catch (Exception ex) { DockLog.Swallowed(ex); Finish(); }
         }
 
-        // Brings everything back at once (MacDock is quitting): no window may stay off screen.
+        // Brings everything back at once (MacDock is quitting, or restarting after a fault): no window may stay off screen.
         public static void RestoreNow()
         {
             try
@@ -108,14 +110,14 @@ namespace MacDock
             catch (Exception ex) { DockLog.Swallowed(ex); }
         }
 
-        static Slid Describe(IntPtr h, Rectangle area, uint me)
+        static Slid Describe(IntPtr h, uint me, HashSet<Rectangle> full)
         {
             if (!IsWindowVisible(h) || IsIconic(h) || GetWindow(h, 4) != IntPtr.Zero) return null; // 4: GW_OWNER, owned pop-ups follow their owner
             int ex = GetStyleEx(h, GWL_EXSTYLE);
             if ((ex & WS_EX_NOACTIVATE) != 0 || ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0)) return null;
             int cloaked; if (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return null;
             uint pid; GetWindowThreadProcessId(h, out pid);
-            if (pid == me) return null;
+            if (pid == me || StageManager.Elevated(pid)) return null; // Windows does not let us move an administrator's window
             var name = new StringBuilder(64); GetClassName(h, name, 64);
             string c = name.ToString();
             if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" || c == "SysListView32" || c == "SHELLDLL_DefView") return null;
@@ -123,7 +125,10 @@ namespace MacDock
             int w = r.Right - r.Left, hh = r.Bottom - r.Top;
             if (w < 120 || hh < 60) return null;
             var centre = new Point(r.Left + w / 2, r.Top + hh / 2);
-            if (!area.Contains(centre)) return null;
+            Rectangle area = Rectangle.Empty;
+            foreach (Screen on in Screen.AllScreens) if (on.Bounds.Contains(centre)) area = on.Bounds;
+            if (area.IsEmpty) return null;
+            if ((ex & 0x20) == 0 && (GetStyleEx(h, -16) & 0x00C00000) != 0x00C00000 && (GetStyleEx(h, -16) & 0x00040000) == 0 && r.Left <= area.Left && r.Top <= area.Top && r.Right >= area.Right && r.Bottom >= area.Bottom) full.Add(area); // no title bar, no sizing frame (a browser showing a film can still count as maximized)
             int middle = area.Left + area.Width / 2;
             bool left = Math.Abs(centre.X - middle) < area.Width / 50 ? !lastLeft : centre.X < middle; // centred ones take turns
             lastLeft = left;
@@ -135,16 +140,18 @@ namespace MacDock
             RECT v; // what is seen of the window: its rectangle also has an invisible resize border
             if (DwmGetWindowAttribute(h, 9, out v, 16) != 0) v = r;
             bool below = Neighbour(new Rectangle(v.Left, area.Bottom, v.Right - v.Left, hh), area); // a monitor underneath what is seen of it: to the sides instead
-            var away = !below || !(wallLeft || wallRight) ? new Point(r.Left, area.Bottom - peek) : (left ? wallLeft : wallRight) ? new Point(left ? area.Left + peek - w + (r.Right - v.Right) : area.Right - peek - (v.Left - r.Left), r.Top) : home;
-            var slid = new Slid { H = h, Home = home, Away = away, Rect = r };
+            var away = !below || !(wallLeft || wallRight) ? new Point(r.Left, area.Bottom - peek - (v.Top - r.Top)) : (left ? wallLeft : wallRight) ? new Point(left ? area.Left + peek - w + (r.Right - v.Right) : area.Right - peek - (v.Left - r.Left), r.Top) : home;
+            var slid = new Slid { H = h, Home = home, Away = away, Rect = r, Area = area };
             slid.SeenHome = slid.Cur = slid.From = new Point(v.Left, v.Top);
             slid.Seen = new Size(v.Right - v.Left, v.Bottom - v.Top);
             bool down = away.X == r.Left && away != home;
-            slid.SeenAway = down ? new Point(v.Left, away.Y) : new Point(v.Left + away.X - r.Left, v.Top); // no longer maximized, its top border is visible
-            slid.Park = down ? new Point(r.Left, area.Bottom - 1) : away; // one row stays on this monitor, so it keeps its scale
+            slid.SeenAway = new Point(v.Left + away.X - r.Left, v.Top + away.Y - r.Top);
+            slid.Park = down ? new Point(r.Left, area.Bottom - 1 - (v.Top - r.Top)) : away; // one row stays on this monitor, so it keeps its scale
             slid.Zoomed = IsZoomed(h);
             slid.Placed = new WINDOWPLACEMENT { length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)) };
             if (!GetWindowPlacement(h, ref slid.Placed)) return null;
+            // A narrow window whose invisible border reaches onto the next display: that one row would be the smaller part, and Windows would give it the other display's scale.
+            if (w < 800 && Neighbour(new Rectangle(slid.Park.X, slid.Park.Y, w, hh), area)) slid.Park = away;
             return slid;
         }
         static bool lastLeft;
@@ -163,30 +170,6 @@ namespace MacDock
             return false;
         }
 
-        // A maximized window is pinned in place by Windows: make it a normal window of the same size and place first (no activation),
-        // and put the maximized state back (with its old restore size) when it is home.
-        static void Unmaximize(Slid s)
-        {
-            if (!s.Zoomed) return;
-            WINDOWPLACEMENT p = s.Placed;
-            p.showCmd = 4; // SW_SHOWNOACTIVATE
-            // rcNormalPosition is in work-area coordinates (the strips the menu bar and dock reserve are left out)
-            var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
-            int dx = 0, dy = 0;
-            if (GetMonitorInfo(MonitorFromWindow(s.H, 2), ref mi)) { dx = mi.rcWork.Left - mi.rcMonitor.Left; dy = mi.rcWork.Top - mi.rcMonitor.Top; }
-            p.rcNormalPosition = new RECT { Left = s.Rect.Left - dx, Top = s.Rect.Top - dy, Right = s.Rect.Right - dx, Bottom = s.Rect.Bottom - dy };
-            SetWindowPlacement(s.H, ref p);
-        }
-
-        static void Remaximize(Slid s)
-        {
-            if (!s.Zoomed) return;
-            // maximize in place first (the window already fills the screen: nothing jumps), then put the old restore size back
-            ShowWindow(s.H, 3); // SW_MAXIMIZE
-            WINDOWPLACEMENT p = s.Placed;
-            SetWindowPlacement(s.H, ref p);
-        }
-
         static void Retarget(bool away)
         {
             driver.Sleep();
@@ -198,15 +181,15 @@ namespace MacDock
                 foreach (Slid s in windows) s.From = s.Cur;
                 shadeFrom = shade;
             }
-            if (picture == null) try { picture = new Picture(windows); } catch (Exception ex) { DockLog.Swallowed(ex); } // now covers the windows exactly
-            else picture.Stay();
+            bool fresh = pictures == null;
+            if (fresh) try { pictures = new Pictures(windows); } catch (Exception ex) { DockLog.Swallowed(ex); } // now covers the windows exactly
+            else pictures.Stay();
             foreach (Slid s in windows)
             {
                 if (!IsWindow(s.H) || IsIconic(s.H)) continue;
-                if (IsZoomed(s.H)) Unmaximize(s);
                 Move(s, s.Park, true);
             }
-            lock (moving) { clock.Reset(); along = 0; }
+            lock (moving) { clock.Reset(); along = passed = 0; hold = away && fresh ? Environment.TickCount + 120 : 0; }
             driver.Wake();
         }
 
@@ -218,9 +201,21 @@ namespace MacDock
                 lock (moving)
                 {
                     if (!driver.Active) return;
-                    along += driver.Frame(clock.Next());
+                    double gap = clock.Next();
+                    // A display can run slower than its fastest mode: the frame length is taken from the frames themselves.
+                    if (gap <= tick * 1.6) { late = 0; tick += (Math.Max(gap, 1 / 300.0) - tick) * 0.1; }
+                    else if (++late >= 3) { late = 0; tick = Math.Min(gap, 1 / 30.0); }
+                    // Not before the windows themselves are out from under their pictures.
+                    if (hold != 0)
+                    {
+                        if (!Parked() && unchecked(Environment.TickCount - hold) < 0) return;
+                        hold = 0;
+                    }
+                    passed += gap;
+                    double due = passed - along;
+                    along += due > tick * 2.2 ? due : Math.Max(0, tick + (due - tick) * 0.25); // even steps, with what they lag behind real time made up gradually
                     double t = Math.Min(1, along / span);
-                    double k = 0.5 * (1 - Math.Pow(1 - t, 3)) + 0.5 * t * t * (3 - 2 * t); // sets off gently, lands softly
+                    double k = 0.2 * (1 - Math.Pow(1 - t, 3)) + 0.8 * t * t * (3 - 2 * t); // sets off gently (the first frame or two can be late), lands softly
                     PopAnim.Touch(); // slow housekeeping waits
                     shade = shadeFrom + ((toAway ? 1 : 0) - shadeFrom) * k;
                     foreach (Slid s in windows)
@@ -228,7 +223,7 @@ namespace MacDock
                         Point to = toAway ? s.SeenAway : s.SeenHome;
                         s.Cur = new Point((int)Math.Round(s.From.X + (to.X - s.From.X) * k), (int)Math.Round(s.From.Y + (to.Y - s.From.Y) * k));
                     }
-                    if (picture != null) picture.Place();
+                    if (pictures != null) pictures.Place();
                     foreach (FrameSide f in frame) f.Shade(shade);
                     if (t < 1) return;
                     driver.Sleep();
@@ -239,14 +234,31 @@ namespace MacDock
             catch (Exception ex) { DockLog.Swallowed(ex); }
         }
 
+        static bool Parked()
+        {
+            foreach (Slid s in windows)
+            {
+                RECT r;
+                if (IsWindow(s.H) && !IsIconic(s.H) && GetWindowRect(s.H, out r) && (r.Left != s.Park.X || r.Top != s.Park.Y)) return false;
+            }
+            return true;
+        }
+
         static void Arrived()
         {
             try
             {
                 if (!toAway) { Finish(); return; }
                 foreach (Slid s in windows) if (IsWindow(s.H) && !IsIconic(s.H)) Move(s, s.Away, true);
-                if (picture != null) picture.LeaveWhen(windows, true);
+                if (pictures != null) pictures.LeaveWhen(windows, true);
             }
+            catch (Exception ex) { DockLog.Swallowed(ex); }
+        }
+
+        // A display came, went or changed: the places worked out before mean nothing now.
+        static void DisplaysChanged(object sender, EventArgs e)
+        {
+            try { if (frame.Count > 0) frame[0].BeginInvoke(new Action(() => { if (windows.Count > 0) Finish(); })); }
             catch (Exception ex) { DockLog.Swallowed(ex); }
         }
 
@@ -254,9 +266,11 @@ namespace MacDock
         static void Finish()
         {
             Watch(false);
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaysChanged;
+            if (driver != null) driver.Sleep();
             var back = new List<Slid>(windows);
             SendHome();
-            if (picture != null) { picture.LeaveWhen(back, false); picture = null; }
+            if (pictures != null) { pictures.LeaveWhen(back, false); pictures = null; }
             if (driver != null) { driver.Dispose(); driver = null; }
             foreach (FrameSide f in frame) f.Dispose();
             frame.Clear();
@@ -272,10 +286,17 @@ namespace MacDock
                     if (IsIconic(s.H)) // minimized meanwhile: it stays so, and opens where it was
                     {
                         WINDOWPLACEMENT p = s.Placed;
-                        p.showCmd = 7; p.flags = s.Zoomed ? 2 : 0; // SW_SHOWMINNOACTIVE, WPF_RESTORETOMAXIMIZED
+                        p.showCmd = 7; p.flags = 4 | (s.Zoomed ? 2 : 0); // SW_SHOWMINNOACTIVE; WPF_ASYNCWINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED
                         SetWindowPlacement(s.H, ref p);
                     }
-                    else { Move(s, s.Home, false); Remaximize(s); }
+                    else if (Array.Exists(Screen.AllScreens, on => on.Bounds == s.Area)) Move(s, s.Home, true); // never waiting: a hung app would keep the others away
+                    else // its display is gone or changed: Windows brings a placement that is off screen back onto one
+                    {
+                        WINDOWPLACEMENT p = s.Placed;
+                        p.flags = 4; p.showCmd = 4; // SW_SHOWNOACTIVATE
+                        SetWindowPlacement(s.H, ref p);
+                        if (s.Zoomed) { p.showCmd = 3; SetWindowPlacement(s.H, ref p); }
+                    }
                 }
                 catch (Exception ex) { DockLog.Swallowed(ex); }
             }
@@ -297,55 +318,30 @@ namespace MacDock
 
         // ---- the pictures ----
 
-        // Live pictures of the windows, over them and under the dock and menu bar. Never takes focus or clicks.
-        sealed class Picture : Form
+        // Live pictures of the windows, over them and under the dock and menu bar: one sheet for each display, since a window
+        // lying across two is seen on both. All of them come and go together.
+        sealed class Pictures
         {
-            [StructLayout(LayoutKind.Sequential)] struct Props { public int Flags; public RECT Dest, Source; public byte Opacity; public int Visible, ClientOnly; }
-            [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
-            [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr thumb);
-            [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out Size size);
-            [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref Props props);
-            [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
-
-            readonly Rectangle at;
-            readonly List<KeyValuePair<Slid, IntPtr>> thumbs = new List<KeyValuePair<Slid, IntPtr>>();
+            readonly List<Sheet> sheets = new List<Sheet>();
             readonly Timer leave = new Timer { Interval = 15 };
             List<Slid> awaited; bool awaitedAway; int since, still;
 
-            public Picture(List<Slid> windows)
+            public Pictures(List<Slid> windows)
             {
-                at = Screen.FromPoint(new Point(windows[0].SeenHome.X + windows[0].Seen.Width / 2, windows[0].SeenHome.Y + windows[0].Seen.Height / 2)).Bounds;
-                FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; Bounds = at;
                 leave.Tick += (s, e) => Leave();
-                int off = 1;
-                Native.DwmSetWindowAttribute(Handle, 3, ref off, 4); // no opening animation
-                SetLayeredWindowAttributes(Handle, 0, 255, 2);
-                for (int i = windows.Count - 1; i >= 0; i--) // front first in the list; the last registered is drawn on top
+                foreach (Screen on in Screen.AllScreens)
                 {
-                    IntPtr thumb;
-                    if (IsWindow(windows[i].H) && !IsIconic(windows[i].H) && DwmRegisterThumbnail(Handle, windows[i].H, out thumb) == 0) thumbs.Add(new KeyValuePair<Slid, IntPtr>(windows[i], thumb));
+                    Rectangle b = on.Bounds;
+                    List<Slid> here = windows.FindAll(s => Rectangle.Union(new Rectangle(s.SeenHome, s.Seen), new Rectangle(s.SeenAway, s.Seen)).IntersectsWith(b));
+                    if (here.Count > 0) sheets.Add(new Sheet(b, here));
                 }
-                Place();
-                IntPtr under = Lowest(Handle);
-                Native.SetWindowPos(Handle, under != IntPtr.Zero ? under : new IntPtr(-1), 0, 0, 0, 0, 0x0010 | 0x0002 | 0x0001 | 0x0040);
                 Native.DwmFlush(); Native.DwmFlush(); // on screen before the windows leave
             }
 
-            public void Place()
-            {
-                foreach (var t in thumbs)
-                {
-                    Size size; Slid s = t.Key;
-                    if (DwmQueryThumbnailSourceSize(t.Value, out size) != 0 || Math.Abs(size.Width - s.Seen.Width) > 24 || Math.Abs(size.Height - s.Seen.Height) > 24) size = s.Seen;
-                    int x = s.Cur.X - at.Left, y = s.Cur.Y - at.Top;
-                    var p = new Props { Flags = 1 | 4 | 8, Dest = new RECT { Left = x, Top = y, Right = x + size.Width, Bottom = y + size.Height }, Opacity = 255, Visible = 1 };
-                    DwmUpdateThumbnailProperties(t.Value, ref p);
-                }
-            }
-
+            public void Place() { foreach (Sheet s in sheets) s.Place(); }
             public void Stay() { leave.Stop(); }
 
-            // Goes once every window has taken its place underneath (a busy one gets a third of a second).
+            // They go once every window has taken its place underneath (a busy one gets a third of a second).
             public void LeaveWhen(List<Slid> windows, bool away)
             {
                 awaited = new List<Slid>(windows); awaitedAway = away; since = Environment.TickCount; still = 0;
@@ -362,8 +358,52 @@ namespace MacDock
                 }
                 still = there ? still + 1 : 0;
                 if (still < 4 && unchecked(Environment.TickCount - since) < 350) return; // a few frames to draw itself there
-                if (picture == this) picture = null;
-                Dispose();
+                if (pictures == this) pictures = null;
+                leave.Dispose();
+                foreach (Sheet s in sheets) s.Dispose();
+            }
+        }
+
+        // Never takes focus or clicks.
+        sealed class Sheet : Form
+        {
+            [StructLayout(LayoutKind.Sequential)] struct Props { public int Flags; public RECT Dest, Source; public byte Opacity; public int Visible, ClientOnly; }
+            [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
+            [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr thumb);
+            [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out Size size);
+            [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref Props props);
+            [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+
+            readonly Rectangle at;
+            readonly List<KeyValuePair<Slid, IntPtr>> thumbs = new List<KeyValuePair<Slid, IntPtr>>();
+
+            public Sheet(Rectangle at, List<Slid> windows)
+            {
+                this.at = at;
+                FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; Bounds = at;
+                int off = 1;
+                Native.DwmSetWindowAttribute(Handle, 3, ref off, 4); // no opening animation
+                SetLayeredWindowAttributes(Handle, 0, 255, 2);
+                for (int i = windows.Count - 1; i >= 0; i--) // front first in the list; the last registered is drawn on top
+                {
+                    IntPtr thumb;
+                    if (IsWindow(windows[i].H) && !IsIconic(windows[i].H) && DwmRegisterThumbnail(Handle, windows[i].H, out thumb) == 0) thumbs.Add(new KeyValuePair<Slid, IntPtr>(windows[i], thumb));
+                }
+                Place();
+                IntPtr under = Lowest(Handle);
+                Native.SetWindowPos(Handle, under != IntPtr.Zero ? under : new IntPtr(-1), at.X, at.Y, at.Width, at.Height, 0x0010 | 0x0040); // the size again: another scale may have changed it
+            }
+
+            public void Place()
+            {
+                foreach (var t in thumbs)
+                {
+                    Size size; Slid s = t.Key;
+                    if (DwmQueryThumbnailSourceSize(t.Value, out size) != 0 || Math.Abs(size.Width - s.Seen.Width) > 24 || Math.Abs(size.Height - s.Seen.Height) > 24) size = s.Seen;
+                    int x = s.Cur.X - at.Left, y = s.Cur.Y - at.Top;
+                    var p = new Props { Flags = 1 | 4 | 8, Dest = new RECT { Left = x, Top = y, Right = x + size.Width, Bottom = y + size.Height }, Opacity = 255, Visible = 1 };
+                    DwmUpdateThumbnailProperties(t.Value, ref p);
+                }
             }
 
             protected override bool ShowWithoutActivation { get { return true; } }
@@ -374,7 +414,6 @@ namespace MacDock
             {
                 if (disposing)
                 {
-                    leave.Dispose();
                     if (IsHandleCreated) ShowWindow(Handle, 0); // out of sight in one step, then the pictures are let go
                     foreach (var t in thumbs) DwmUnregisterThumbnail(t.Value);
                     thumbs.Clear();
@@ -391,7 +430,7 @@ namespace MacDock
             EnumWindows((w, l) =>
             {
                 uint pid; GetWindowThreadProcessId(w, out pid);
-                if (pid == me && w != except && IsWindowVisible(w) && (GetStyleEx(w, GWL_EXSTYLE) & 8) != 0 && !(Control.FromHandle(w) is Picture)) lowest = w;
+                if (pid == me && w != except && IsWindowVisible(w) && (GetStyleEx(w, GWL_EXSTYLE) & 8) != 0 && !(Control.FromHandle(w) is Sheet)) lowest = w;
                 return true;
             }, IntPtr.Zero);
             return lowest;
@@ -400,12 +439,18 @@ namespace MacDock
         // ---- the strip the windows' tops are seen in ----
 
         // Under the dock: a click there brings the windows back instead of pressing one of their buttons.
-        static void Frame(Screen screen)
+        static void Frame()
         {
-            Rectangle b = screen.Bounds;
-            int t = Peek(b);
-            frame.Add(new FrameSide(new Rectangle(b.Left, b.Bottom - t, b.Width, t)));
+            tick = 1;
+            foreach (Screen on in Screen.AllScreens)
+            {
+                tick = Math.Min(tick, VsyncDriver.DisplayDt(on.DeviceName));
+                Rectangle b = on.Bounds;
+                int t = Peek(b);
+                if (windows.Exists(s => s.Area == b)) frame.Add(new FrameSide(new Rectangle(b.Left, b.Bottom - t, b.Width, t)));
+            }
             driver = new VsyncDriver(frame[0], Step) { OffThread = true };
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaysChanged;
         }
 
         sealed class FrameSide : Form

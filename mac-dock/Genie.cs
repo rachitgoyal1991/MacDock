@@ -198,8 +198,7 @@ namespace MacDock
         static bool OnMinimizeButton(IntPtr hwnd, Rectangle seen, POINT p)
         {
             if (!seen.Contains(p.X, p.Y) || p.Y >= seen.Top + 80) return false;
-            int dpi = GetDpiForWindow(hwnd);
-            double s = (dpi > 0 ? dpi : 96) / 96.0;
+            double s = Dpi.Of(seen); // the display's scale: Windows enlarges a window that doesn't scale itself
             return p.Y < seen.Top + 44 * s && p.X >= seen.Right - 150 * s && p.X < seen.Right - 96 * s;
         }
 
@@ -586,7 +585,7 @@ namespace MacDock
         {
             Point p;
             if (FindIcon(hwnd, out p)) return p;
-            Rectangle s = Screen.PrimaryScreen.Bounds;
+            Rectangle s = DockForm.DockScreen.Bounds;
             return new Point(s.Left + s.Width / 2, s.Bottom - 44);
         }
 
@@ -991,6 +990,7 @@ namespace MacDock
             Disarm();
             Rectangle seen;
             if (!Genie.VisibleRect(hwnd, out seen)) return;
+            Follow(seen);
             if (DwmRegisterThumbnail(Handle, hwnd, out stand) != 0 || stand == IntPtr.Zero) { stand = IntPtr.Zero; return; }
             armed = hwnd;
             armedRect = seen;
@@ -1013,7 +1013,7 @@ namespace MacDock
             DockForm dock = DockForm.Instance;
             bool under = dock != null && dock.IsHandleCreated && (underDock || !dock.Bounds.IntersectsWith(at));
             // Only the window's own rounded rectangle belongs to the overlay (the rest of it would be black).
-            int dpi = GetDpiForWindow(hwnd), round = Native.IsZoomed(hwnd) || Native.IsIconic(hwnd) && at == Screen.PrimaryScreen.WorkingArea ? 0 : 16 * (dpi > 0 ? dpi : 96) / 96;
+            int dpi = GetDpiForWindow(hwnd), round = Native.IsZoomed(hwnd) || Native.IsIconic(hwnd) && at == Screen.FromRectangle(at).WorkingArea ? 0 : 16 * (dpi > 0 ? dpi : 96) / 96;
             int edge = underDock ? 1 : 0; // while only hovering, the window's own one pixel outline stays in view
             SetWindowRgn(Handle, CreateRoundRectRgn(at.Left - screen.Left + edge, at.Top - screen.Top + edge, at.Right - screen.Left + 1 - edge, at.Bottom - screen.Top + 1 - edge, round, round), false);
             // One native call shows and stacks it: Form.Show() costs tens of milliseconds, with nothing on screen meanwhile.
@@ -1026,6 +1026,7 @@ namespace MacDock
         {
             if (running || armed != hwnd) return;
             Unhover();
+            Follow(seen);
             armedRect = seen;
             Place(Rectangle.Intersect(seen, screen), hwnd, false);
         }
@@ -1043,7 +1044,20 @@ namespace MacDock
                 && size.cx == seen.Width && size.cy == seen.Height;
         }
 
-        public void Aim(Point icon) { target = icon; }
+        public void Aim(Point icon) { target = Reach(icon); }
+
+        // The effect plays on the display the window is on.
+        void Follow(Rectangle window)
+        {
+            Rectangle now = Screen.FromRectangle(window).Bounds;
+            if (now != screen) { screen = now; Bounds = now; }
+        }
+
+        // The dock can be on another display: then towards the nearest place on the bottom edge of this one.
+        Point Reach(Point icon)
+        {
+            return screen.Contains(icon) ? icon : new Point(Math.Max(screen.Left + 40, Math.Min(screen.Right - 40, icon.X)), screen.Bottom - 20);
+        }
         public void Go() { if (phase == 2 && shot != null && copyMs == 0) Step(); }
 
         bool Setup(IntPtr src, Rectangle restRect, Point icon, bool minimizing, out int radius)
@@ -1055,8 +1069,8 @@ namespace MacDock
             fxStyle = SetCfg.Get("genie-style") ?? "genie"; // read once per effect, not per frame
             Durations(SetCfg.Get("genie-speed"), out minimizeMs, out restoreMs);
 
-            Rectangle now = Screen.PrimaryScreen.Bounds;
-            if (now != screen) { screen = now; Bounds = now; }
+            Follow(restRect);
+            target = Reach(icon);
             since.Restart();
             frames = 0; sumMs = maxMs = gapMs = firstMs = presentMs = 0; standMs = copyMs = 0; readyAge = -1;
 
@@ -1079,7 +1093,7 @@ namespace MacDock
             // Only what is on screen can be copied from it.
             rest = Rectangle.Intersect(restRect, screen);
             if (rest.Width < 40 || rest.Height < 40) return false;
-            bool maximized = rest == Screen.PrimaryScreen.WorkingArea || rest == screen;
+            bool maximized = rest == Screen.FromRectangle(rest).WorkingArea || rest == screen;
             int dpi = GetDpiForWindow(src);
             radius = maximized ? 0 : 8 * (dpi > 0 ? dpi : 96) / 96;
             shot = null; shotFailed = false; snap = null; keepSnap = false;
@@ -1116,7 +1130,7 @@ namespace MacDock
 
         int CornerRadius(IntPtr hwnd, Rectangle area)
         {
-            if (area == Screen.PrimaryScreen.WorkingArea || area == screen) return 0; // maximized
+            if (area == Screen.FromRectangle(area).WorkingArea || area == screen) return 0; // maximized
             int dpi = GetDpiForWindow(hwnd);
             return 8 * (dpi > 0 ? dpi : 96) / 96;
         }
@@ -1188,9 +1202,10 @@ namespace MacDock
 
         public bool Pop(Bitmap picture, Rectangle at, bool open, int ms, float solid, Action covered, Action done, Point from)
         {
-            if (running || !UseGpu || !screen.Contains(at)) return false;
+            if (running || !UseGpu || !Screen.FromRectangle(at).Bounds.Contains(at)) return false;
             DropStand();
             Cloak(true);
+            Follow(at);
             DockForm dock = DockForm.Instance;
             try
             {
@@ -1238,6 +1253,7 @@ namespace MacDock
             if (running || !UseGpu || !Genie.VisibleRect(hwnd, out from)) return false;
             DropStand();
             Cloak(true);
+            Follow(from);
             from = Rectangle.Intersect(from, screen);
             if (from.Width < 40 || from.Height < 40) return false;
             Snap s = Snap.Grab(from, CornerRadius(hwnd, from), false);

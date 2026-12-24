@@ -16,7 +16,8 @@ namespace MacDock
     {
         // Screen y of the top of the reserved strip; 0 = nothing reserved.
         internal static int Top;
-        internal static Rectangle Monitor;
+        internal static Rectangle Monitor;    // the display the dock is on
+        internal static Rectangle BarMonitor; // the display the top bar is on
         // Screen y of the bottom of the top status bar; windows whose title bar sits above it are slid down (0 = off).
         internal static int BarBottom;
         static readonly List<IntPtr> lower = new List<IntPtr>();
@@ -81,11 +82,12 @@ namespace MacDock
                 Win32.RECT r;
                 if (DwmGetWindowAttribute(h, 9, out r, 16) != 0 && !Native.GetWindowRect(h, out r)) return true; // visible frame
                 int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
-                if (!mon.Contains(cx, cy)) return true;
+                bool onDock = mon.Contains(cx, cy), onBar = BarMonitor.Contains(cx, cy);
+                if (!onDock && !onBar) return true;
                 Win32.RECT wr; Native.GetWindowRect(h, out wr); // outer rect includes the invisible resize border
                 bool tall = Native.IsZoomed(h) || (wr.Top <= mon.Top + 2 && wr.Bottom >= mon.Bottom - 2);
-                if (BarBottom > 0 && !Native.IsZoomed(h) && r.Top < BarBottom && r.Bottom > BarBottom + 40) lower.Add(h);
-                if (top > 0 && r.Bottom > top + 1 && (tall || r.Top < top - 60)) fix.Add(h); // any normal window reaching into the strip (not only maximized ones)
+                if (onBar && BarBottom > 0 && !Native.IsZoomed(h) && r.Top < BarBottom && r.Bottom > BarBottom + 40) lower.Add(h);
+                if (onDock && top > 0 && r.Bottom > top + 1 && (tall || r.Top < top - 60)) fix.Add(h); // any normal window reaching into the strip (not only maximized ones)
                 else tries.Remove(h);
                 return true;
             }, IntPtr.Zero);
@@ -100,6 +102,7 @@ namespace MacDock
                     if (down > 0) Native.SetWindowPos(h, IntPtr.Zero, w.Left, w.Top + down, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x4000); // NOSIZE | NOZORDER | NOACTIVATE
                 }
 
+            if (Top != top) return; // the dock moved to another display during the scan: these were measured against the old strip
             foreach (IntPtr h in fix)
             {
                 int n; tries.TryGetValue(h, out n);
@@ -108,7 +111,7 @@ namespace MacDock
                 Win32.RECT w, vis;
                 if (!Native.GetWindowRect(h, out w)) continue;
                 if (DwmGetWindowAttribute(h, 9, out vis, 16) != 0) vis = w;
-                int over = vis.Bottom - Top;
+                int over = vis.Bottom - top;
                 if (over <= 0) continue;
                 if (!Native.IsZoomed(h) && !(w.Top <= mon.Top + 2 && w.Bottom >= mon.Bottom - 2))
                 {

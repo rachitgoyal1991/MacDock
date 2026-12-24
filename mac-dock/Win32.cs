@@ -187,6 +187,31 @@ namespace MacDock
         static volatile bool active, appInFront;
         public static bool Active { get { return active; } }
 
+        // The same for the display the dock is on, which can be another one.
+        static volatile bool overDock; static int dockStreak;
+        public static bool OverDock { get { return overDock; } }
+        // What was measured belongs to the old display; the new one was checked before the move.
+        public static void DockMoved() { dockStreak = 0; overDock = false; }
+
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        // The window at this point fills its display and has no title bar or sizing frame: a film or a game, in front or not.
+        public static bool CoveredAt(Point at)
+        {
+            IntPtr h = GetAncestor(WindowFromPoint(at), 2); // GA_ROOT
+            uint pid;
+            if (h == IntPtr.Zero || (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000 || (GetWindowLong(h, -16) & 0x00040000) != 0) return false;
+            NativeMethods.GetWindowThreadProcessId(h, out pid);
+            var cls = new StringBuilder(64);
+            NativeMethods.GetClassName(h, cls, cls.Capacity);
+            string c = cls.ToString();
+            if (pid == self || c == "Progman" || c == "WorkerW") return false;
+            Win32.RECT r;
+            Native.GetWindowRect(h, out r);
+            Rectangle b = System.Windows.Forms.Screen.FromPoint(at).Bounds;
+            return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
+        }
+
         // A normal app window is in front (not the desktop, the shell or an empty foreground): drives the dock's auto-hide.
         public static bool AppInFront { get { return appInFront; } }
 
@@ -239,7 +264,7 @@ namespace MacDock
 
         static void Sample()
         {
-            bool fs = false;
+            bool fs = false, fsDock = false;
             IntPtr fg = Win32.GetForegroundWindow();
             if (fg == IntPtr.Zero) appInFront = false;
             else
@@ -264,14 +289,19 @@ namespace MacDock
                         System.Windows.Forms.Screen scr = System.Windows.Forms.Screen.FromHandle(fg);
                         Rectangle bounds = scr.Bounds;
                         bool covers = r.Left <= bounds.Left && r.Top <= bounds.Top && r.Right >= bounds.Right && r.Bottom >= bounds.Bottom;
-                        if (covers && scr.Primary)
+                        bool onDock = scr.DeviceName == DockForm.DockScreen.DeviceName;
+                        if (covers && (scr.Primary || onDock))
                         {
                             bool framed = (GetWindowLong(fg, -16) & 0x00C00000) != 0; // WS_CAPTION
-                            fs = !(framed && IsZoomed(fg)) || Quns(fg);
+                            bool full = !(framed && IsZoomed(fg)) || Quns(fg);
+                            fs = full && scr.Primary; fsDock = full && onDock;
                         }
                     }
                 }
             }
+
+            if (fsDock == overDock) dockStreak = 0;
+            else if (++dockStreak >= 2) { dockStreak = 0; overDock = fsDock; }
 
             if (fs == active) { streak = 0; return; }
             if (++streak >= 2)

@@ -192,7 +192,13 @@ namespace MacDock
                     c = NewCard();
                     Toggle(c, "Show Dock", SetCfg.GetBool("show-dock", true), v => { SetCfg.SetBool("show-dock", v); DockForm.Instance.ApplyDockMode(); });
                     Toggle(c, "Auto-hide Dock", SetCfg.GetBool("auto-hide-dock", false), v => { SetCfg.SetBool("auto-hide-dock", v); DockForm.Instance.ApplyDockMode(); });
+                    Toggle(c, "Move Dock to the display you push the pointer down on", SetCfg.GetBool("dock-follows-pointer", true), v => SetCfg.SetBool("dock-follows-pointer", v));
                     Note("Auto-hide slides the dock away while an app is in front.");
+                    Head("Attention");
+                    c = NewCard();
+                    Toggle(c, "Show badges on app icons", SetCfg.GetBool("dock-badges", true), v => { SetCfg.SetBool("dock-badges", v); DockForm.Instance.UpdateBadges(); });
+                    Toggle(c, "Bounce an app's icon when it wants attention", SetCfg.GetBool("dock-attention", true), v => SetCfg.SetBool("dock-attention", v));
+                    Note("A number is the app's own unread count, or its notifications since you last opened it. A dot means it only asked for attention.");
                     Head("Buttons and folders");
                     c = NewCard();
                     Toggle(c, "Show Launchpad button in Dock", DockForm.Instance.LaunchpadPinned, v => DockForm.Instance.SetLaunchpadButton(v));
