@@ -28,30 +28,69 @@ namespace MacDock
         static readonly Dictionary<DeskItem, Point> away = new Dictionary<DeskItem, Point>();
 
         // EnumDisplayDevices asks the display driver and took up to 3.6 s on the UI thread while widgets were placed at start.
-        // A monitor's identity only changes with the displays, so it is asked once per screen name (forgotten when the
-        // displays change) and read ahead on a worker at start.
+        // A monitor's identity only changes with the displays, so a worker reads them all at start and after every change;
+        // the old ones serve until then.
         static readonly Dictionary<string, string> ids = new Dictionary<string, string>();
-        static bool watching;
+        static bool watching, readingIds;
+        static int idsWanted = 1, idsRead, arrangedFor; // under the lock on ids: goes up when the displays change; the change last read; and last arranged for
 
-        public static string MonitorId(Screen s) { return MonitorId(s.DeviceName); }
-        static string MonitorId(string device)
+        static string AskId(string device)
+        {
+            var d = new DisplayDevice(); d.Size = Marshal.SizeOf(typeof(DisplayDevice));
+            return EnumDisplayDevices(device, 0, ref d, 1) ? d.Id : null; // 1: the interface path, steady across restarts
+        }
+
+        // Null while a worker is still reading: Arrange fills it in then.
+        static string MonitorId(Screen s)
+        {
+            string id; lock (ids) return idsRead == idsWanted && ids.TryGetValue(s.DeviceName, out id) ? id : null;
+        }
+
+        // Reads every screen's identity on a worker, so the UI thread finds them ready.
+        public static void ReadIdsAhead()
         {
             lock (ids)
             {
-                if (!watching) { watching = true; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (o, e) => { lock (ids) ids.Clear(); }; }
-                string id; if (ids.TryGetValue(device, out id)) return id;
+                if (!watching) { watching = true; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (o, e) => { lock (ids) idsWanted++; ReadIdsAhead(); }; }
+                if (readingIds) return; // it goes round again if the displays change meanwhile
+                readingIds = true;
             }
-            var d = new DisplayDevice(); d.Size = Marshal.SizeOf(typeof(DisplayDevice));
-            string found = EnumDisplayDevices(device, 0, ref d, 1) ? d.Id : null; // 1: the interface path, steady across restarts
-            lock (ids) ids[device] = found;
-            return found;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                while (true)
+                {
+                    int want; lock (ids) want = idsWanted;
+                    var found = new Dictionary<string, string>();
+                    try
+                    {
+                        foreach (Screen s in Screen.AllScreens) found[s.DeviceName] = AskId(s.DeviceName);
+                        // one that was just plugged in may not answer yet; some never do
+                        for (int again = 0; again < 3 && found.ContainsValue(null); again++)
+                        {
+                            System.Threading.Thread.Sleep(500);
+                            foreach (string name in new List<string>(found.Keys)) if (found[name] == null) found[name] = AskId(name);
+                        }
+                    }
+                    catch (Exception ex) { Program.Log(ex); }
+                    lock (ids)
+                    {
+                        foreach (var f in found) ids[f.Key] = f.Value;
+                        idsRead = want;
+                        if (want == idsWanted) { readingIds = false; return; }
+                    }
+                }
+            });
         }
 
-        // Asks for every screen's identity on a worker, so the UI thread finds them ready.
-        public static void ReadIdsAhead()
+        // Were identities read since the widgets were last arranged?
+        static bool NewIds { get { lock (ids) return arrangedFor != idsRead; } }
+
+        // Are the identities of the screens connected now known? If not, a worker is reading them: ask again later.
+        static bool IdsReady()
         {
-            string[] names; try { names = Array.ConvertAll(Screen.AllScreens, x => x.DeviceName); } catch { return; }
-            System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (string n in names) try { MonitorId(n); } catch (Exception ex) { Program.Log(ex); } });
+            lock (ids) if (idsRead == idsWanted && Array.TrueForAll(Screen.AllScreens, s => ids.ContainsKey(s.DeviceName))) return true;
+            ReadIdsAhead();
+            return false;
         }
 
         // The widget's own monitor, or null while it is not connected.
@@ -59,7 +98,7 @@ namespace MacDock
         {
             if (!string.IsNullOrEmpty(i.Monitor))
             {
-                foreach (Screen s in Screen.AllScreens) if (MonitorId(s) == i.Monitor) return s;
+                lock (ids) foreach (Screen s in Screen.AllScreens) { string id; if (ids.TryGetValue(s.DeviceName, out id) && id == i.Monitor) return s; } // never waits
                 return null;
             }
             foreach (Screen s in Screen.AllScreens) if (s.DeviceName == i.Screen) return s;
@@ -74,6 +113,7 @@ namespace MacDock
         // After the screens change (and at start): learn identities, and give every widget without a monitor a free slot.
         static void Arrange()
         {
+            lock (ids) arrangedFor = idsRead;
             var homeless = new List<DeskItem>();
             bool learnt = false;
             foreach (DeskItem i in file.Widgets)

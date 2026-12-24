@@ -78,6 +78,7 @@ namespace MacDock
             var wait = new System.Windows.Forms.Timer { Interval = 2500 };
             wait.Tick += (s, e) =>
             {
+                if (!IdsReady()) { wait.Interval = 500; return; } // else a widget on a second monitor would count as homeless
                 wait.Dispose();
                 try { Begin(); } catch (Exception ex) { Program.Log("Desktop widgets: " + ex); }
             };
@@ -91,7 +92,7 @@ namespace MacDock
             Load();
             if (first) Seed();
             screens = ScreenKey();
-            Arrange();
+            if (IdsReady()) Arrange(); // else Tick does, once they are known
             foreach (DeskItem i in file.Widgets) Open(i, false);
             tick = new System.Windows.Forms.Timer { Interval = 250 };
             tick.Tick += (s, e) => { if (PcGame.Quiet) return; try { Tick(); } catch (Exception ex) { Program.Log("Desktop widgets: " + ex); } };
@@ -319,7 +320,7 @@ namespace MacDock
             if (ticks % 4 == 0)
             {
                 string now = ScreenKey();
-                if (now != screens) { screens = now; DeskExpand.Shut(); Arrange(); foreach (DeskWindow w in windows) w.Place(); }
+                if ((now != screens || NewIds) && IdsReady()) { screens = now; DeskExpand.Shut(); Arrange(); foreach (DeskWindow w in windows) w.Place(); }
             }
             if (Hidden) { Trigger(); return; }
             SettleAll();

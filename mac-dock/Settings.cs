@@ -1143,7 +1143,7 @@ namespace MacDock
             if (!watchingDisplays)
             {
                 watchingDisplays = true;
-                Action rebuild = () => { try { if (IsHandleCreated) BeginInvoke((Action)(() => { if (current == "sys-display") BuildPage(current); })); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
+                Action rebuild = () => { try { if (IsHandleCreated) BeginInvoke((Action)(() => { if (current == "sys-display") Reload(); })); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
                 Displays.Changed += rebuild;
                 Disposed += (s, e) => Displays.Changed -= rebuild;
             }

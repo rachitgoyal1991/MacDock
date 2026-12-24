@@ -38,7 +38,7 @@ namespace MacDock
         readonly Action step;
         readonly System.Threading.ManualResetEventSlim gate = new System.Threading.ManualResetEventSlim(false);
         volatile bool active, closing;
-        volatile float dt = DisplayDt(null);
+        volatile float dt = KnownDt(null);
         int pending;
         long busySince, stepEnd, stepBegan; // Stopwatch ticks
         long minGap; // Stopwatch ticks between steps while only slow loops run
@@ -76,32 +76,84 @@ namespace MacDock
         const bool UseVblankWait = false; // per-monitor vblank, self-checking: drops to the compositor tick (DwmFlush) for good if its timing is off
         bool vblankBad; int offRate;
         IntPtr curMon; WaitVblank wait; bool haveWait; volatile bool recheck = true; volatile string devName;
-        internal static float DisplayDt(string dev)
+        // Asks Windows for every mode of a monitor (hundreds): 60-170 ms, and over 2 s just after a monitor was plugged in.
+        // 0 if there is no answer.
+        static float AskDt(string dev)
         {
             try
             {
                 DEVMODE dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
-                float cached;
-                lock (rates) if (rates.TryGetValue(dev ?? "", out cached)) return cached;
                 if (EnumDisplaySettings(dev, -1, ref dm) && dm.dmDisplayFrequency > 1)
                 {
                     // The fastest mode the monitor offers at the resolution it is showing now.
                     int w = dm.dmPelsWidth, h = dm.dmPelsHeight, hz = dm.dmDisplayFrequency;
                     for (int i = 0; EnumDisplaySettings(dev, i, ref dm); i++)
                         if (dm.dmPelsWidth == w && dm.dmPelsHeight == h && dm.dmDisplayFrequency > hz) hz = dm.dmDisplayFrequency;
-                    lock (rates) rates[dev ?? ""] = 1f / hz;
                     return 1f / hz;
                 }
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            return 1f / 60;
+            return 0;
+        }
+        internal static Func<string, float> Ask = AskDt; // replaced by a test
+
+        sealed class Rate { public float Dt; public int Gen = -1; public bool Asking; }
+        static readonly System.Collections.Generic.Dictionary<string, Rate> rates = new System.Collections.Generic.Dictionary<string, Rate>();
+        static int displayGen;         // under the lock on rates: goes up when the displays change
+        static volatile int rateGen;   // goes up when drivers should look at their monitor's rate again
+        int seenGen;
+
+        static Rate RateOf(string dev) // under the lock on rates
+        {
+            Rate r; if (!rates.TryGetValue(dev ?? "", out r)) rates[dev ?? ""] = r = new Rate();
+            return r;
         }
 
-        static readonly System.Collections.Generic.Dictionary<string, float> rates = new System.Collections.Generic.Dictionary<string, float>();
-        static volatile int displayGen;
-        int seenGen;
+        // The time between a monitor's refreshes. May wait for the display driver: never on the UI thread.
+        internal static float DisplayDt(string dev)
+        {
+            while (true)
+            {
+                int gen; Rate r;
+                lock (rates) { r = RateOf(dev); gen = displayGen; if (r.Gen == gen) return r.Dt; }
+                float got = Ask(dev);
+                lock (rates)
+                {
+                    if (gen != displayGen) continue; // changed meanwhile: that answer is old
+                    if (got <= 0) return r.Dt > 0 ? r.Dt : 1f / 60;
+                    r.Gen = gen;
+                    if (got != r.Dt) { r.Dt = got; rateGen++; }
+                    return got;
+                }
+            }
+        }
+
+        // The same without waiting: the last rate known (60 Hz at first). A worker asks for the new one when the displays have
+        // changed, and the drivers take it over on their next step.
+        internal static float KnownDt(string dev)
+        {
+            lock (rates)
+            {
+                Rate r = RateOf(dev);
+                if (r.Gen != displayGen && !r.Asking)
+                {
+                    r.Asking = true;
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        while (true)
+                        {
+                            int gen; lock (rates) gen = displayGen;
+                            try { DisplayDt(dev); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                            lock (rates) if (gen == displayGen) { r.Asking = false; return; } // else changed again meanwhile
+                        }
+                    });
+                }
+                return r.Dt > 0 ? r.Dt : 1f / 60;
+            }
+        }
+
         // Displays or scaling changed: every driver reads its monitor's rate again on its next wake or step.
-        internal static void DisplaysChanged() { lock (rates) rates.Clear(); displayGen++; }
+        internal static void DisplaysChanged() { lock (rates) { displayGen++; rateGen++; } }
         static VsyncDriver() { try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => DisplaysChanged(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
 
         // UI thread: which monitor is the window on now? Cheap; re-run on every wake and step so a moved window re-targets.
@@ -111,12 +163,12 @@ namespace MacDock
             {
                 if (!owner.IsHandleCreated) return;
                 IntPtr m = MonitorFromWindow(owner.Handle, 2);
-                int gen = displayGen;
+                int gen = rateGen;
                 if (m == curMon && gen == seenGen) return;
                 seenGen = gen;
                 MONITORINFOEX mi = new MONITORINFOEX(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
                 if (!GetMonitorInfo(m, ref mi)) return;
-                curMon = m; devName = mi.dev; dt = DisplayDt(mi.dev); recheck = true; // refine from measured ticks if the vblank wait is unavailable
+                curMon = m; devName = mi.dev; dt = KnownDt(mi.dev); recheck = true; // refine from measured ticks if the vblank wait is unavailable
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }

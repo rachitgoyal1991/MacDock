@@ -100,6 +100,31 @@ namespace MacDock.Tests
             Assert.Equal(1920, ScreenLens.HalfWidth(3840, 4), "a display twice as wide as the main one");
         }
 
+        // A monitor that was just plugged in answers after seconds: animations keep the old rate until then.
+        [Test]
+        public static void ASlowMonitorNeverHoldsUpDrawing()
+        {
+            Func<string, float> real = VsyncDriver.Ask;
+            var answer = new System.Threading.ManualResetEvent(true); float hz = 100; int asked = 0;
+            try
+            {
+                VsyncDriver.Ask = dev => { System.Threading.Interlocked.Increment(ref asked); answer.WaitOne(10000); return 1f / hz; };
+                Assert.Equal(1f / 100, VsyncDriver.DisplayDt("test"), "asked and waited for");
+                answer.Reset(); hz = 144; asked = 0;
+                VsyncDriver.DisplaysChanged();
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 100; i++) Assert.Equal(1f / 100, VsyncDriver.KnownDt("test"), "the old rate meanwhile");
+                Assert.True(w.ElapsedMilliseconds < 1000, "without waiting");
+                w.Restart(); while (asked == 0 && w.ElapsedMilliseconds < 5000) System.Threading.Thread.Sleep(5);
+                Assert.Equal(1, asked, "one worker asks");
+                hz = 60; VsyncDriver.DisplaysChanged(); // again, before the answer
+                answer.Set();
+                w.Restart(); while (VsyncDriver.KnownDt("test") != 1f / 60 && w.ElapsedMilliseconds < 5000) System.Threading.Thread.Sleep(5);
+                Assert.Equal(1f / 60, VsyncDriver.KnownDt("test"), "then the new one");
+            }
+            finally { answer.Set(); VsyncDriver.Ask = real; }
+        }
+
         [Test]
         public static void MacCursorFilesFitWindows()
         {

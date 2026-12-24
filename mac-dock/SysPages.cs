@@ -286,8 +286,25 @@ namespace MacDock
                 SysNative.Write(gpu, "DirectXUserGlobalSettings", dx);
             });
 
-            var now = SysNative.CurrentMode();
-            var modes = SysNative.Modes();
+            // Listing the modes takes 60 ms and up to seconds just after a monitor was plugged in.
+            var known = Load<Tuple<SysNative.DEVMODE, List<SysNative.DEVMODE>>>("modes", () => Tuple.Create(SysNative.CurrentMode(), SysNative.Modes()));
+            if (known != null) ModeRows(c, known.Item1, known.Item2);
+            Win(c, "Scale", "ms-settings:display");
+            Link(c, "Color profile", "Color Management", () => SetUi.OpenTarget("colorcpl.exe"));
+            Pick(c, "Adaptive brightness (plugged in and battery)", new[] { "Off", "On" }, SetSys.Index(true, SetSys.SubVideo, "fbd9aa66-9553-4097-ba44-ed6e9d65eab8"), i => SetPower("SUB_VIDEO", "ADAPTBRIGHT", i));
+            TimeoutRow(c, "Turn display off - plugged in", SetSys.ScreenOffMinutes(true), m => SetSys.SetScreenOff(true, m));
+
+            c = Group("Multiple displays");
+            Act(c, "PC screen only", null, () => SysNative.Topology(1));
+            Act(c, "Duplicate", null, () => SysNative.Topology(2));
+            Act(c, "Extend", null, () => SysNative.Topology(4));
+            Act(c, "Second screen only", null, () => SysNative.Topology(8));
+
+            More("sys-display-sound");
+        }
+
+        void ModeRows(SetCard c, SysNative.DEVMODE now, List<SysNative.DEVMODE> modes)
+        {
             var sizes = modes.Select(m => m.dmPelsWidth + " × " + m.dmPelsHeight).Distinct().Reverse().ToArray();
             Pick(c, "Resolution (main display)", sizes, Array.IndexOf(sizes, now.dmPelsWidth + " × " + now.dmPelsHeight), i =>
             {
@@ -307,18 +324,6 @@ namespace MacDock
                 m.dmDisplayOrientation = i;
                 return TryMode(m);
             });
-            Win(c, "Scale", "ms-settings:display");
-            Link(c, "Color profile", "Color Management", () => SetUi.OpenTarget("colorcpl.exe"));
-            Pick(c, "Adaptive brightness (plugged in and battery)", new[] { "Off", "On" }, SetSys.Index(true, SetSys.SubVideo, "fbd9aa66-9553-4097-ba44-ed6e9d65eab8"), i => SetPower("SUB_VIDEO", "ADAPTBRIGHT", i));
-            TimeoutRow(c, "Turn display off - plugged in", SetSys.ScreenOffMinutes(true), m => SetSys.SetScreenOff(true, m));
-
-            c = Group("Multiple displays");
-            Act(c, "PC screen only", null, () => SysNative.Topology(1));
-            Act(c, "Duplicate", null, () => SysNative.Topology(2));
-            Act(c, "Extend", null, () => SysNative.Topology(4));
-            Act(c, "Second screen only", null, () => SysNative.Topology(8));
-
-            More("sys-display-sound");
         }
 
         void SoundPanel()
