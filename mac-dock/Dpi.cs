@@ -37,6 +37,12 @@ namespace MacDock
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return 1f;
         }
+        // Text sizes are in points, which GDI+ turns into pixels with the main screen's scaling whatever screen a window is on.
+        // This is the size to ask for so the text comes out right on a screen of this scale.
+        static readonly float system = SystemScale();
+        static float SystemScale() { using (var b = new Bitmap(1, 1)) return Math.Max(0.5f, b.HorizontalResolution / 96f); }
+        public static float Points(float points, float scale) { return points * scale / system; }
+
         public static int S(int v, float scale) { return (int)Math.Round(v * scale); }
     }
 }

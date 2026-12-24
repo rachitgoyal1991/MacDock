@@ -31,7 +31,7 @@ namespace MacDock
         static OnboardingForm open;
 
         // Bump for every release build, also when the version number stays the same: the "What's new" page shows once per value.
-        const string ReleaseBuild = "20261202.1";
+        const string ReleaseBuild = "20261224.1";
         const string SeenKey = "whatsnew-seen";
 
         // Fresh install: the whole welcome tour. After an update: only the What's New screen (WhatsNew.cs). Each at most once.

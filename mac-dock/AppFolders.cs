@@ -447,6 +447,8 @@ namespace MacDock
                 using (var fill = new SolidBrush(Color.FromArgb(250, 32, 34, 42)))
                 using (var rim = new Pen(Color.FromArgb(56, 255, 255, 255)))
                 { g.FillPath(fill, card); if (!GlassRim.Around(g, new RectangleF(0, 0, Width, Height), Px(18), 1f, Px(1000) / 1000f)) g.DrawPath(rim, card); }
+                float us = Px(1000) / 1000f;
+                Font heading = Typography.Text(Dpi.Points(10f, us), Weight.Semibold), caption = Typography.Text(Dpi.Points(9f, us));
                 var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
                 if (titleHot)
                     using (GraphicsPath tp = Layered.RoundedRect(TitleRect, Px(7)))
@@ -454,7 +456,7 @@ namespace MacDock
                 using (var white = new SolidBrush(Color.White))
                 {
                     string t = Typography.Safe(title);
-                    g.DrawStringAA(t, Typography.FontFor(Typography.Heading(), t), white, TitleRect, fmt);
+                    g.DrawStringAA(t, Typography.FontFor(heading, t), white, TitleRect, fmt);
                     for (int i = 0; i < icons.Count; i++)
                     {
                         Rectangle c = Cell(i);
@@ -464,7 +466,7 @@ namespace MacDock
                         if (icons[i] != null && !(dragging && i == press))
                             g.DrawImage(icons[i], new Rectangle(c.X + (c.Width - iconPx) / 2, c.Y + Px(7), iconPx, iconPx));
                         string s = Typography.Safe(names[i]);
-                        g.DrawStringAA(s, Typography.FontFor(Typography.Caption(), s), white, new RectangleF(c.X + Px(3), c.Y + Px(66), c.Width - Px(6), Px(20)), fmt);
+                        g.DrawStringAA(s, Typography.FontFor(caption, s), white, new RectangleF(c.X + Px(3), c.Y + Px(66), c.Width - Px(6), Px(20)), fmt);
                     }
                 }
             }

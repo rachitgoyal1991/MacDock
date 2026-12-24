@@ -30,8 +30,15 @@ namespace MacDock
 
         [DllImport("dwmapi.dll", EntryPoint = "#113")] static extern int DwmpActivateLivePreview(bool enable, IntPtr peekWnd, IntPtr topmostWnd, int type, IntPtr reserved);
 
-        const int XSize = 24;
-        const int TileW = 260, ThumbH = 150, TitleH = 30, Pad = 10, Gap = 8, Radius = 14;
+        // In pixels of the screen the card is on (UseScale); one card is laid out at a time.
+        static float us;
+        static int XSize, TileW, ThumbH, TitleH, Pad, Gap, Radius, Rise;
+        static int S(float v) { return (int)Math.Round(v * us); }
+        static void UseScale(float scale)
+        {
+            us = scale;
+            XSize = S(24); TileW = S(260); ThumbH = S(150); TitleH = S(30); Pad = S(10); Gap = S(8); Radius = S(14); Rise = S(10);
+        }
 
         sealed class Tile { public IntPtr Window, Thumb; public Rectangle Cell, Box; public string Title; public bool Minimized; }
 
@@ -40,7 +47,7 @@ namespace MacDock
         readonly Action<IntPtr> focus;
         readonly Action closed;
         readonly Func<Point, bool> keepOpen; // true while the cursor is over the dock icon this popup belongs to
-        readonly Font font = Typography.Caption();
+        readonly Font font;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly ThumbHost host;
         ThumbHost xo; Surface xs;
@@ -56,7 +63,7 @@ namespace MacDock
         bool closing;            // fading out; Close() once invisible
         IntPtr peeked; DateTime peekSince = DateTime.MaxValue; // Aero Peek of the hovered tile's window
         // Hover mode follows the Windows taskbar: these timings, a slide between icons, peek that follows the pointer.
-        const int LeaveMs = 300, GapMs = 150, SlideMs = 150, Rise = 10;
+        const int LeaveMs = 300, GapMs = 150, SlideMs = 150;
         Point home, slideFrom;                     // resting position and where the current slide started
         DateTime slideAt = DateTime.MinValue;      // MinValue = not sliding
         VsyncDriver slider;                        // one slide step per display refresh
@@ -121,6 +128,8 @@ namespace MacDock
                 tiles.Add(new Tile { Window = h, Title = sb.ToString(), Minimized = NativeMethods.IsIconic(h) });
             }
             anchor = anchorTopCenter;
+            UseScale(Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
+            font = Typography.Text(Dpi.Points(9f, us));
             Layout(false);
             full = Bounds;
 
@@ -133,7 +142,7 @@ namespace MacDock
         {
             int n = Math.Max(1, tiles.Count);
             Rectangle area = Screen.FromPoint(anchor).Bounds;
-            int perRow = Math.Max(1, Math.Min(n, (area.Width - 40 - Pad * 2 + Gap) / (TileW + Gap)));
+            int perRow = Math.Max(1, Math.Min(n, (area.Width - S(40) - Pad * 2 + Gap) / (TileW + Gap)));
             int rowsN = (n + perRow - 1) / perRow;
             int cellH = TitleH + ThumbH;
             int width = Pad * 2 + perRow * TileW + (perRow - 1) * Gap;
@@ -154,7 +163,7 @@ namespace MacDock
         // Close button: right end of the tile's title row, like the Windows taskbar preview.
         Rectangle XRect(Tile t)
         {
-            return new Rectangle(t.Cell.Right - XSize - 6, t.Cell.Top + (TitleH - XSize) / 2 + 2, XSize, XSize);
+            return new Rectangle(t.Cell.Right - XSize - S(6), t.Cell.Top + (TitleH - XSize) / 2 + S(2), XSize, XSize);
         }
 
         static void NoPeek(IntPtr h) { try { int v = 1; Native.DwmSetWindowAttribute(h, 12, ref v, 4); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } } // DWMWA_EXCLUDED_FROM_PEEK
@@ -305,7 +314,7 @@ namespace MacDock
                 IntPtr th;
                 if (t.Thumb != IntPtr.Zero && t.Box.Width > 0) // already registered: only the region changes
                 {
-                    IntPtr r0 = CreateRoundRectRgn(t.Box.Left, t.Box.Top, t.Box.Right + 1, t.Box.Bottom + 1, 10, 10);
+                    IntPtr r0 = CreateRoundRectRgn(t.Box.Left, t.Box.Top, t.Box.Right + 1, t.Box.Bottom + 1, S(10), S(10));
                     CombineRgn(region, region, r0, 2); Native.DeleteObject(r0);
                     continue;
                 }
@@ -320,7 +329,7 @@ namespace MacDock
                     opacity = 255, fVisible = 1
                 };
                 DwmUpdateThumbnailProperties(th, ref p);
-                IntPtr r = CreateRoundRectRgn(t.Box.Left, t.Box.Top, t.Box.Right + 1, t.Box.Bottom + 1, 10, 10);
+                IntPtr r = CreateRoundRectRgn(t.Box.Left, t.Box.Top, t.Box.Right + 1, t.Box.Bottom + 1, S(10), S(10));
                 CombineRgn(region, region, r, 2); // RGN_OR
                 Native.DeleteObject(r);
             }
@@ -330,7 +339,7 @@ namespace MacDock
         // Fits the window's picture inside the tile's thumbnail area, keeping its aspect ratio.
         static Rectangle Box(Tile t, int sw, int sh)
         {
-            int areaW = TileW - 20, areaH = ThumbH - 10;
+            int areaW = TileW - S(20), areaH = ThumbH - S(10);
             double s = Math.Min(Math.Min((double)areaW / sw, (double)areaH / sh), 1.0);
             int w = Math.Max(1, (int)(sw * s)), h = Math.Max(1, (int)(sh * s));
             return new Rectangle(t.Cell.Left + (TileW - w) / 2, t.Cell.Top + TitleH + (areaH - h) / 2, w, h);
@@ -449,15 +458,15 @@ namespace MacDock
                 for (int i = 0; i < tiles.Count; i++)
                 {
                     Tile t = tiles[i];
-                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(t.Cell.Left, t.Cell.Top, t.Cell.Width, t.Cell.Height), 10))
+                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(t.Cell.Left, t.Cell.Top, t.Cell.Width, t.Cell.Height), S(10)))
                     using (var b = new SolidBrush(i == hover ? hotFill : tileFill))
                         g.FillPath(b, gp);
                     if (t.Minimized && appIcon != null) // nothing to mirror while minimized: show the app icon instead
-                        g.DrawImage(appIcon, new Rectangle(t.Cell.Left + (TileW - 56) / 2, t.Cell.Top + TitleH + (ThumbH - 56) / 2, 56, 56));
-                    int tx = t.Cell.Left + 10;
-                    if (appIcon != null) { g.DrawImage(appIcon, new Rectangle(tx, t.Cell.Top + (TitleH - 16) / 2 + 2, 16, 16)); tx += 24; }
+                        g.DrawImage(appIcon, new Rectangle(t.Cell.Left + (TileW - S(56)) / 2, t.Cell.Top + TitleH + (ThumbH - S(56)) / 2, S(56), S(56)));
+                    int tx = t.Cell.Left + S(10);
+                    if (appIcon != null) { g.DrawImage(appIcon, new Rectangle(tx, t.Cell.Top + (TitleH - S(16)) / 2 + S(2), S(16), S(16))); tx += S(24); }
                     using (var tb = new SolidBrush(text))
-                        g.DrawStringAA(t.Title, font, tb, new RectangleF(tx, t.Cell.Top + 2, t.Cell.Right - tx - (i == hover && !dragMode ? XSize + 10 : 8), TitleH), fmt);
+                        g.DrawStringAA(t.Title, font, tb, new RectangleF(tx, t.Cell.Top + S(2), t.Cell.Right - tx - (i == hover && !dragMode ? XSize + S(10) : S(8)), TitleH), fmt);
                 }
             }
             surface.Present(Handle, Left, Top, (byte)curAlpha);
@@ -477,10 +486,10 @@ namespace MacDock
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 var r = new Rectangle(1, 1, XSize, XSize);
                 if (xHot)
-                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(r.Left, r.Top, r.Width, r.Height), 6))
+                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(r.Left, r.Top, r.Width, r.Height), S(6)))
                     using (var xb = new SolidBrush(Color.FromArgb(255, 232, 17, 35))) g.FillPath(xb, gp);
                 Color gc = xHot ? Color.White : (Theme.Light ? Color.FromArgb(28, 28, 30) : Color.FromArgb(240, 240, 244));
-                using (var xp = new Pen(gc, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var xp = new Pen(gc, 1.4f * us) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
                     float m = XSize * 0.33f;
                     g.DrawLine(xp, r.Left + m, r.Top + m, r.Right - m, r.Bottom - m);

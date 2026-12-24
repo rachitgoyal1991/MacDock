@@ -956,7 +956,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         string hoverMute; // an app that was just clicked shows no hover preview until the pointer leaves it
         Point speedPt; DateTime speedAt = DateTime.UtcNow; bool cursorSlow = true;
         readonly bool tFields0 = TF0(); static bool TF0() { Program.T("fields-before-font"); return true; }
-        Font labelFont = Typography.Text(9.5f, Weight.Medium);
+        Font labelFont = Typography.Text(Dpi.Points(9.5f, 1f), Weight.Medium);
         readonly bool tFields = TF();
         static bool TF() { Program.T("fields-after-font"); return true; }
         readonly Dictionary<string, Bitmap> iconCache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
@@ -1345,7 +1345,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Sc = s;
             if (FitIconSource()) { if (IsHandleCreated) BeginInvoke(new Action(RefreshIcons)); else RefreshIcons(); }
             
-            labelFont = Typography.Text(9.5f, Weight.Medium); // Point units already scale with monitor DPI; multiplying by Sc double-scaled to 19pt (61px) inside a 24px*Sc box
+            labelFont = Typography.Text(Dpi.Points(9.5f, Sc), Weight.Medium);
             if (dockReserved) UpdateReservation();
         }
 
@@ -2493,6 +2493,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             surface.Dispose();
             surface = next;
             surface.Present(Handle, to.Left, to.Top);
+            UpdateBounds(); // a layered present moves and sizes the window without telling WinForms, whose "Bounds = " is then a no-op
         }
 
         // ---------- items ----------
