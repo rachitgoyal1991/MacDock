@@ -4,13 +4,18 @@ A macOS-style desktop shell for Windows 11, written in C# (WinForms). It builds 
 
 By [@gadgetcue](https://github.com/gadgetcue) · [YouTube](https://www.youtube.com/@gadgetcue) · [Instagram](https://www.instagram.com/gadgetcue) · Telegram
 
-See the [changelog](CHANGELOG.md) for what's new in v3.4.0.
+See the [changelog](CHANGELOG.md) for what's new in v3.5.0.
 
 ![MacDock desktop: menu bar, Dynamic Island, widgets and Dock](docs/v3.4/mockups/desktop.jpg)
 
 ![Dock magnification](docs/v3.4/mockups/clip-magnify.gif)
 
 All pictures and clips are real captures of v3.4 on Windows 11, shown in a MacBook mockup.
+
+## What's new in 3.5
+- **App Switcher** on Alt+Tab, **Show Desktop** from the wallpaper beside the Dock, and **Hot Corners**.
+- **Liquid Glass** Dock and Control Center, and Mac-style mouse pointers.
+- **Two displays**: the Dock follows the pointer. Icons bounce, carry badges, and can be dragged off to remove them.
 
 ## What's new in 3.4
 - **Island timer**: a ruler to set the time, a running view and a compact dial in the pill. One timer and stopwatch shared with the desktop widgets; alert tones are off by default.

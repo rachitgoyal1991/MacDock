@@ -22,14 +22,14 @@ namespace MacDock
         // Rewrite for each release, headline features first: icon (see Symbol), tint, title, one short line.
         static readonly string[][] Items =
         {
-            new[] { "airplayaudio", "FF9F0A", "File Share", "Faster, with list, grid and stack views." },
-            new[] { "photo", "30D158", "Wallpapers", "60 time-of-day sets and 258 aerial clips." },
-            new[] { "moon-line", "7D7AFF", "StandBy", "A wallpaper style and a lock transition." },
-            new[] { "widgets-line", "32ADE6", "Timers", "One timer for the Island and widgets." },
-            new[] { "switches", "0A84FF", "Hover and press", "A soft light that follows the pointer." },
-            new[] { "launch", "BF5AF2", "Launchpad", "All Apps, Hidden, and a smoother grow." },
-            new[] { "textlines", "E8A200", "Uninstall", "Mac-style alerts for every app type." },
-            new[] { "touch", "8E8E93", "Now Playing", "Pick your music app; Play opens it." },
+            new[] { "launch", "0A84FF", "App Switcher", "Alt+Tab shows your apps in one row." },
+            new[] { "switches", "32ADE6", "Liquid Glass", "A clearer Dock and Control Center." },
+            new[] { "photo", "30D158", "Show Desktop", "Click beside the Dock; windows slide down." },
+            new[] { "touch", "BF5AF2", "Hot Corners", "Push the pointer into a corner to act." },
+            new[] { "widgets-line", "FF9F0A", "Two displays", "The Dock follows the pointer across." },
+            new[] { "reminders", "FF453A", "Badges", "Unread counts, and icons that bounce." },
+            new[] { "pill", "7D7AFF", "Drag to remove", "Pull an icon off the Dock to unpin it." },
+            new[] { "siri", "8E8E93", "Mac pointer", "Mac-style cursors, with a switch." },
         };
 
         const int BaseW = 600, BaseH = 626, RowH = 58, ListTop = 190, ListH = 6 * RowH + 22;

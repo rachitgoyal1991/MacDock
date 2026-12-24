@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.5.0 (2026-12-24)
+### New
+- App Switcher: Alt+Tab shows one row of app icons, like Command-Tab. Letting go opens the app; arrows and the pointer choose, Q quits, H hides, Esc cancels. Alt+` goes through the windows of the app in front.
+- Show Desktop: click the wallpaper beside the Dock and the windows slide down, leaving a strip in view. Clears every display; click again to bring them back.
+- Hot Corners (Settings > Dock, off by default): Mission Control, Application Windows, Desktop, Notification Center, Apps, Quick Note, screen saver, display sleep or lock.
+- Drag an icon off the Dock to remove it.
+- The Dock moves to another display when the pointer rests on that display's bottom edge.
+- App icons bounce when an app wants attention, and carry red badges with unread counts.
+- Mac-style mouse pointers while MacDock runs (Settings > Appearance > Pointer).
+
+### Improved
+- Liquid Glass look for the Dock and Control Center; Control Center tiles and text are larger.
+- Dynamic Island: even near-black glass, softer icons and smoother text.
+- Dock menu, Wi-Fi panel, switches and tabs are closer to macOS.
+- Faster opening of Control Center, Search and the Applications panel, and less background work.
+- Menu bar, Settings and Island are laid out properly on high-DPI displays.
+
+### Fixed
+- The Dock did not grow when several apps opened, so its ends were cut off.
+- Dock names, the Dock menu, window previews and folder pop-ups were half size on a display with a higher scale than the main one.
+- Reliability and security fixes across downloads, settings and File Share.
+
 ## v3.4.1 (2026-12-04)
 ### Removed
 - The support/donation QR card, from the welcome tour, What's New, Settings > About and the README.
