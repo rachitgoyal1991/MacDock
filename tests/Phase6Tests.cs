@@ -73,6 +73,33 @@ namespace MacDock.Tests
         }
 
         [Test]
+        public static void AFullDockShrinksToFit()
+        {
+            Assert.Equal(48, DockForm.FitIcons(48, 16, 20, 3, 8, 16, 1.75, 2520), "room to spare: the chosen size");
+            int last = 48;
+            for (int n = 20; n <= 90; n++)
+            {
+                int s = DockForm.FitIcons(48, 16, n, 3, 8, 16, 1.75, 1400);
+                Assert.True(s <= last && s >= 16, n + " icons: never larger than with fewer");
+                if (s > 16) Assert.True(n * s <= 1400, n + " icons of " + s + " fit");
+                last = s;
+            }
+            Assert.Equal(16, last, "down to the smallest");
+        }
+
+        [Test]
+        public static void HalvesOfAWidePictureMeet()
+        {
+            for (int w = 2561; w <= 3840; w++)
+            {
+                int half = ScreenLens.HalfWidth(w, 4);
+                Assert.True(half % 4 == 0 && 2 * (half / 4) >= w / 4, w + ": no gap between the halves");
+                Assert.True(half <= w / 2 + 4, w + ": hardly wider than half");
+            }
+            Assert.Equal(1920, ScreenLens.HalfWidth(3840, 4), "a display twice as wide as the main one");
+        }
+
+        [Test]
         public static void FanNamesAreHitWhereTheyAreDrawn()
         {
             // A name 150 x 28 ending at (300, 100), its far end raised by 17 degrees.

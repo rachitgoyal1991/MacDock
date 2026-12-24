@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.5.2 (2026-12-25)
+### New
+- A full Dock shrinks its icons until all of them fit the display, and they grow back when apps close. The size you chose stays saved.
+
+### Fixed
+- MacDock could close when a very full Dock was on a second display wider than the main one.
+
 ## v3.5.1 (2026-12-24)
 ### Improved
 - Check for Updates looks at this repository's releases (github.com/rachitgoyal1991/MacDock).

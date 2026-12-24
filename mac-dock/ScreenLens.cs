@@ -4,7 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace MacDock
 {
@@ -30,10 +33,44 @@ namespace MacDock
         bool failed, started;
         Bitmap result; int shrink;
 
+        Size most;                // the largest picture Windows can take: the main display the magnifier was made for
+        ScreenLens second;        // the right half of a wide picture
+
         // The part "area" of the screen at 1/"divisor" size, without the windows in "without"; null when it can't be had.
+        // Windows ends the whole process, past any catch, when a picture is larger than the main display: a dock across a
+        // wider second display is photographed in two halves of one size. Each half has a magnifier of its own: one that is
+        // moved and asked again at once hands over its previous picture.
         public Bitmap Copy(Rectangle area, List<IntPtr> without, int divisor)
         {
             if (failed) return null;
+            Size main = SystemInformation.PrimaryMonitorSize;
+            if (main != most) { Shut(); most = main; } // another main display: a magnifier made for it
+            if (area.Height > most.Height) return null;
+            if (area.Width <= most.Width) return Part(area, without, divisor);
+            int half = HalfWidth(area.Width, divisor);
+            if (half > most.Width) return null;
+            if (second == null) second = new ScreenLens();
+            if (second.failed) return null;
+            using (Bitmap left = Part(new Rectangle(area.Left, area.Top, half, area.Height), without, divisor))
+            using (Bitmap right = left == null ? null : second.Copy(new Rectangle(area.Right - half, area.Top, half, area.Height), without, divisor))
+            {
+                if (right == null) return null;
+                var both = new Bitmap(Math.Max(1, area.Width / divisor), left.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(both))
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy; g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(right, new Rectangle(both.Width - right.Width, 0, right.Width, right.Height), 0, 0, right.Width, right.Height, GraphicsUnit.Pixel);
+                    g.DrawImage(left, new Rectangle(0, 0, left.Width, left.Height), 0, 0, left.Width, left.Height, GraphicsUnit.Pixel);
+                }
+                return both;
+            }
+        }
+
+        // Half of "width", rounded up to whole steps of "divisor", so that the halves overlap instead of leaving a gap.
+        internal static int HalfWidth(int width, int divisor) { return (width + 2 * divisor - 1) / (2 * divisor) * divisor; }
+
+        Bitmap Part(Rectangle area, List<IntPtr> without, int divisor)
+        {
             if (view == IntPtr.Zero && !Open()) { failed = true; Close(); Program.Log("Screen lens not available: the dock keeps its plain glass"); return null; }
             if (size != area.Size)
             {
@@ -74,12 +111,15 @@ namespace MacDock
             return true;
         }
 
-        public void Close()
+        public void Close() { Shut(); failed = true; }
+
+        void Shut()
         {
+            if (second != null) { second.Close(); second = null; }
             if (host != IntPtr.Zero) DestroyWindow(host); // and the control in it
             host = view = IntPtr.Zero;
             if (started) MagUninitialize();
-            started = false; failed = true;
+            started = false; size = Size.Empty;
         }
     }
 }
