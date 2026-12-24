@@ -209,7 +209,7 @@ namespace MacDock
             }
 
             if (args.Any(a => a == "--typo-bench")) { var sw0 = Stopwatch.StartNew(); var lines = new List<string>(); Typography.Configure(AppPaths.Config); lines.Add("configure " + sw0.ElapsedMilliseconds); sw0.Restart(); Typography.Text(10f); lines.Add("text " + sw0.ElapsedMilliseconds); sw0.Restart(); Typography.Text(10f, Weight.Semibold); lines.Add("semibold " + sw0.ElapsedMilliseconds); sw0.Restart(); Typography.Text(10f, Weight.Medium); lines.Add("medium " + sw0.ElapsedMilliseconds); sw0.Restart(); var dd = new DockForm(); lines.Add("dockctor " + sw0.ElapsedMilliseconds); File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scratch", "typobench.txt"), lines); return; }
-            { int fb = Array.FindIndex(args, a => a.Equals("--fan-bench", StringComparison.OrdinalIgnoreCase)); if (fb >= 0 && fb + 1 < args.Length) { Environment.ExitCode = DownloadsFan.Bench(args[fb + 1]); return; } }
+            { int fb = Array.FindIndex(args, a => a.Equals("--fan-bench", StringComparison.OrdinalIgnoreCase)); if (fb >= 0 && fb + 1 < args.Length) { int on = 0; if (fb + 2 < args.Length) int.TryParse(args[fb + 2], out on); Environment.ExitCode = DownloadsFan.Bench(args[fb + 1], on); return; } }
 #if SELFTEST
             if (args.Any(a => a.Equals("--ls-selftest", StringComparison.OrdinalIgnoreCase))) { Environment.ExitCode = LocalSendTest.Run(args); return; }
             if (args.Any(a => a.Equals("--airdrop-selftest", StringComparison.OrdinalIgnoreCase))) { Environment.ExitCode = AirDropTest.Run(); return; }
@@ -2037,7 +2037,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             int oldHover = hoverIndex;
             bool hoverChanged = hover != hoverIndex;
             hoverIndex = hover;
-            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target)); }
+            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target), Sc); }
             // Moving straight from one icon to the next swaps the popup at once (no dwell, no gap); the old one closes
             // in the same tick the new one opens, so nothing flashes in between.
             if (dropIndex >= 0 && dropIndex < items.Count && popup == null && dragItem == null)
@@ -2704,7 +2704,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
 
 Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.AddEntryItems", swp);
             var fans = list.Where(fi => fi.Kind == Kind.Folder).Select(fi => Environment.ExpandEnvironmentVariables(fi.Target)).ToList();
-            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (string f in fans) try { DownloadsFan.Prefetch(f); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); // warm the fan caches (its folder stamp check is disk I/O)
+            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (string f in fans) try { DownloadsFan.Prefetch(f, Sc); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); // warm the fan caches (its folder stamp check is disk I/O)
             if (hoverIndex >= items.Count) hoverIndex = -1;
             refreshTimer.Interval = items.Any(i => i.LaunchStart != DateTime.MinValue || i.FocusUntil != DateTime.MinValue) ? 500 : 2000;
             FitCanvas();
@@ -3153,8 +3153,8 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 {
                     // The whole column from the icon down to the screen edge counts, so resting on the icon never closes the fan.
                     Item cur = items.FirstOrDefault(x => x.Key == dt.Key) ?? dt; Rectangle r = RectangleToScreen(Rectangle.Round(cur.Rect));
-                    r.Inflate(8, 0);
-                    r.Y -= 60; r.Height = Screen.FromPoint(sp).Bounds.Bottom - r.Y + 40;
+                    r.Inflate(Px(8), 0);
+                    r.Y -= Px(60); r.Height = Screen.FromPoint(sp).Bounds.Bottom - r.Y + Px(40);
                     return r.Contains(sp);
                 }, () => { if (preview == fan) { preview = null; lastPreviewClose = DateTime.UtcNow; } });
                 preview = fan;

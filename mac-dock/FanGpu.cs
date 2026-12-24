@@ -313,25 +313,25 @@ namespace MacDock
 
         void BuildIcon(Node n, FanItem it)
         {
-            Bitmap img = it.Thumb ?? it.Icon;
-            n.Shown = img; n.IsThumb = it.Thumb != null;
+            Bitmap thumb = ThumbOf(it), img = thumb ?? it.Icon;
+            n.Shown = img; n.IsThumb = thumb != null;
             if (img == null) return;
             if (!n.IsThumb) img = IconGlass.Of(img);
             float w = IconSize, h = IconSize;
             if (n.IsThumb)
             {
                 // Picture with its rounded corners, soft shadow and hairline, at twice the size so the hover pop stays sharp.
-                float tw = img.Width, th = img.Height; const float M = 2, S = 2;
-                w = tw + M * 2; h = th + M * 2 + 3;
-                n.Rest = n.Big = Picture((int)(w * S), (int)(h * S), g =>
+                float tw = img.Width, th = img.Height, M = S(2); const float Sharp = 2;
+                w = tw + M * 2; h = th + M * 2 + S(3);
+                n.Rest = n.Big = Picture((int)(w * Sharp), (int)(h * Sharp), g =>
                 {
-                    g.ScaleTransform(S, S);
-                    float rad = Math.Max(3f, 0.1f * Math.Max(tw, th));
+                    g.ScaleTransform(Sharp, Sharp);
+                    float rad = Math.Max(3f * us, 0.1f * Math.Max(tw, th));
                     var dst = new RectangleF(M, M, tw, th);
                     using (GraphicsPath tp = Layered.RoundedRect(dst, rad))
-                    using (GraphicsPath sp2 = Layered.RoundedRect(new RectangleF(dst.Left + 1, dst.Top + 3, tw, th), rad))
+                    using (GraphicsPath sp2 = Layered.RoundedRect(new RectangleF(dst.Left + us, dst.Top + 3 * us, tw, th), rad))
                     using (var sh = new SolidBrush(Color.FromArgb(63, 0, 0, 0)))
-                    using (var pen = new Pen(Color.FromArgb(85, 255, 255, 255)))
+                    using (var pen = new Pen(Color.FromArgb(85, 255, 255, 255), us))
                     using (var tbr = new TextureBrush(img, new Rectangle(0, 0, img.Width, img.Height)))
                     {
                         tbr.WrapMode = WrapMode.Clamp; tbr.TranslateTransform(M, M);
@@ -369,15 +369,15 @@ namespace MacDock
             double ox = origin.X - IconSize / 2.0, oy = origin.Y - IconSize / 2.0;
             return new Vector2((float)(ox + (r.Left - ox) * p + IconSize / 2.0), (float)(oy + (r.Top - oy) * p + IconSize / 2.0));
         }
-        static float SizeAt(double p, double h) { return (float)(IconSize * (0.35 + 0.65 * p) + IconSize * Grow * h); }
+        float SizeAt(double p, double h) { return (float)(IconSize * (0.35 + 0.65 * p) + IconSize * Grow * h); }
         Vector3 IconAt(Node n, int i, double p) { return new Vector3(CentreAt(i, p) - n.Half, 0); }
         float IconScale(Node n, double p, double h) { return (float)(n.IsThumb ? 1 + Grow * h : SizeAt(p, h) / IconSize); }
         Vector3 LabelAt(int i, double p, double h, LabelSprite s) // s: null in the grid; looked up once per animation, not per key frame
         {
             Vector2 c = CentreAt(i, p); float sz = SizeAt(p, h);
-            if (style == "grid") return new Vector3(c.X - 48, c.Y + sz / 2 + 3, 0);
+            if (style == "grid") return new Vector3(c.X - S(48), c.Y + sz / 2 + S(3), 0);
             float left = c.X - sz / 2, top = c.Y - sz / 2;
-            return new Vector3((float)Math.Round(left - 14 + s.X), (float)Math.Round(top + (sz - LabelH) / 2 - LabelLift(i) + LabelH / 2 + s.Y), 0);
+            return new Vector3((float)Math.Round(left - S(14) + s.X), (float)Math.Round(top + (sz - LabelH) / 2 - LabelLift(i) + LabelH / 2 + s.Y), 0);
         }
         LabelSprite Pill(int i, bool hot) { return style == "grid" ? null : Sprite(items[i], hot); }
         float LabelAlpha(double p) { double from = style == "grid" ? 0.5 : 0.55; return (float)Math.Max(0, Math.Min(1, (p - from) / (1 - from))); }
@@ -391,14 +391,14 @@ namespace MacDock
                 LabelSprite s = Sprite(it, hot);
                 return Sprite2D(n.Group, gpu.Upload(s.Pix.Bitmap), s.Pix.Width, s.Pix.Height);
             }
-            return Sprite2D(n.Group, Picture(96, 20, g =>
+            return Sprite2D(n.Group, Picture(S(96), S(20), g =>
             {
                 g.PixelOffsetMode = PixelOffsetMode.Default;
-                var lr = new Rectangle(0, 0, 96, 20);
-                if (hot) using (GraphicsPath gp = Layered.RoundedRect(lr, 6)) using (var hb = new SolidBrush(Color.FromArgb(150, 10, 110, 230))) g.FillPath(hb, gp);
+                var lr = new Rectangle(0, 0, S(96), S(20));
+                if (hot) using (GraphicsPath gp = Layered.RoundedRect(lr, S(6))) using (var hb = new SolidBrush(Color.FromArgb(150, 10, 110, 230))) g.FillPath(hb, gp);
                 using (var gf = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 using (var tb = new SolidBrush(Color.FromArgb(250, 250, 252))) g.DrawStringAA(it.Name, font, tb, lr, gf);
-            }), 96, 20);
+            }), S(96), S(20));
         }
 
         CompositionSurfaceBrush ArrowButton(bool hot, int px)
@@ -406,11 +406,11 @@ namespace MacDock
             return Picture(px, px, g =>
             {
                 g.PixelOffsetMode = PixelOffsetMode.Default;
-                int side = moreRect.Width + 4;
+                int side = moreRect.Width + S(4);
                 g.ScaleTransform(px / (float)side, px / (float)side); g.TranslateTransform(side / 2f, side / 2f);
                 var mr = new Rectangle(-moreRect.Width / 2, -moreRect.Height / 2, moreRect.Width, moreRect.Height);
                 using (var b = new SolidBrush(Color.FromArgb(hot ? 225 : 190, 70, 70, 78)))
-                using (var pen = new Pen(Color.FromArgb(70, 255, 255, 255))) { g.FillEllipse(b, mr); g.DrawEllipse(pen, mr); }
+                using (var pen = new Pen(Color.FromArgb(70, 255, 255, 255), us)) { g.FillEllipse(b, mr); g.DrawEllipse(pen, mr); }
                 float u = mr.Width / 44f;
                 using (var ap = new Pen(Color.FromArgb(235, 255, 255, 255), Math.Max(2.4f, 3.4f * u)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 {
@@ -423,7 +423,7 @@ namespace MacDock
         Vector3 MoreAt(double p)
         {
             double cx = origin.X + (moreRect.Left + moreRect.Width / 2f - origin.X) * p, cy = origin.Y + (moreRect.Top + moreRect.Height / 2f - origin.Y) * p;
-            float half = (moreRect.Width + 4) / 2f;
+            float half = (moreRect.Width + S(4)) / 2f;
             return new Vector3((float)cx - half, (float)cy - half, 0);
         }
         static float MoreScale(double p, double h) { return (float)((0.35 + 0.65 * p) * (1 + 0.34 * h)); }
@@ -436,15 +436,15 @@ namespace MacDock
             ContainerVisual root = gpu.Root;
             if (style == "grid" && items.Count > 0)
             {
-                panelNode = Sprite2D(root, Picture(panel.Width + 2, panel.Height + 2, g =>
+                panelNode = Sprite2D(root, Picture(panel.Width + S(2), panel.Height + S(2), g =>
                 {
                     g.PixelOffsetMode = PixelOffsetMode.Default;
-                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(0, 0, panel.Width, panel.Height), 18))
+                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(0, 0, panel.Width, panel.Height), S(18)))
                     {
                         using (var b = new SolidBrush(Color.FromArgb(250, 28, 28, 34))) g.FillPath(b, gp);
-                        using (var pen = new Pen(Color.FromArgb(85, 255, 255, 255))) g.DrawPath(pen, gp);
+                        using (var pen = new Pen(Color.FromArgb(85, 255, 255, 255), us)) g.DrawPath(pen, gp);
                     }
-                }), panel.Width + 2, panel.Height + 2);
+                }), panel.Width + S(2), panel.Height + S(2));
             }
             for (int i = 0; i < items.Count; i++) nodes.Add(new Node { Group = gpu.Compositor.CreateContainerVisual() });
             for (int i = items.Count - 1; i >= 0; i--) root.Children.InsertAtTop(nodes[i].Group); // near ones overlap far ones
@@ -456,22 +456,22 @@ namespace MacDock
             }
             if (!moreRect.IsEmpty && items.Count > 0)
             {
-                int side = moreRect.Width + 4;
+                int side = moreRect.Width + S(4);
                 moreRest = ArrowButton(false, side); moreBig = ArrowButton(true, (int)Math.Round(side * 1.34));
                 moreNode = Sprite2D(root, moreRest, side, side);
                 moreNode.CenterPoint = new Vector3(side / 2f, side / 2f, 0);
             }
             if (items.Count == 0 && !loading)
             {
-                emptyNode = Sprite2D(root, Picture(160, 28, g =>
+                emptyNode = Sprite2D(root, Picture(S(160), S(28), g =>
                 {
                     g.PixelOffsetMode = PixelOffsetMode.Default;
-                    var box = new RectangleF(0, 0, 160, 28);
-                    using (var b = new SolidBrush(Color.FromArgb(220, 38, 38, 42))) using (GraphicsPath gp = Layered.RoundedRect(box, 8)) g.FillPath(b, gp);
+                    var box = new RectangleF(0, 0, S(160), S(28));
+                    using (var b = new SolidBrush(Color.FromArgb(220, 38, 38, 42))) using (GraphicsPath gp = Layered.RoundedRect(box, S(8))) g.FillPath(b, gp);
                     using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center })
                     using (var tb = new SolidBrush(Color.White)) g.DrawStringAA("Folder is empty", font, tb, box, fmt);
-                }), 160, 28);
-                emptyNode.Offset = new Vector3(origin.X - 80, Height - 70, 0); emptyNode.Opacity = 1;
+                }), S(160), S(28));
+                emptyNode.Offset = new Vector3(origin.X - S(80), Height - S(70), 0); emptyNode.Opacity = 1;
             }
             Fly(gpuClosing);
             gpuBuilt = true;
@@ -550,7 +550,7 @@ namespace MacDock
             for (int i = 0; i < nodes.Count; i++)
             {
                 Node n = nodes[i];
-                if (n.Shown == (items[i].Thumb ?? items[i].Icon)) continue;
+                if (n.Shown == (ThumbOf(items[i]) ?? items[i].Icon)) continue;
                 if (Animating) { dirty = true; continue; } // swapped in once the fan-out has landed: restarting it would stutter
                 BuildIcon(n, items[i]);
 
@@ -590,11 +590,11 @@ namespace MacDock
         // "Open in Explorer", tilted like the top label, left of the arrow button.
         void BuildTip()
         {
-            int mw = TextRenderer.MeasureText("Open in Explorer", font, new Size(int.MaxValue, 100), TextFormatFlags.NoPadding).Width + 28;
+            int mw = TextRenderer.MeasureText("Open in Explorer", font, new Size(int.MaxValue, 100), TextFormatFlags.NoPadding).Width + S(28);
             double ma = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * items.Count);
             int rise = (int)(mw * Math.Sin(ma * Math.PI / 180));
-            var lr = new Rectangle(Math.Max(4, moreRect.Left - 14 - mw), Math.Max(rise + 2, moreRect.Top + (moreRect.Height - LabelH) / 2 - 10), mw, LabelH);
-            int x = lr.Left - 8, y = lr.Top - rise - 4, w = mw + 16, h = LabelH + rise + 8;
+            var lr = new Rectangle(Math.Max(S(4), moreRect.Left - S(14) - mw), Math.Max(rise + S(2), moreRect.Top + (moreRect.Height - LabelH) / 2 - S(10)), mw, LabelH);
+            int x = lr.Left - S(8), y = lr.Top - rise - S(4), w = mw + S(16), h = LabelH + rise + S(8);
             moreTip = Sprite2D(gpu.Root, Picture(w, h, g =>
             {
                 g.PixelOffsetMode = PixelOffsetMode.Default; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
@@ -624,7 +624,7 @@ namespace MacDock
                     g.FillRectangle(b, r);
                     if (style == "grid") continue;
                     int lw = LabelWidth(items[i]);
-                    var lr = new Rectangle(r.Left - lw - 14, r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH);
+                    var lr = new Rectangle(r.Left - lw - S(14), r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH);
                     GraphicsState st = g.Save();
                     float px = lr.Right, py = lr.Top + lr.Height / 2f;
                     g.TranslateTransform(px, py); g.RotateTransform((float)items[i].Angle); g.TranslateTransform(-px, -py);

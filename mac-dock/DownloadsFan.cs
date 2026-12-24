@@ -2,6 +2,7 @@
 // A layered, per-pixel-alpha window (no glass panel, like the Dock's stacks); click an item to open it.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -14,13 +15,24 @@ namespace MacDock
 {
     sealed partial class DownloadsFan : Form
     {
-        const int MaxItems = 10, IconSize = 60, Step = 66, WinW = 900, Margin = 16;
-        static readonly int LabelH = Math.Max(24, TextRenderer.MeasureText("Ay", Typography.Text(9.5f)).Height + 8);
+        const int MaxItems = 10, IconUnits = 60, StepUnits = 66, WinUnits = 900, ArrowUnits = 26; // at 100 %
+        // In pixels of the screen the fan is on. Per fan, not shared: the last one may still be closing on another screen.
+        readonly float us;
+        readonly int IconSize, Step, WinW, LabelH, CellW, GPad;
+        int S(int v) { return Dpi.S(v, us); }
+
+        // The screen's scale, or less where ten items and the arrow button would not fit above the dock (but never under 100 %).
+        internal static float ScaleFor(float dpi, Rectangle area, int bottom)
+        {
+            float tall = (bottom - area.Top) / (float)(IconUnits / 2 + 6 + MaxItems * StepUnits + ArrowUnits), wide = area.Width / (float)WinUnits;
+            return Math.Min(dpi, Math.Max(1f, Math.Min(tall, wide)));
+        }
 
         sealed class FanItem
         {
             public string Path, Name; public bool IsDir;
-            public Bitmap Icon; public Bitmap Thumb; public double Hot;
+            public Bitmap Icon; public double Hot;
+            public readonly ConcurrentDictionary<int, Bitmap> Thumbs = new ConcurrentDictionary<int, Bitmap>(); // by icon size in pixels
             public Rectangle Rect; // final icon rect (window coordinates)
             public double Angle; public string Label; public LabelSprite LabelNormal, LabelHot;   // label tilt in degrees (follows the arc, like the Dock)
         }
@@ -29,7 +41,7 @@ namespace MacDock
         readonly Func<Point, bool> keepOpen;
         readonly Action closed;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-        readonly Font font = Typography.Text(9.5f);
+        readonly Font font;
         DateTime born = DateTime.UtcNow;
         DateTime fnow = DateTime.UtcNow, lastPoll = DateTime.UtcNow; // one timestamp per frame: every item (and the hover easing) is evaluated at the same instant, so the stagger doesn't jitter
         Surface surface;
@@ -50,13 +62,14 @@ namespace MacDock
         }
 
         // Items (with their shell icons) are cached per folder and re-read only when the folder changes, so reopening is instant.
-        sealed class Loaded { public DateTime Stamp; public List<FanItem> List; public volatile bool ThumbsDone; }
+        sealed class Loaded { public DateTime Stamp; public List<FanItem> List; public readonly ConcurrentDictionary<int, bool> ThumbsDone = new ConcurrentDictionary<int, bool>(); }
         static readonly Dictionary<string, Loaded> cache = new Dictionary<string, Loaded>(StringComparer.OrdinalIgnoreCase);
         volatile List<FanItem> arrived;
         volatile bool loading;
-        const int Cols = 5, CellW = 104, GPad = 14;
-        int CellH { get { return IconSize + 34; } }
-        int StepFor { get { return style == "list" ? 64 : Step; } }
+        const int Cols = 5;
+        int CellH { get { return IconSize + S(34); } }
+        int StepFor { get { return style == "list" ? S(64) : Step; } }
+        Bitmap ThumbOf(FanItem it) { Bitmap b; return it.Thumbs.TryGetValue(IconSize, out b) ? b : null; }
 
         string folder; Loaded cur; int thumbTick;
         static readonly HashSet<string> inflight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -73,10 +86,14 @@ namespace MacDock
 
         // Reads the folder's newest items and their icons on a background thread. Called early (when the cursor nears a
         // folder icon, and at startup) so the fan usually has everything ready the moment it opens.
-        public static void Prefetch(string folder)
+        // Picture thumbnails are made for one screen scale at a time; opening on a screen with another scale adds that size.
+        public static void Prefetch(string folder, float scale)
         {
-            if (!AppInfo.Slow(folder) && Cached(folder) != null) return;
-            lock (inflight) { if (!inflight.Add(folder)) return; }
+            int px = Dpi.S(IconUnits, scale);
+            Loaded ready = AppInfo.Slow(folder) ? null : Cached(folder);
+            if (ready != null && ready.ThumbsDone.ContainsKey(px)) return;
+            string job = px + "|" + folder;
+            lock (inflight) { if (!inflight.Add(job)) return; }
             var loader = new Thread(() =>
             {
                 try
@@ -85,7 +102,7 @@ namespace MacDock
                     AppInfo.Probe(folder);
                     try { stamp = Directory.GetLastWriteTimeUtc(folder); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     Loaded old; lock (cache) cache.TryGetValue(folder, out old);
-                    if (old != null && old.Stamp == stamp) return;
+                    if (old != null && old.Stamp == stamp) { AddThumbs(old, px); return; }
                     var list = new List<FanItem>();
                     try
                     {
@@ -100,14 +117,20 @@ namespace MacDock
                     foreach (FanItem it in list) it.Icon = IconFor(it);
                     var ld = new Loaded { Stamp = stamp, List = list };
                     lock (cache) cache[folder] = ld;
-                    foreach (FanItem it in list.Where(x => !x.IsDir && IsImage(x.Path)).ToList())
-                    { try { it.Thumb = MakeThumb(it.Path); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
-                    ld.ThumbsDone = true;
+                    AddThumbs(ld, px);
                 }
-                finally { lock (inflight) inflight.Remove(folder); }
+                finally { lock (inflight) inflight.Remove(job); }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             loader.SetApartmentState(ApartmentState.STA); // shell thumbnail providers (video frames) need an STA thread
             loader.Start();
+        }
+
+        static void AddThumbs(Loaded ld, int px)
+        {
+            if (ld.ThumbsDone.ContainsKey(px)) return;
+            foreach (FanItem it in ld.List.Where(x => !x.IsDir && IsImage(x.Path)))
+            { try { Bitmap b = MakeThumb(it.Path, px); if (b != null) it.Thumbs[px] = b; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
+            ld.ThumbsDone[px] = true;
         }
 
         public DownloadsFan(string folder, Point anchorTopCenter, Func<Point, bool> keepOpen, Action closed)
@@ -117,10 +140,15 @@ namespace MacDock
             style = GetStyle();
             labelsLeft = true;
 
-            // The window is sized for a full stack up front, so it can appear before any file has been read.
-            int height = style == "grid" ? 2 * CellH + GPad * 2 + 12 : MaxItems * StepFor + IconSize + 40;
             Rectangle area = Screen.FromPoint(anchorTopCenter).WorkingArea;
-            int left = Math.Max(area.Left, Math.Min(anchorTopCenter.X - 580, area.Right - WinW));
+            us = ScaleFor(Dpi.Of(new Rectangle(anchorTopCenter, new Size(1, 1))), area, anchorTopCenter.Y);
+            IconSize = S(IconUnits); Step = S(StepUnits); WinW = S(WinUnits); CellW = S(104); GPad = S(14);
+            font = Typography.Text(Dpi.Points(9.5f, us));
+            LabelH = Math.Max(S(24), TextRenderer.MeasureText("Ay", font).Height + S(8));
+
+            // The window is sized for a full stack up front, so it can appear before any file has been read.
+            int height = style == "grid" ? 2 * CellH + GPad * 2 + S(12) : MaxItems * StepFor + IconSize + S(40);
+            int left = Math.Max(area.Left, Math.Min(anchorTopCenter.X - S(580), area.Right - WinW));
             int top = Math.Max(area.Top, anchorTopCenter.Y - height);
             Bounds = new Rectangle(left, top, WinW, anchorTopCenter.Y - top);
             height = Bounds.Height;
@@ -128,8 +156,9 @@ namespace MacDock
 
             this.folder = folder;
             Loaded hit = Cached(folder);
-            if (hit != null) { cur = hit; items.AddRange(hit.List); Layout(); if (AppInfo.Slow(folder)) Prefetch(folder); }
-            else { loading = true; Prefetch(folder); }
+            if (hit != null) { cur = hit; items.AddRange(hit.List); Layout(); }
+            else loading = true;
+            Prefetch(folder, us); // returns at once when this folder and thumbnail size are ready
 
             Log("ctor done " + ((clk.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms cached=" + (hit != null));
         }
@@ -141,7 +170,7 @@ namespace MacDock
             bool grid = style == "grid";
             int step = StepFor, rowsN = (n + Cols - 1) / Cols;
             int pw = Math.Min(Cols, n) * CellW + GPad * 2;
-            panel = new Rectangle(Math.Max(6, Math.Min(WinW - pw - 6, origin.X - pw / 2)), height - rowsN * CellH - GPad * 2 - 6, pw, rowsN * CellH + GPad * 2);
+            panel = new Rectangle(Math.Max(S(6), Math.Min(WinW - pw - S(6), origin.X - pw / 2)), height - rowsN * CellH - GPad * 2 - S(6), pw, rowsN * CellH + GPad * 2);
             for (int i = 0; i < items.Count; i++)
             {
                 items[i].Hot = 0;
@@ -150,20 +179,20 @@ namespace MacDock
                     int r = i / Cols, c = i % Cols;
                     int cx = panel.Left + GPad + c * CellW + CellW / 2;
                     int ty = panel.Bottom - GPad - (r + 1) * CellH;
-                    items[i].Rect = new Rectangle(cx - IconSize / 2, ty + 2, IconSize, IconSize);
+                    items[i].Rect = new Rectangle(cx - IconSize / 2, ty + S(2), IconSize, IconSize);
                 }
                 else
                 {
                     // Newest (index 0) sits lowest, closest to the dock; the stack bends to the right.
                     double curve = style == "list" ? 0 : 2.5;
-                    int cx = origin.X + (int)(Math.Pow(i, 1.6) * curve);
-                    cx = Math.Max(IconSize / 2 + 4, Math.Min(WinW - IconSize / 2 - 4, cx));
-                    int cy = height - IconSize / 2 - 6 - i * step;
+                    int cx = origin.X + (int)(Math.Pow(i, 1.6) * curve * us);
+                    cx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), cx));
+                    int cy = height - IconSize / 2 - S(6) - i * step;
                     items[i].Rect = new Rectangle(cx - IconSize / 2, cy - IconSize / 2, IconSize, IconSize);
                     // Labels lean along the arc: flat near the dock, tilting up toward the top (about 17 degrees at the 10th item).
                     double dx = style == "list" ? 0 : 1.6 * curve * Math.Pow(Math.Max(i, 0.01), 0.6);
                     items[i].Angle = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * i);
-                    items[i].Label = FitName(items[i].Name, (items[i].Rect.Left - 14 - 10) / Math.Cos(items[i].Angle * Math.PI / 180) - 16 - 6);
+                    items[i].Label = FitName(items[i].Name, (items[i].Rect.Left - S(24)) / Math.Cos(items[i].Angle * Math.PI / 180) - S(22));
                 }
             }
             moreRect = Rectangle.Empty;
@@ -172,9 +201,9 @@ namespace MacDock
                 // "Open in Explorer" button on the next slot above the stack (the Dock's "More in Finder" arrow circle).
                 int i = items.Count;
                 double curve = style == "list" ? 0 : 2.5;
-                int cx = Math.Max(IconSize / 2 + 4, Math.Min(WinW - IconSize / 2 - 4, origin.X + (int)(Math.Pow(i, 1.6) * curve)));
-                int cy = height - IconSize / 2 - 6 - i * step;
-                if (cy >= 26) moreRect = new Rectangle(cx - 22, cy - 22, 44, 44);
+                int cx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), origin.X + (int)(Math.Pow(i, 1.6) * curve * us)));
+                int cy = height - IconSize / 2 - S(6) - i * step;
+                if (cy >= S(ArrowUnits)) moreRect = new Rectangle(cx - S(22), cy - S(22), S(44), S(44));
             }
         }
         Rectangle moreRect; bool moreHot, pressMore; double moreGrow; // 0..1 hover growth of the arrow button, eased like the file icons
@@ -234,13 +263,13 @@ namespace MacDock
             return t.Clone(new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1), t.PixelFormat);
         }
 
-        static Bitmap MakeThumb(string path)
+        static Bitmap MakeThumb(string path, int px)
         {
             // The shell's cached thumbnail decodes outside GDI+. Decoding big images with GDI+ on this background thread held GDI+'s
             // process-wide lock for seconds and froze every dock paint (the "folder click hangs" stall).
             try
             {
-                using (Bitmap t0 = ShellIcons.LoadThumb(path, IconSize))
+                using (Bitmap t0 = ShellIcons.LoadThumb(path, px))
                 {
                     Bitmap trimmed = null;
                     try
@@ -257,7 +286,7 @@ namespace MacDock
                     try {
                     if (t != null)
                     {
-                        double sc = Math.Min((double)IconSize / t.Width, (double)IconSize / t.Height);
+                        double sc = Math.Min((double)px / t.Width, (double)px / t.Height);
                         int w = Math.Max(1, (int)(t.Width * sc)), h = Math.Max(1, (int)(t.Height * sc));
                         var o = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                         using (Graphics g = Graphics.FromImage(o)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(t, 0, 0, w, h); }
@@ -275,7 +304,7 @@ namespace MacDock
             using (var ms = new MemoryStream(raw))
             using (Image img = Image.FromStream(ms, false, false))
             {
-                double s = Math.Min((double)IconSize / img.Width, (double)IconSize / img.Height);
+                double s = Math.Min((double)px / img.Width, (double)px / img.Height);
                 int w = Math.Max(1, (int)(img.Width * s)), h = Math.Max(1, (int)(img.Height * s));
                 var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                 using (Graphics g = Graphics.FromImage(bmp))
@@ -313,13 +342,14 @@ namespace MacDock
             Rectangle r = pick == -2 ? moreRect : pick >= 0 && pick < items.Count ? items[pick].Rect : new Rectangle(-500, -500, 1, 1);
             return new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
         }
-        // `MacDock.exe --fan-bench <folder>`: opens the fan on its own for 5 s and writes frame timings to scratch\fanbench.txt.
-        public static int Bench(string folder)
+        // `MacDock.exe --fan-bench <folder> [display number]`: opens the fan on its own for 5 s and writes frame timings to scratch\fanbench.txt.
+        public static int Bench(string folder, int display)
         {
             Application.EnableVisualStyles(); benchFrames = new List<string>();
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            Prefetch(folder); for (int w = 0; w < 60 && Cached(folder) == null; w++) Thread.Sleep(50); sw.Restart();
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Screen shown = display >= 1 && display <= Screen.AllScreens.Length ? Screen.AllScreens[display - 1] : Screen.PrimaryScreen;
+            Prefetch(folder, Dpi.Of(shown)); for (int w = 0; w < 60 && Cached(folder) == null; w++) Thread.Sleep(50); sw.Restart();
+            Rectangle wa = shown.WorkingArea;
             var f = new DownloadsFan(folder, new Point(wa.Left + wa.Width / 2, wa.Bottom - 10), p => true, () => { });
             f.Pinned = true;
             long maxGap = 0, lastTick = 0; var gapClock = System.Diagnostics.Stopwatch.StartNew();
@@ -329,7 +359,7 @@ namespace MacDock
             end.Tick += (s, e) =>
             {
                 end.Stop(); probe.Stop();
-                string r = "items=" + f.items.Count + " frames=" + f.drawN + " avg=" + (f.drawN > 0 ? f.drawSum / f.drawN : 0).ToString("0.0") + "ms max=" + f.drawMax.ToString("0.0") + "ms uiMaxGap=" + maxGap + "ms total=" + sw.ElapsedMilliseconds + "ms";
+                string r = "scale=" + f.us + " icon=" + f.IconSize + " items=" + f.items.Count + " frames=" + f.drawN + " avg=" + (f.drawN > 0 ? f.drawSum / f.drawN : 0).ToString("0.0") + "ms max=" + f.drawMax.ToString("0.0") + "ms uiMaxGap=" + maxGap + "ms total=" + sw.ElapsedMilliseconds + "ms";
                 try { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scratch", "fanbench.txt"), r + Environment.NewLine + string.Join(Environment.NewLine, benchFrames.Take(60))); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 f.Close(); var bye = new System.Windows.Forms.Timer { Interval = 600 }; bye.Tick += (s2, e2) => { bye.Stop(); Application.ExitThread(); }; bye.Start();
             };
@@ -420,7 +450,7 @@ namespace MacDock
             { double mt = moreHot ? 1 : 0, md = mt - moreGrow; if (Math.Abs(md) > 0.01) { moreGrow += md * ease; dirty = true; } else moreGrow = mt; }
 
             bool near = keepOpen(sp) || idx >= 0 || moreHot || Animating;
-            if (!near && items.Any((it) => Rectangle.Inflate(HitRect(items.IndexOf(it)), 6, 6).Contains(c))) near = true;
+            if (!near && items.Any((it) => Rectangle.Inflate(HitRect(items.IndexOf(it)), S(6), S(6)).Contains(c))) near = true;
             if (!near && !Pinned)
             {
                 if (leftSince == DateTime.MaxValue) leftSince = DateTime.UtcNow;
@@ -438,7 +468,7 @@ namespace MacDock
                 else if (moreHot) { pressMore = true; pressIdx = -1; }
                 else { pressIdx = -1; if (!Pinned && !keepOpen(sp)) { Close(); return; } }
             }
-            else if (down && pressIdx >= 0 && (Math.Abs(sp.X - pressPt.X) > 6 || Math.Abs(sp.Y - pressPt.Y) > 6))
+            else if (down && pressIdx >= 0 && (Math.Abs(sp.X - pressPt.X) > S(6) || Math.Abs(sp.Y - pressPt.Y) > S(6)))
             {
                 // Dragging an item out: drop it on the Recycle Bin icon, Explorer, the desktop...
                 string path = items[pressIdx].Path;
@@ -464,7 +494,7 @@ namespace MacDock
             if (loading) { Loaded ld = Cached(folder); if (ld != null) { cur = ld; arrived = ld.List; } }
             var got = arrived;
             if (got != null) { Log("items arrived +" + ((clk.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms"); arrived = null; if (cur == null) cur = Cached(folder); items.AddRange(got); Layout(); PrepareLabels(); loading = false; born = DateTime.UtcNow; hover = -1; dirty = true; }
-            if (cur != null && !cur.ThumbsDone && (++thumbTick % 6) == 0) dirty = true; // thumbnails are still arriving
+            if (cur != null && !cur.ThumbsDone.ContainsKey(IconSize) && (++thumbTick % 6) == 0) dirty = true; // thumbnails are still arriving
             if (dirty || Animating) Draw();
         }
 
@@ -477,7 +507,7 @@ namespace MacDock
         {
             string dn = Typography.Safe(Display(it)); int lw = LabelWidth(it);
             float ang = (float)(labelsLeft ? it.Angle : -it.Angle);
-            string key = dn + "|" + lw + "|" + ang + "|" + labelsLeft;
+            string key = us + "|" + dn + "|" + lw + "|" + ang + "|" + labelsLeft;
             LabelSprite s = hot ? it.LabelHot : it.LabelNormal;
             if (s != null && s.Key == key) return s;
             if (s != null) s.Pix.Dispose();
@@ -492,8 +522,8 @@ namespace MacDock
                 g.TranslateTransform(-x, -y); g.RotateTransform(ang);
                 using (GraphicsPath gp = Layered.RoundedRect(lr, LabelH / 2f))
                 using (var b = new SolidBrush(Color.FromArgb(hot ? 215 : 190, hot ? 52 : 30, hot ? 52 : 30, hot ? 58 : 34)))
-                using (var rim = new Pen(Color.FromArgb(55, 255, 255, 255), 1f))
-                { g.FillPath(b, gp); if (!GlassRim.Around(g, lr, LabelH / 2f)) g.DrawPath(rim, gp); }
+                using (var rim = new Pen(Color.FromArgb(55, 255, 255, 255), us))
+                { g.FillPath(b, gp); if (!GlassRim.Around(g, lr, LabelH / 2f, 1f, us)) g.DrawPath(rim, gp); }
                 using (var tb = new SolidBrush(Color.FromArgb(250, 250, 252)))
                 using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center, Trimming = StringTrimming.None, FormatFlags = StringFormatFlags.NoWrap })
                     g.DrawStringAA(dn, Typography.FontFor(font, dn), tb, lr, fmt);
@@ -518,10 +548,10 @@ namespace MacDock
         Rectangle HitRect(int i)
         {
             Rectangle r = items[i].Rect;
-            if (style == "grid") return new Rectangle(r.Left - 22, r.Top - 4, r.Width + 44, r.Height + 28);
+            if (style == "grid") return new Rectangle(r.Left - S(22), r.Top - S(4), r.Width + S(44), r.Height + S(28));
             int lw = LabelWidth(items[i]);
-            return labelsLeft ? Rectangle.Union(r, new Rectangle(r.Left - lw - 12, r.Top + (r.Height - LabelH) / 2, lw + 12, LabelH))
-                              : Rectangle.Union(r, new Rectangle(r.Right, r.Top + (r.Height - LabelH) / 2, lw + 12, LabelH));
+            return labelsLeft ? Rectangle.Union(r, new Rectangle(r.Left - lw - S(12), r.Top + (r.Height - LabelH) / 2, lw + S(12), LabelH))
+                              : Rectangle.Union(r, new Rectangle(r.Right, r.Top + (r.Height - LabelH) / 2, lw + S(12), LabelH));
         }
 
         // In the reference each label sits a little above its item's centre, more so up the arc (about 2 px at the bottom to 18 px at the top for a 58 px item).
@@ -542,7 +572,7 @@ namespace MacDock
 
         int LabelWidth(FanItem it)
         {
-            return TextRenderer.MeasureText(Display(it), font).Width + Math.Max(18, LabelH - 2);
+            return TextRenderer.MeasureText(Display(it), font).Width + Math.Max(S(18), LabelH - S(2));
         }
 
         DateTime closeStart = DateTime.MinValue; bool closeDone;
@@ -581,7 +611,7 @@ namespace MacDock
             menu = new MenuPopup(list, at, 0, () => { menuOpen = false; if (!IsDisposed && !Pinned) BeginInvoke((Action)(() => Close())); });
             menu.launchpadGlass = true;
             Rectangle area = Screen.FromPoint(at).Bounds;
-            menu.Top = Math.Max(area.Top + 4, at.Y - menu.Height - 8);
+            menu.Top = Math.Max(area.Top + S(4), at.Y - menu.Height - S(8));
             menu.Show();
             // Force the menu above the fan inside the topmost band.
             Action raise = () => { try { if (!menu.IsDisposed && menu.IsHandleCreated) Native.SetWindowPos(menu.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
@@ -626,10 +656,10 @@ namespace MacDock
                     // The panel grows out of the dock icon.
                     float k = (float)(0.2 + 0.8 * Math.Min(1, pp));
                     var pr2 = new RectangleF(origin.X + (panel.Left - origin.X) * k, panel.Bottom - panel.Height * k, panel.Width * k, panel.Height * k);
-                    using (GraphicsPath gp = Layered.RoundedRect(pr2, 18))
+                    using (GraphicsPath gp = Layered.RoundedRect(pr2, S(18)))
                     {
                         using (var b = new SolidBrush(Color.FromArgb(pa * 250 / 255, 28, 28, 34))) g.FillPath(b, gp);
-                        using (var pen = new Pen(Color.FromArgb(pa / 3, 255, 255, 255))) g.DrawPath(pen, gp);
+                        using (var pen = new Pen(Color.FromArgb(pa / 3, 255, 255, 255), us)) g.DrawPath(pen, gp);
                     }
                 }
                 for (int n = items.Count - 1; n >= 0; n--) // far ones first so near ones overlap them; hovered one is drawn last (on top)
@@ -648,11 +678,11 @@ namespace MacDock
                     Rectangle r = Rectangle.Round(rf);
                     int alpha = (int)(255 * Math.Min(1, pr * 1.6));
 
-                    Bitmap img = it.Thumb ?? IconGlass.Of(it.Icon);
+                    Bitmap thumb = ThumbOf(it), img = thumb ?? IconGlass.Of(it.Icon);
                     if (img != null)
                     {
                         RectangleF dst = rf;
-                        if (it.Thumb != null) { float tw = it.Thumb.Width * pop, th = it.Thumb.Height * pop; dst = new RectangleF(rf.Left + (rf.Width - tw) / 2f, rf.Top + (rf.Height - th) / 2f, tw, th); } // picture thumbnails pop on hover like the icons
+                        if (thumb != null) { float tw = thumb.Width * pop, th = thumb.Height * pop; dst = new RectangleF(rf.Left + (rf.Width - tw) / 2f, rf.Top + (rf.Height - th) / 2f, tw, th); } // picture thumbnails pop on hover like the icons
                         var rotSaved = g.Save();
                         double rot = style == "fan" ? it.Angle * 0.6 : 0; // thumbnails lean a few degrees like the Dock's, following the arc
                         if (rot != 0) { g.TranslateTransform(dst.Left + dst.Width / 2f, dst.Top + dst.Height / 2f); g.RotateTransform((float)rot); g.TranslateTransform(-(dst.Left + dst.Width / 2f), -(dst.Top + dst.Height / 2f)); }
@@ -660,13 +690,13 @@ namespace MacDock
                         {
                             var cm = new System.Drawing.Imaging.ColorMatrix { Matrix33 = alpha / 255f };
                             if (alpha < 255) ia.SetColorMatrix(cm); // the colour matrix costs time; opaque needs none
-                            if (it.Thumb != null)
+                            if (thumb != null)
                             {
-                                float rad = Math.Max(3f, 0.1f * Math.Max(dst.Width, dst.Height));
+                                float rad = Math.Max(3f * us, 0.1f * Math.Max(dst.Width, dst.Height));
                                 using (GraphicsPath tp = Layered.RoundedRect(new RectangleF(dst.Left, dst.Top, dst.Width, dst.Height), rad))
-                                using (GraphicsPath sp2 = Layered.RoundedRect(new RectangleF(dst.Left + 1, dst.Top + 3, dst.Width, dst.Height), rad))
+                                using (GraphicsPath sp2 = Layered.RoundedRect(new RectangleF(dst.Left + us, dst.Top + 3 * us, dst.Width, dst.Height), rad))
                                 using (var sh = new SolidBrush(Color.FromArgb(alpha / 4, 0, 0, 0)))
-                                using (var pen = new Pen(Color.FromArgb(alpha / 3, 255, 255, 255)))
+                                using (var pen = new Pen(Color.FromArgb(alpha / 3, 255, 255, 255), us))
                                 using (var tbr = new TextureBrush(img, new Rectangle(0, 0, img.Width, img.Height), ia))
                                 {
                                     tbr.WrapMode = WrapMode.Clamp;
@@ -685,9 +715,9 @@ namespace MacDock
                         {
                             int la = (int)(255 * Math.Min(1, (pr - 0.5) / 0.5));
                             var gf = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                            var lr = new Rectangle(r.Left + r.Width / 2 - 48, r.Bottom + 3, 96, 20);
+                            var lr = new Rectangle(r.Left + r.Width / 2 - S(48), r.Bottom + S(3), S(96), S(20));
                             if (hot)
-                                using (GraphicsPath gp = Layered.RoundedRect(lr, 6))
+                                using (GraphicsPath gp = Layered.RoundedRect(lr, S(6)))
                                 using (var hb = new SolidBrush(Color.FromArgb(la * 150 / 255, 10, 110, 230))) g.FillPath(hb, gp);
                             using (var tb = new SolidBrush(Color.FromArgb(la, 250, 250, 252)))
                                 g.DrawStringAA(it.Name, font, tb, lr, gf);
@@ -697,8 +727,8 @@ namespace MacDock
                     {
                         int lw = LabelWidth(it);
                         int la = (int)(255 * Math.Min(1, (pr - 0.55) / 0.45));
-                        Rectangle lr = labelsLeft ? new Rectangle(r.Left - lw - 14, r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH)
-                                                  : new Rectangle(r.Right + 10, r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH);
+                        Rectangle lr = labelsLeft ? new Rectangle(r.Left - lw - S(14), r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH)
+                                                  : new Rectangle(r.Right + S(10), r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH);
                         // Lean along the arc, turning about the label's end next to the icon.
                         LabelSprite sp = Sprite(it, hot);
                         sp.Pix.BlendOnto(surface, g, (labelsLeft ? lr.Right : lr.Left) + sp.X, lr.Top + LabelH / 2 + sp.Y, (byte)la);
@@ -717,7 +747,7 @@ namespace MacDock
                         g.TranslateTransform(mcx, mcy); g.ScaleTransform(ms, ms);
                         var mr = new Rectangle(-moreRect.Width / 2, -moreRect.Height / 2, moreRect.Width, moreRect.Height);
                         using (var b = new SolidBrush(Color.FromArgb((moreHot ? 225 : 190) * mal / 255, 70, 70, 78)))
-                        using (var pen = new Pen(Color.FromArgb(70 * mal / 255, 255, 255, 255)))
+                        using (var pen = new Pen(Color.FromArgb(70 * mal / 255, 255, 255, 255), us))
                         { g.FillEllipse(b, mr); g.DrawEllipse(pen, mr); }
                         // Vector arrow: creating a "Segoe UI Symbol" Font for the glyph took ~6.6 s on this machine (GDI+ font lookup) on every
                         // fan open, freezing the dock on each folder click. A drawn path costs nothing.
@@ -733,10 +763,10 @@ namespace MacDock
                     }
                     if (moreHot)
                     {
-                        int mw = TextRenderer.MeasureText("Open in Explorer", font, new Size(int.MaxValue, 100), TextFormatFlags.NoPadding).Width + 28;
+                        int mw = TextRenderer.MeasureText("Open in Explorer", font, new Size(int.MaxValue, 100), TextFormatFlags.NoPadding).Width + S(28);
                         double ma = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * items.Count);
                         int rise = (int)(mw * Math.Sin(ma * Math.PI / 180)); // how far the tilt lifts the pill's left end
-                        var lr = new Rectangle(Math.Max(4, moreRect.Left - 14 - mw), Math.Max(rise + 2, moreRect.Top + (moreRect.Height - LabelH) / 2 - 10), mw, LabelH); // left of the button, nudged up clear of the top file label
+                        var lr = new Rectangle(Math.Max(S(4), moreRect.Left - S(14) - mw), Math.Max(rise + S(2), moreRect.Top + (moreRect.Height - LabelH) / 2 - S(10)), mw, LabelH); // left of the button, nudged up clear of the top file label
                         var ms = g.Save();
                         float mpx = lr.Right, mpy = lr.Top + lr.Height / 2f;
                         g.TranslateTransform(mpx, mpy); g.RotateTransform((float)ma); g.TranslateTransform(-mpx, -mpy);
@@ -749,10 +779,10 @@ namespace MacDock
                 if (items.Count == 0 && !loading)
                 {
                     using (var b = new SolidBrush(Color.FromArgb(220, 38, 38, 42)))
-                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(origin.X - 80, Height - 70, 160, 28), 8))
+                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(origin.X - S(80), Height - S(70), S(160), S(28)), S(8)))
                         g.FillPath(b, gp);
                     using (var tb = new SolidBrush(Color.White))
-                        g.DrawStringAA("Folder is empty", font, tb, new RectangleF(origin.X - 80, Height - 70, 160, 28), fmt);
+                        g.DrawStringAA("Folder is empty", font, tb, new RectangleF(origin.X - S(80), Height - S(70), S(160), S(28)), fmt);
                 }
             }
             Program.Mark = "fan-present"; long te = clk.ElapsedTicks; surface.Present(Handle, Left, Top, 255); Program.Mark = "fan-idle";

@@ -56,5 +56,15 @@ namespace MacDock.Tests
             Assert.Equal(2, HotCorners.CornerAt(new System.Drawing.Point(2560, 1527), two), "below the neighbour the pointer stops");
             Assert.Equal(3, HotCorners.CornerAt(new System.Drawing.Point(5439, 1527), two), "outer corner of the second display");
         }
+
+        [Test]
+        public static void FanTakesItsScreensScale()
+        {
+            Assert.Equal(1f, DownloadsFan.ScaleFor(1f, new System.Drawing.Rectangle(0, 30, 2560, 1410), 1260), "100 %");
+            Assert.Equal(2f, DownloadsFan.ScaleFor(2f, new System.Drawing.Rectangle(2560, -212, 2880, 1740), 1240), "200 %");
+            float tight = DownloadsFan.ScaleFor(2f, new System.Drawing.Rectangle(0, 0, 1920, 1200), 1083);
+            Assert.Equal(1.5f, tight, "a low screen: as large as fits");
+            Assert.Equal(1f, DownloadsFan.ScaleFor(1.5f, new System.Drawing.Rectangle(0, 0, 1366, 768), 600), "never under 100 %");
+        }
     }
 }
