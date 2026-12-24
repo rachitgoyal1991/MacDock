@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("GadgetCue")]
 [assembly: AssemblyProduct("MacDock")]
 [assembly: AssemblyCopyright("Copyright (c) GadgetCue and MacDock contributors")]
-[assembly: AssemblyVersion("3.5.2.0")]
-[assembly: AssemblyFileVersion("3.5.2.0")]
+[assembly: AssemblyVersion("3.5.3.0")]
+[assembly: AssemblyFileVersion("3.5.3.0")]
 
 // ---------- theme, fonts, drawing helpers ----------
 static class T
@@ -483,6 +483,7 @@ class Wizard : Form
 
 static class Setup
 {
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool MoveFileEx(string from, string to, int flags);
     static string logFile;
     // Every change is written to <install>\install.log, so a user or a scanner can see exactly what was done.
@@ -617,7 +618,7 @@ static class Setup
             // Settings > Apps > Installed apps entry (per-user)
             using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MacDock"))
             {
-                k.SetValue("DisplayName", "MacDock"); k.SetValue("DisplayVersion", "3.5.2"); k.SetValue("Publisher", "GadgetCue");
+                k.SetValue("DisplayName", "MacDock"); k.SetValue("DisplayVersion", "3.5.3"); k.SetValue("Publisher", "GadgetCue");
                 k.SetValue("DisplayIcon", exe); k.SetValue("InstallLocation", dest);
                 k.SetValue("UninstallString", "\"" + Path.Combine(dest, "Setup.exe") + "\" /uninstall");
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord); k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -674,6 +675,7 @@ static class Setup
             string ex = Path.Combine(dest, "bin", "MacDock.exe");
             try { if (File.Exists(ex)) Process.Start(ex, "/restore").WaitForExit(5000); } catch { } // brings the Windows taskbar back
             foreach (var p in Process.GetProcessesByName("MacDock")) { try { p.Kill(); p.WaitForExit(3000); } catch { } }
+            SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); // the killed dock could not put the user's own mouse pointers back
             if (!KeepModels(dest)) { MacAlert.Ask(null, "MacDock was not removed", "The downloaded Siri models could not be moved out of " + dest + ". Close programs using them and try again.", new[] { "OK" }, 0, 0); return 2; }
             if (!KeepUserData(dest)) { MacAlert.Ask(null, "MacDock was not removed", "Your files in " + dest + " could not be copied out. Close programs using them and try again.", new[] { "OK" }, 0, 0); return 2; }
             DeleteGuardTask();

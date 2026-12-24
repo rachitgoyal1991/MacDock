@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.5.3 (2026-12-25)
+### Improved
+- Mac pointers redrawn in the style of macOS 26: a rounder arrow, a slimmer hand, resize triangles and a soft shadow. The beach ball spins.
+
+### Fixed
+- The Mac pointers were blurry: they are now drawn at the exact size for each display.
+- Uninstalling puts the normal Windows pointers back at once.
+
 ## v3.5.2 (2026-12-25)
 ### New
 - A full Dock shrinks its icons until all of them fit the display, and they grow back when apps close. The size you chose stays saved.
