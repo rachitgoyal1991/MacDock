@@ -4,7 +4,7 @@ A macOS-style desktop shell for Windows 11, written in C# (WinForms). It builds 
 
 By [@gadgetcue](https://github.com/gadgetcue) · [YouTube](https://www.youtube.com/@gadgetcue) · [Instagram](https://www.instagram.com/gadgetcue) · Telegram
 
-See the [changelog](CHANGELOG.md) for what's new in v3.5.1.
+See the [changelog](CHANGELOG.md) for what's new in v3.5.2.
 
 ![MacDock desktop: menu bar, Dynamic Island, widgets and Dock](docs/v3.4/mockups/desktop.jpg)
 
