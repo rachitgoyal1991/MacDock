@@ -126,7 +126,7 @@ namespace MacDock
         void OnShellHook(int code, IntPtr hwnd)
         {
             if (code == HSHELL_FLASH) WantsAttention(hwnd);
-            else if (code == HSHELL_WINDOWACTIVATED || code == HSHELL_RUDEAPPACTIVATED) UpdateBadges();
+            else if (code == HSHELL_WINDOWACTIVATED || code == HSHELL_RUDEAPPACTIVATED) { NoteUsed(hwnd); UpdateBadges(); }
         }
 
         // The app icon this window belongs to; a dialog counts for the window that owns it.
@@ -212,15 +212,15 @@ namespace MacDock
         }
 
         // Red pill on the icon's top right corner, a little over its edge.
-        void DrawBadge(Graphics g, Item it, RectangleF icon)
+        internal static void DrawBadge(Graphics g, int count, RectangleF icon)
         {
-            if (it.Badge == 0) return;
-            bool dot = it.Badge == DockBadges.Dot;
+            if (count == 0) return;
+            bool dot = count == DockBadges.Dot;
             float h = icon.Height * (dot ? 0.28f : 0.40f), w = h, over = h * 0.14f;
             GraphicsPath text = null; RectangleF tb = RectangleF.Empty; float k = 0;
             if (!dot)
             {
-                text = BadgeText(it.Badge > 9999 ? "9999+" : it.Badge.ToString());
+                text = BadgeText(count > 9999 ? "9999+" : count.ToString());
                 tb = text.GetBounds();
                 k = h * 0.52f / Math.Max(1, tb.Height); // the digits fill about half the pill's height
                 w = Math.Max(h, tb.Width * k + h * 0.56f);

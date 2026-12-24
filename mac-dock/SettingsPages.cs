@@ -199,6 +199,11 @@ namespace MacDock
                     Toggle(c, "Show badges on app icons", SetCfg.GetBool("dock-badges", true), v => { SetCfg.SetBool("dock-badges", v); DockForm.Instance.UpdateBadges(); });
                     Toggle(c, "Bounce an app's icon when it wants attention", SetCfg.GetBool("dock-attention", true), v => SetCfg.SetBool("dock-attention", v));
                     Note("A number is the app's own unread count, or its notifications since you last opened it. A dot means it only asked for attention.");
+                    Head("App switcher");
+                    c = NewCard();
+                    Toggle(c, "Alt+Tab switches between apps, like a Mac", AppSwitcher.On, v => SetCfg.SetBool("app-switcher", v));
+                    Toggle(c, "Alt+` goes through the windows of the app in front", AppSwitcher.RoundOn, v => SetCfg.SetBool("window-round", v));
+                    Note("Hold Alt and press Tab. Q quits the chosen app, H hides it, the down arrow shows its windows.");
                     Head("Buttons and folders");
                     c = NewCard();
                     Toggle(c, "Show Launchpad button in Dock", DockForm.Instance.LaunchpadPinned, v => DockForm.Instance.SetLaunchpadButton(v));

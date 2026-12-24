@@ -31,5 +31,15 @@ namespace MacDock.Tests
             Assert.True(DockBadges.InPackage(exe, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"), "same package");
             Assert.False(DockBadges.InPackage(exe, "MSTeams_8wekyb3d8bbwe!MSTeams"), "another package");
         }
+
+        [Test]
+        public static void AppSwitcherSteps()
+        {
+            Assert.Equal(1, AppSwitcher.Next(0, 4, 1, false), "next");
+            Assert.Equal(0, AppSwitcher.Next(3, 4, 1, false), "a fresh press goes round");
+            Assert.Equal(3, AppSwitcher.Next(3, 4, 1, true), "a held key stops at the end");
+            Assert.Equal(3, AppSwitcher.Next(0, 4, -1, false), "back from the first");
+            Assert.Equal(0, AppSwitcher.Next(-1, 4, 1, false), "from the desktop");
+        }
     }
 }

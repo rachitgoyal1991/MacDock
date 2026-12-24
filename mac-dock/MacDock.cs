@@ -1614,7 +1614,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         { g.FillPath(hf, hp); g.DrawPath(hb, hp); }
                     }
                     if (it.Kind == Kind.Folder && preview is DownloadsFan && previewItem != null && previewItem.Key == it.Key) DrawFanTile(g, it, ((DownloadsFan)preview).Presence);
-                    else { DrawIcon(g, it, it.Rect); DrawBadge(g, it, it.Rect); }
+                    else { DrawIcon(g, it, it.Rect); DrawBadge(g, it.Badge, it.Rect); }
                     if (it.Handles.Count > 0 && it.Kind != Kind.Minimized) // running indicator, like the macOS dot
                         g.FillEllipse(dot, it.Rect.Left + it.Rect.Width / 2 - Px(2), pillRect.Bottom - Px(6), Px(4), Px(4));
                 }
@@ -1626,7 +1626,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         g.FillEllipse(shadow, r.Left + Px(6), pillRect.Bottom - PadY - Px(2), r.Width - Px(12), Px(8));
                     if (combineHot != null) r = new RectangleF(r.Left + r.Width * 0.15f, r.Top, r.Width * 0.7f, r.Height * 0.7f); // shows the target underneath
                     DrawIcon(g, dragItem, r);
-                    DrawBadge(g, dragItem, r);
+                    DrawBadge(g, dragItem.Badge, r);
                 }
             }
             if (timed) lap = Perf.Lap("dock.redraw:icons", lap);

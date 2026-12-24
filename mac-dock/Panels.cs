@@ -317,7 +317,7 @@ namespace MacDock
 
         // Captures and blurs the screen under "rect". Plain GDI and managed code only (FastBlur), so it may run on a worker
         // without holding the GDI+ lock the UI thread draws with. "timed" notes the capture time for the open log line.
-        static Bitmap CaptureBlur(Rectangle rect, bool timed = true, int divisor = 20)
+        internal static Bitmap CaptureBlur(Rectangle rect, bool timed = true, int divisor = 20)
         {
             // Same as MenuPopup: capture a 64 px margin so the blur has real neighbours at the edges, then crop. The margin stays
             // on the panel's screen: past its edge there may be no monitor (black), and a tall backdrop always reaches it.
