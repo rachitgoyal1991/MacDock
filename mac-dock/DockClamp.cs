@@ -71,6 +71,7 @@ namespace MacDock
                 if ((st & 0x00C00000) == 0 && (st & 0x00040000) == 0) return true; // no caption and no sizing frame: fullscreen/borderless, leave it
                 int cloaked; DwmGetWindowAttribute(h, 14, out cloaked, 4);
                 if (cloaked != 0) return true;
+                if (DesktopSlide.Holds(h)) return true; // slid aside to show the desktop: it comes back as it was
                 if ((ex & 0x8) != 0 && !Native.IsZoomed(h)) return true; // topmost popups/toasts (Drive notifications etc.): never move or resize
                 uint pid; Native.GetWindowThreadProcessId(h, out pid);
                 if (pid == self) return true;
