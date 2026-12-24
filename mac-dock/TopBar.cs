@@ -48,7 +48,7 @@ namespace MacDock
         readonly Action closed;
         readonly Rectangle[] rows;
         readonly Timer timer = new Timer();
-        readonly Font font = Typography.Text(10.75f);
+        readonly Font font;
         readonly int barHeight;
         Surface surface;
         Bitmap backdrop;
@@ -103,6 +103,7 @@ namespace MacDock
             this.bottomLimit = bottomLimit;
             PopAnim.Touch();
             dpi = Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
+            font = Typography.Text(Dpi.Points(10.75f, dpi));
             ItemHeight = S(29); SepHeight = S(12); PadY = S(6); PadX = S(14); Radius = S(10);
 
             FormBorderStyle = FormBorderStyle.None;
