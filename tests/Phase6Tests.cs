@@ -56,5 +56,31 @@ namespace MacDock.Tests
             Assert.Equal(2, HotCorners.CornerAt(new System.Drawing.Point(2560, 1527), two), "below the neighbour the pointer stops");
             Assert.Equal(3, HotCorners.CornerAt(new System.Drawing.Point(5439, 1527), two), "outer corner of the second display");
         }
+
+        [Test]
+        public static void FanTakesItsScreensScale()
+        {
+            Assert.Equal(1f, DownloadsFan.ScaleFor(1f, new System.Drawing.Rectangle(0, 30, 2560, 1410), 1260), "100 %");
+            Assert.Equal(2f, DownloadsFan.ScaleFor(2f, new System.Drawing.Rectangle(2560, -212, 2880, 1740), 1240), "200 %");
+            float tight = DownloadsFan.ScaleFor(2f, new System.Drawing.Rectangle(0, 0, 1920, 1200), 1083);
+            Assert.True(tight > 1.45f && tight <= 1.5f, "a low screen: as large as fits");
+            for (int room = 729; room <= 1500; room++) // whatever the height, the arrow button above ten items fits
+            {
+                float s = DownloadsFan.ScaleFor(2f, new System.Drawing.Rectangle(0, 0, 2880, 1800), room);
+                Assert.True(room - Dpi.S(60, s) / 2 - Dpi.S(6, s) - 10 * Dpi.S(66, s) >= Dpi.S(26, s), "arrow button at " + room + " px");
+            }
+            Assert.Equal(1f, DownloadsFan.ScaleFor(1.5f, new System.Drawing.Rectangle(0, 0, 1366, 768), 600), "never under 100 %");
+        }
+
+        [Test]
+        public static void FanNamesAreHitWhereTheyAreDrawn()
+        {
+            // A name 150 x 28 ending at (300, 100), its far end raised by 17 degrees.
+            var pivot = new System.Drawing.Point(300, 100);
+            Assert.True(DownloadsFan.InLabel(new System.Drawing.Point(228, 78), pivot, true, 150, 28, 14, 17, 0), "its middle");
+            Assert.True(DownloadsFan.InLabel(new System.Drawing.Point(308, 102), pivot, true, 150, 28, 14, 17, 0), "the gap to the icon");
+            Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(228, 100), pivot, true, 150, 28, 14, 17, 0), "straight left of the icon, below the name");
+            Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(140, 50), pivot, true, 150, 28, 14, 17, 0), "past its far end");
+        }
     }
 }

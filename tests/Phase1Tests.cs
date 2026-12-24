@@ -64,6 +64,14 @@ namespace MacDock.Tests
     static class UpdaterTrustTests
     {
         [Test]
+        public static void OnlyThisProjectsReleasesAreAccepted()
+        {
+            const string json = "{\"tag_name\":\"v9.0.0\",\"assets\":[{\"name\":\"MacDock-Setup.exe\",\"browser_download_url\":\"https://github.com/OWNER/MacDock/releases/download/v9.0.0/MacDock-Setup.exe\"}]}";
+            Assert.True(Updater.Pick(json.Replace("OWNER", "rachitgoyal1991")).Url != null, "own release");
+            Assert.True(Updater.Pick(json.Replace("OWNER", "gadgetcue")).Url == null, "another project's installer");
+        }
+
+        [Test]
         public static void UnsignedInstallerRefusedWhenPublisherPinned()
         {
             using (var d = new TempDir())

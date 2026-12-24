@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.5.1 (2026-12-24)
+### Improved
+- Check for Updates looks at this repository's releases (github.com/rachitgoyal1991/MacDock).
+
+### Fixed
+- Folder stacks (fan, grid and list) were half size on a display with a higher scale than the main one.
+- Clicking a name high up in a folder fan could open the item above it, or nothing.
+
 ## v3.5.0 (2026-12-24)
 ### New
 - App Switcher: Alt+Tab shows one row of app icons, like Command-Tab. Letting go opens the app; arrows and the pointer choose, Q quits, H hides, Esc cancels. Alt+` goes through the windows of the app in front.
