@@ -1,3 +1,4 @@
+using System;
 namespace MacDock.Tests
 {
     static class BadgeTests
@@ -97,6 +98,27 @@ namespace MacDock.Tests
                 Assert.True(half <= w / 2 + 4, w + ": hardly wider than half");
             }
             Assert.Equal(1920, ScreenLens.HalfWidth(3840, 4), "a display twice as wide as the main one");
+        }
+
+        [Test]
+        public static void MacCursorFilesFitWindows()
+        {
+            foreach (int cell in new[] { 32, 48, 64, 96, 144, 192, 256 })
+            {
+                byte[] step = MacCursor.Still(MacCursor.Wait, cell, 0, MacCursor.BallScales(cell));
+                Assert.True(step.Length < 128 * 1024, cell + ": a step of the ball stays under 128 KB");
+                byte[] f = MacCursor.Still(MacCursor.Arrow, cell, 0, new[] { 1f, 2f });
+                int n = BitConverter.ToInt16(f, 4);
+                Assert.Equal(cell * 2 <= 256 ? 2 : 1, n, cell + ": sizes up to 256");
+                int last = 6 + 16 * (n - 1);
+                Assert.Equal(f.Length, BitConverter.ToInt32(f, last + 12) + BitConverter.ToInt32(f, last + 8), cell + ": the pictures end where the file does");
+            }
+            System.Drawing.Point hot;
+            using (var b = MacCursor.Render(MacCursor.Arrow, 96, 48, 0, out hot))
+            {
+                Assert.True(b.GetPixel(hot.X, hot.Y).A > 100, "the arrow's click point is on its tip");
+                Assert.True(b.GetPixel(hot.X - 4, hot.Y).A < 60, "and only the shadow is left of it");
+            }
         }
 
         [Test]
