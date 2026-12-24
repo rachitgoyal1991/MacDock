@@ -191,7 +191,7 @@ namespace MacDock
 
         void SheetSwitch(Graphics g, Rectangle r, PanelRow row)
         {
-            DrawSwitch(g, r, row.Toggle.Value, Theme.Light);
+            DrawSwitch(g, r, row.Toggle.Value, LightAt(media.Full));
             media.Hits.Add(new KeyValuePair<Rectangle, Action>(r, () =>
             {
                 row.Toggle = !row.Toggle.Value;

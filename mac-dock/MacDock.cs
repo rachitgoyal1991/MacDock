@@ -1144,6 +1144,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             animTimer.Interval = 50;
             animTimer.Tick += Perf.Tick("dock.step", Step);
             vsync = new VsyncDriver(this, Step); Program.T("vsync");
+            dockGlass = new DockGlass(this, GlassStrip, () => hideSpring.Value < 0.9, () => { if (Visible) Redraw(); });
 
             refreshTimer.Interval = 2000;
             refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
@@ -1223,6 +1224,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Motion.Refresh();
             ThemeFade.Switch(Theme.Read()); // redraws everything when light/dark changed
             Wallpapers.Sync();
+            if (dockGlass != null) dockGlass.Refresh();
             fpLast = null;
             // A setting may have moved the work area (taskbar size or auto-hide, another app bar): place the dock again now,
             // as the 30 s full rebuild used to within half a minute.
@@ -1435,6 +1437,13 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         // and one column of the straight middle is repeated across, which is the same picture (the tint, sheen and rim
         // only change from top to bottom there). Whole device pixels, like the rim always was.
         Bitmap pillRef; string pillRefKey; int pillCap;
+        DockGlass dockGlass; // the custom glass; null until the dock is set up
+        // The resting glass on the screen, across the whole window (it widens as icons magnify). Empty while the dock is away.
+        Rectangle GlassStrip()
+        {
+            if (pillRect.Height < 8) return Rectangle.Empty;
+            return new Rectangle(Left, Top + (int)Math.Round(pillRect.Top), Width, (int)Math.Round(pillRect.Height));
+        }
         // The pill as DrawPill places it (whole device pixels), for the live blur behind it to match it exactly.
         RectangleF PillDrawn(float dy)
         {
@@ -1448,6 +1457,12 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             float dx, dy;
             using (Matrix m = g.Transform) { float[] t = m.Elements; if (t[0] != 1 || t[1] != 0 || t[2] != 0 || t[3] != 1) { DrawPillShape(g, pillRect); return; } dx = t[4]; dy = t[5]; }
             if (w < 2 * cap + 8) { DrawPillShape(g, pillRect); return; }
+            if (dockGlass != null && dockGlass.Fits(GlassStrip()))
+            {
+                var to = new Rectangle((int)Math.Round(pillRect.Left + dx), (int)Math.Round(pillRect.Top + dy), w, h);
+                dockGlass.Draw(g, to, new Rectangle(Left + (int)Math.Round(pillRect.Left), Top + (int)Math.Round(pillRect.Top), w, h), r, Sc);
+                return;
+            }
             string key = h + " " + r + " " + Sc + " " + GlassRim.On;
             if (pillRef == null || pillRefKey != key)
             {
@@ -1494,8 +1509,9 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         void DrawDockItems(Graphics g, RectangleF? cull, bool timed, long lap)
         {
 
-            using (var dot = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
-            using (var sepPen = new Pen(Color.FromArgb(90, 255, 255, 255)))
+            bool onBright = dockGlass != null && dockGlass.Bright;
+            using (var dot = new SolidBrush(onBright ? Color.FromArgb(200, 30, 30, 32) : Color.FromArgb(220, 255, 255, 255)))
+            using (var sepPen = new Pen(onBright ? Color.FromArgb(60, 0, 0, 0) : Color.FromArgb(90, 255, 255, 255)))
             {
                 for (int i = 0; i < items.Count; i++)
                 {
@@ -3846,6 +3862,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 ReleaseBottom();
                 TaskbarControl.Restore();
                 foreach (Bitmap b in iconCache.Values) b.Dispose();
+                if (dockGlass != null) dockGlass.Dispose();
                 if (surface != null) surface.Dispose();
                 if (popup != null) popup.Close();
                 vsync.Dispose();
