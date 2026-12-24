@@ -874,13 +874,29 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         // Layout constants in 96-dpi units; Sc is the dock monitor scale (Dpi.Of), so these properties are device pixels.
         internal static float Sc = 1f;
         static int Px(int v) { return (int)Math.Round(v * Sc); }
-        static int Gap { get { return Px(Tokens.Space2); } }              // space between icons
-        static int BasePx { get { return Px(BaseSize); } }    // icon size at rest in device pixels
-        static int GroupGap { get { return Px(Tokens.Space4); } }        // extra space between sections
+        static int Gap { get { return Shrunk(Px(Tokens.Space2), BasePx, ChosenPx); } }              // space between icons
+        static int ChosenPx { get { return Px(BaseSize); } }  // the size the user chose, in device pixels
+        static int fitPx;                                     // smaller than that while the row would not fit the screen (FitCanvas); 0 = not
+        static int BasePx { get { return fitPx > 0 ? Math.Min(fitPx, ChosenPx) : ChosenPx; } }    // icon size at rest in device pixels
+        static int GroupGap { get { return Shrunk(Px(Tokens.Space4), BasePx, ChosenPx); } }        // extra space between sections
+        static int Shrunk(int space, int size, int chosen) { return size == chosen ? space : (int)Math.Round((double)space * size / chosen); }
+
+        // The largest icon size, up to "chosen", at which n icons and the spaces between them fit "room", with the icons under
+        // the pointer magnified (their extra width: the magnify curve over 2.2 icons to each side). Never below "smallest".
+        internal static int FitIcons(int chosen, int smallest, int n, int groups, int gap, int groupGap, double magnify, int room)
+        {
+            for (int size = chosen; size > smallest; size--)
+            {
+                int g = Shrunk(gap, size, chosen);
+                double wide = n * size + (n - 1) * g + groups * Shrunk(groupGap, size, chosen) + (magnify - 1) * size * Math.Min(n, 2.2 * size / (size + g));
+                if (wide <= room) return size;
+            }
+            return Math.Min(chosen, smallest);
+        }
         static int PadX { get { return Px(Tokens.Space3); } }            // inner padding of the dock pill
         static int PadY { get { return Px(Tokens.Space2); } }
         static int BottomMargin { get { return Px(Tokens.Space2); } }     // space between dock and the bottom of the screen
-        static int FormHeight { get { return (int)Math.Ceiling(BasePx * Math.Max(1.0, MaxScale)) + Px(66); } }
+        static int FormHeight { get { return (int)Math.Ceiling(ChosenPx * Math.Max(1.0, MaxScale)) + Px(66); } } // not BasePx: the window keeps its height while icons shrink to fit
         internal static int IconSourcePx { get { return IconSource; } }
         static int IconSource = 96;     // stored icon resolution; FitIconSource raises it so max zoom is never upscaled (blurry at 125%+ DPI)
         // Stored size = largest drawn size (rest size x zoom x DPI), rounded up to 16 and kept within 96..256. True when it changed.
@@ -1095,7 +1111,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             {
                 TaskbarControl.Veil();
                 Rectangle screen = DockScreen.Bounds;
-                int h = PillHeightConst + BottomMargin + 2;
+                int h = ChosenPx + 2 * PadY + BottomMargin + 2; // for the chosen size: maximized windows must not move with every app that opens in a full dock
                 var data = new Win32.APPBARDATA();
                 data.cbSize = Marshal.SizeOf(typeof(Win32.APPBARDATA));
                 data.hWnd = Handle;
@@ -1170,10 +1186,19 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         public const double MinMagnify = 1.0, MaxMagnify = 2.2;
         public void ApplyDockSize(int size, double magnify) { SetDockSize(size, magnify); }
 
-        Timer sizeSave; bool sizeSliding, sizeBigger, sizeReserve;
+        Timer sizeSave; bool sizeSliding, sizeBigger, sizeReserve, sizeChanged;
         void SaveSize()
         {
             try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + (string.IsNullOrEmpty(DockMonitor) ? "" : "monitor=" + DockMonitor + "\n")); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+        }
+
+        // While the icon size keeps changing (the size slider, a full dock), icons of a size not made yet are drawn from the nearest
+        // one made (a high-quality resize of every icon is 100-190 ms); the exact sizes follow once it pauses.
+        void SizePause()
+        {
+            sizeSliding = true;
+            if (sizeSave == null) { sizeSave = new Timer { Interval = 400 }; sizeSave.Tick += (s, e) => { sizeSave.Stop(); if (sizeChanged) { sizeChanged = false; SaveSize(); } sizeSliding = false; if (!IsHandleCreated) return; if (sizeReserve) { sizeReserve = false; ReserveBottom(); FitCanvas(); } if (sizeBigger) { sizeBigger = false; RefreshIcons(); } Redraw(); }; }
+            sizeSave.Stop(); sizeSave.Start();
         }
 
         void SetDockSize(int size, double magnify)
@@ -1182,11 +1207,8 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             double newMax = Math.Max(1.0, Math.Min(2.2, magnify));
             if (newBase == BaseSize && newMax == MaxScale) return; // the slider moved less than a step
             BaseSize = newBase; MaxScale = newMax;
-            // Writing the file on every slider move cost 20-60 ms a move; save once the slider pauses.
-            // While the size slider moves, icons of a size not made yet are drawn from the nearest one made (a high-quality resize of every icon is 100-190 ms a move); the exact sizes follow once it pauses.
-            sizeSliding = true;
-            if (sizeSave == null) { sizeSave = new Timer { Interval = 400 }; sizeSave.Tick += (s, e) => { sizeSave.Stop(); SaveSize(); sizeSliding = false; if (!IsHandleCreated) return; if (sizeReserve) { sizeReserve = false; ReserveBottom(); FitCanvas(); } if (sizeBigger) { sizeBigger = false; RefreshIcons(); } Redraw(); }; }
-            sizeSave.Stop(); sizeSave.Start();
+            sizeChanged = true; // writing the file on every slider move cost 20-60 ms a move; saved once the slider pauses
+            SizePause();
             Program.Mark = "Activate:closing-preview"; if (preview != null) preview.Close(); Program.Mark = "Activate:preview-closed";
             bool bigger = FitIconSource();
             FitCanvas();
@@ -2455,16 +2477,21 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         void FitCanvas()
         {
             Rectangle area = DockScreen.Bounds;
+            float before = Sc;
             UpdateScale(area);
-            var ones = new double[items.Count];
-            for (int i = 0; i < ones.Length; i++) ones[i] = 1;
-            float total;
-            Row(ones, out total);
             if (!hideTaskbar)
             {
                 area = DockScreen.WorkingArea;
                 if (dockReserved) area.Height += dockReservedHeight; // the dock's own reservation must not push it up
             }
+            int was = BasePx;
+            fitPx = FitIcons(ChosenPx, Px(16), items.Count, items.Skip(1).Count(it => it.SepBefore), Px(Tokens.Space2), Px(Tokens.Space4), MaxScale, area.Width - 2 * PadX - 2 * BottomMargin);
+            // The new size is drawn from the old pictures first; on a display of another scale they would look blocky.
+            if (BasePx != was && Sc == before && IsHandleCreated && Visible) SizePause();
+            var ones = new double[items.Count];
+            for (int i = 0; i < ones.Length; i++) ones[i] = 1;
+            float total;
+            Row(ones, out total);
             int width = Math.Min(area.Width, (int)Math.Ceiling(total + 2 * PadX + CanvasSlack));
             Rectangle bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Bottom - FormHeight, width, FormHeight);
             // The items are laid out again here, even when the window keeps its bounds (the scale can change alone): the idle
