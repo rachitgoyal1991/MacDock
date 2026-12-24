@@ -2037,7 +2037,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             int oldHover = hoverIndex;
             bool hoverChanged = hover != hoverIndex;
             hoverIndex = hover;
-            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target), Sc); }
+            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target), FanScale(items[hover])); }
             // Moving straight from one icon to the next swaps the popup at once (no dwell, no gap); the old one closes
             // in the same tick the new one opens, so nothing flashes in between.
             if (dropIndex >= 0 && dropIndex < items.Count && popup == null && dragItem == null)
@@ -2703,12 +2703,13 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             foreach (Item old in items) oldX[old.Key] = Left + old.Rect.Left; // on-screen position before the change
 
 Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.AddEntryItems", swp);
-            var fans = list.Where(fi => fi.Kind == Kind.Folder).Select(fi => Environment.ExpandEnvironmentVariables(fi.Target)).ToList();
-            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (string f in fans) try { DownloadsFan.Prefetch(f, Sc); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); // warm the fan caches (its folder stamp check is disk I/O)
             if (hoverIndex >= items.Count) hoverIndex = -1;
             refreshTimer.Interval = items.Any(i => i.LaunchStart != DateTime.MinValue || i.FocusUntil != DateTime.MinValue) ? 500 : 2000;
             FitCanvas();
             LayoutItems();
+            // Warm the fan caches (its folder stamp check is disk I/O). After the layout: a fan's scale depends on where its icon is.
+            var fans = list.Where(fi => fi.Kind == Kind.Folder).Select(fi => new KeyValuePair<string, float>(Environment.ExpandEnvironmentVariables(fi.Target), FanScale(fi))).ToList();
+            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (var f in fans) try { DownloadsFan.Prefetch(f.Key, f.Value); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } });
 
             // Icons that stay glide from where they were to their new slot when an app opens or closes.
             bool slid = false;
@@ -3767,6 +3768,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             double top = Math.Min(it.Rect.Top, full);
             return (int)Math.Round(top - Px(36)) - Px(8);
         }
+
+        // The scale a fan opened from this icon will use.
+        float FanScale(Item it) { return DownloadsFan.ScaleFor(Sc, DockScreen.WorkingArea, PointToScreen(new Point(0, CardAnchorY(it))).Y); }
 
         static void CloseItem(Item it)
         {

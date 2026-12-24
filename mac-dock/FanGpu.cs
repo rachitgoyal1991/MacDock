@@ -628,7 +628,7 @@ namespace MacDock
                     GraphicsState st = g.Save();
                     float px = lr.Right, py = lr.Top + lr.Height / 2f;
                     g.TranslateTransform(px, py); g.RotateTransform((float)items[i].Angle); g.TranslateTransform(-px, -py);
-                    g.FillRectangle(b, lr);
+                    g.FillRectangle(b, new Rectangle(lr.X, lr.Y, lw + S(14), LabelH)); // up to the icon: the gap takes clicks too
                     g.Restore(st);
                 }
                 if (!moreRect.IsEmpty && items.Count > 0) g.FillEllipse(b, moreRect);

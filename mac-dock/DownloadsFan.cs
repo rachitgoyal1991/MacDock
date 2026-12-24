@@ -22,9 +22,10 @@ namespace MacDock
         int S(int v) { return Dpi.S(v, us); }
 
         // The screen's scale, or less where ten items and the arrow button would not fit above the dock (but never under 100 %).
+        // The 7 px are for rounding: each of the ten steps can come out half a pixel taller.
         internal static float ScaleFor(float dpi, Rectangle area, int bottom)
         {
-            float tall = (bottom - area.Top) / (float)(IconUnits / 2 + 6 + MaxItems * StepUnits + ArrowUnits), wide = area.Width / (float)WinUnits;
+            float tall = (bottom - area.Top - 7) / (float)(IconUnits / 2 + 6 + MaxItems * StepUnits + ArrowUnits), wide = area.Width / (float)WinUnits;
             return Math.Min(dpi, Math.Max(1f, Math.Min(tall, wide)));
         }
 
@@ -87,7 +88,9 @@ namespace MacDock
         // Reads the folder's newest items and their icons on a background thread. Called early (when the cursor nears a
         // folder icon, and at startup) so the fan usually has everything ready the moment it opens.
         // Picture thumbnails are made for one screen scale at a time; opening on a screen with another scale adds that size.
-        public static void Prefetch(string folder, float scale)
+        // "shown": the list an open fan already uses; it gets its thumbnails even when a newer list replaces it in the cache.
+        public static void Prefetch(string folder, float scale) { Prefetch(folder, scale, null); }
+        static void Prefetch(string folder, float scale, Loaded shown)
         {
             int px = Dpi.S(IconUnits, scale);
             Loaded ready = AppInfo.Slow(folder) ? null : Cached(folder);
@@ -116,8 +119,14 @@ namespace MacDock
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                     foreach (FanItem it in list) it.Icon = IconFor(it);
                     var ld = new Loaded { Stamp = stamp, List = list };
-                    lock (cache) cache[folder] = ld;
+                    lock (cache)
+                    {
+                        // Another size's loader may have finished first: one list per folder, or an open fan would wait on the wrong one.
+                        Loaded first;
+                        if (cache.TryGetValue(folder, out first) && first.Stamp == stamp) ld = first; else cache[folder] = ld;
+                    }
                     AddThumbs(ld, px);
+                    if (shown != null && shown != ld) AddThumbs(shown, px);
                 }
                 finally { lock (inflight) inflight.Remove(job); }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
@@ -158,7 +167,7 @@ namespace MacDock
             Loaded hit = Cached(folder);
             if (hit != null) { cur = hit; items.AddRange(hit.List); Layout(); }
             else loading = true;
-            Prefetch(folder, us); // returns at once when this folder and thumbnail size are ready
+            Prefetch(folder, us, cur); // returns at once when this folder and thumbnail size are ready
 
             Log("ctor done " + ((clk.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms cached=" + (hit != null));
         }
@@ -442,7 +451,7 @@ namespace MacDock
             int idx = -1;
             if (!Animating)
                 for (int i = 0; i < items.Count; i++)
-                    if (HitRect(i).Contains(c)) { idx = i; break; }
+                    if (Hits(i, c, 0)) { idx = i; break; }
             if (idx != hover) { hover = idx; dirty = true; }
             bool mh = !Animating && !moreRect.IsEmpty && moreRect.Contains(c);
             if (mh != moreHot) { moreHot = mh; dirty = true; }
@@ -450,7 +459,7 @@ namespace MacDock
             { double mt = moreHot ? 1 : 0, md = mt - moreGrow; if (Math.Abs(md) > 0.01) { moreGrow += md * ease; dirty = true; } else moreGrow = mt; }
 
             bool near = keepOpen(sp) || idx >= 0 || moreHot || Animating;
-            if (!near && items.Any((it) => Rectangle.Inflate(HitRect(items.IndexOf(it)), S(6), S(6)).Contains(c))) near = true;
+            if (!near && Enumerable.Range(0, items.Count).Any(i => Hits(i, c, S(6)))) near = true;
             if (!near && !Pinned)
             {
                 if (leftSince == DateTime.MaxValue) leftSince = DateTime.UtcNow;
@@ -545,13 +554,26 @@ namespace MacDock
             }
         }
 
-        Rectangle HitRect(int i)
+        // On the icon, or on its name as it is drawn: raised and tilted, so up the arc one box around both would reach over
+        // the name below.
+        bool Hits(int i, Point c, int slack)
         {
             Rectangle r = items[i].Rect;
-            if (style == "grid") return new Rectangle(r.Left - S(22), r.Top - S(4), r.Width + S(44), r.Height + S(28));
-            int lw = LabelWidth(items[i]);
-            return labelsLeft ? Rectangle.Union(r, new Rectangle(r.Left - lw - S(12), r.Top + (r.Height - LabelH) / 2, lw + S(12), LabelH))
-                              : Rectangle.Union(r, new Rectangle(r.Right, r.Top + (r.Height - LabelH) / 2, lw + S(12), LabelH));
+            if (style == "grid") r = new Rectangle(r.Left - S(22), r.Top - S(4), r.Width + S(44), r.Height + S(28));
+            if (Rectangle.Inflate(r, slack, slack).Contains(c)) return true;
+            if (style == "grid") return false;
+            int gap = S(labelsLeft ? 14 : 10);
+            var pivot = new Point(labelsLeft ? r.Left - gap : r.Right + gap, r.Top + (r.Height - LabelH) / 2 - LabelLift(i) + LabelH / 2);
+            return InLabel(c, pivot, labelsLeft, LabelWidth(items[i]), LabelH, gap, labelsLeft ? items[i].Angle : -items[i].Angle, slack);
+        }
+
+        // Whether c is on a name of w x h that ends at the pivot (or starts there) and is turned about it by "degrees"; the gap to the icon counts.
+        internal static bool InLabel(Point c, Point pivot, bool endsThere, int w, int h, int gap, double degrees, int slack)
+        {
+            double a = degrees * Math.PI / 180, dx = c.X - pivot.X, dy = c.Y - pivot.Y;
+            double along = dx * Math.Cos(a) + dy * Math.Sin(a), across = dy * Math.Cos(a) - dx * Math.Sin(a);
+            if (endsThere) along = -along;
+            return along >= -gap - slack && along <= w + slack && Math.Abs(across) <= h / 2.0 + slack;
         }
 
         // In the reference each label sits a little above its item's centre, more so up the arc (about 2 px at the bottom to 18 px at the top for a 58 px item).
