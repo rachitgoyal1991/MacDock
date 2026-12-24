@@ -426,7 +426,7 @@ namespace MacDock
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 RectangleF tile = TileRect(stackPill, area.Top, area.Height, slidesCount);
                 DrawTile(g, tile, 255);
                 DrawTint(g, tile, card.Id, 255);

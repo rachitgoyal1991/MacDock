@@ -117,6 +117,14 @@ namespace MacDock
             return string.Join("+", parts.ToArray());
         }
 
+        // Whether the user gave this combination to something else in MacDock.
+        internal static bool IsUsers(int mods, int vk)
+        {
+            int m, k;
+            return SettingsForm.HotkeySlots.Any(s => TryParse(SetCfg.Get(s[0]) ?? s[1], out m, out k) && m == mods && k == vk);
+        }
+
+        internal static bool IsDown(int vk) { return Down(vk); }
         static bool Down(int vk) { return (Win32.GetAsyncKeyState(vk) & 0x8000) != 0; }
 
         static int CurrentMods()
@@ -133,6 +141,7 @@ namespace MacDock
         {
             try
             {
+                if (code >= 0 && Capture == null && AppSwitcher.Key(Marshal.ReadInt32(lParam), Marshal.ReadInt32(lParam, 4), wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN, Later)) return (IntPtr)1;
                 // Win+Space must never reach Windows' input-language switcher: swallow Space (down, repeat and up)
                 // whenever a Win key is held, with any other modifiers, unless a shortcut is being recorded.
                 if (code >= 0 && Capture == null && Marshal.ReadInt32(lParam) == VK_SPACE)

@@ -348,7 +348,7 @@ namespace MacDock
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     Typography.Prepare(g);
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                     using (var white = new SolidBrush(Color.White))
                     using (var gray = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
                     using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
@@ -437,7 +437,7 @@ namespace MacDock
                 g.Clear(Color.Transparent);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (GraphicsPath shape = Continuous(pill, 34f))
-                g.FillPath(Brushes.Black, shape);
+                using (var sf = new SolidBrush(IslandGlass.SheetColor)) g.FillPath(sf, shape);
                 Typography.Prepare(g);
                 DrawTabPill(g, pill, top - TabH, pos, 255, false);
             }

@@ -251,7 +251,7 @@ namespace MacDock
                 try { DisableProcessWindowsGhosting(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } // a busy UI thread must never get a "Not responding" ghost that Windows (or a click) can end
                 Application.EnableVisualStyles();
                 Log("START pid=" + Process.GetCurrentProcess().Id + " parent=" + ParentName() + " args=" + string.Join(" ", args));
-                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); };
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => { Log("EXIT (ProcessExit) QuitRequested=" + QuitRequested + " " + Environment.StackTrace); RunHealth.CleanExit(); StageManager.RestoreOnExit(); TaskbarControl.Restore(); MacCursor.Restore(); DesktopSlide.RestoreNow(); };
                 RunHealth.Start();
                 SettingsStore.Start(); // protect damaged settings and back the others up before anything reads them
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => DockLog.Error("UNHANDLED (terminating=" + e.IsTerminating + ") " + e.ExceptionObject);
@@ -340,7 +340,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                             Fullscreen.Update();
                             if (Fullscreen.Active) return; // a fullscreen app owns the display: leave dock, bar and island hidden
                             if (IslandEntry.IsOpen || IslandSheet.IsOpen || ScreenCapture.Selecting) return; // re-raising would flash over the typing box or the screenshot picker
-                            if (!dock.Visible) { dock.Show(); dock.Reassert(); }
+                            if (!dock.Visible) { if (!Fullscreen.OverDock) { dock.Show(); dock.Reassert(); } }
                             else if (!PopAnim.Busy) DockForm.KeepOnTop(dock);
                             if (!bar.Visible && bar.StaysVisible) bar.Show();
                             if (PopAnim.Busy) return; // re-ordering windows mid-animation delays a frame; the next tick does it
@@ -363,7 +363,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     QuickLook.Start();
                     { var obT = new Timer { Interval = 2500 }; obT.Tick += (s4, e4) => { obT.Stop(); obT.Dispose(); OnboardingForm.ShowIfFirstRun(); }; obT.Start(); } // first-run tour, after the dock is up
                     foreach (int ms in new[] { 1500, 3000, 4500, 6000, 8000, 10000, 13000, 16000, 20000, 25000, 30000 }) { var st = new Timer { Interval = ms }; st.Tick += (s2, e2) => { ((Timer)s2).Stop(); MemTrim.Now(true); }; st.Start(); startupTrims.Add(st); }
-                    AppDomain.CurrentDomain.UnhandledException += (s, e) => { if (!QuitRequested) Relaunch(); };
+                    AppDomain.CurrentDomain.UnhandledException += (s, e) => { DesktopSlide.RestoreNow(); if (!QuitRequested) Relaunch(); };
  T("run-loop"); RecHotkey.Apply(); CaptureKeys.Apply(); EmojiKeys.Apply(); EmojiSuggest.Apply(); Application.Run(dock); DockLog.Flush();
                 }
                 catch (Exception ex) { Program.Log(ex); }
@@ -451,7 +451,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                             if (sent - pong > 2000 && dumpedStall != stallStart && (lastDump == 0 || sent - lastDump > 10000)) { dumpedStall = stallStart; lastDump = sent; DumpUiStack(uiThread); }
                             string mk = Mark ?? ""; int c; seen.TryGetValue(mk, out c); seen[mk] = c + 1;
                             // Frozen for a full minute: restart cleanly instead of leaving a dead dock and bar on screen.
-                            if (sent - pong > 60000 && !QuitRequested) { Log("UI HUNG 60 s at mark=" + mk + ": restarting"); Relaunch(); try { TaskbarControl.Restore(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } DockLog.Flush(); Process.GetCurrentProcess().Kill(); } if (c == 0 && seen.Count > 1) Log("UI STALL still stuck, now at mark=" + mk);
+                            if (sent - pong > 60000 && !QuitRequested) { Log("UI HUNG 60 s at mark=" + mk + ": restarting"); DesktopSlide.RestoreNow(); Relaunch(); try { TaskbarControl.Restore(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } DockLog.Flush(); Process.GetCurrentProcess().Kill(); } if (c == 0 && seen.Count > 1) Log("UI STALL still stuck, now at mark=" + mk);
                         }
                         else if (logged) { logged = false; Perf.Stall(sent - stallStart); Log("UI STALL end after ~" + (sent - stallStart) + " ms; page faults " + unchecked(PageFaults() - faults0) + "; cpu: " + ThreadDelta(cpu0, uiId) + "; where: " + string.Join(", ", seen.OrderByDescending(k => k.Value).Take(4).Select(k => k.Key + " x" + k.Value).ToArray())); }
                         ui.BeginInvoke((Action)(() => { long now = Environment.TickCount; if (logged && now - lastPong > 0) { } lastPong = now; }));
@@ -579,6 +579,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
 
             if (!hidden)
             {
+                Unveil(); // left over from an instance that was killed mid-move
                 APPBARDATA get = NewData(tray);
                 previousState = (uint)(ulong)SHAppBarMessage(ABM_GETSTATE, ref get);
                 // A previous instance handed the hidden taskbar over: its saved state is the user's real one (the live one is our auto-hide).
@@ -615,7 +616,9 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         public static void Restore()
         {
             if (!hidden) return;
-            if (Handoff) return; // a new instance takes over; keep it hidden and keep the state file
+            if (Handoff) return; // a new instance takes over: keep it hidden and keep the state file. It lifts the veil too: the hang
+            // watchdog comes this way, and must not wait for an Explorer that is stuck.
+            Unveil();
             hidden = false;
 
             foreach (IntPtr h in TrayWindows()) NativeMethods.ShowWindowAsync(h, SW_SHOWNA);
@@ -656,13 +659,76 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         // (Explorer restarted). Whether each is visible is still checked on every call.
         static List<IntPtr> trays; static int traysAt;
         public static void ForgetTrays() { trays = null; } // displays changed: a new monitor may have its own taskbar
+        // Any change to a reserved strip (the dock moving to another display) makes Explorer lay its own bars out again: it
+        // shows the taskbars on every display for most of a second, however often they are hidden. They are made fully
+        // transparent for that time instead. On a worker: changing another process's window waits for that process.
+        const int WS_EX_LAYERED = 0x80000, VeilMs = 3000;
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+        [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+        static readonly object veilLock = new object();
+        static volatile bool veiled; static int veilUntil;
+
+        public static void Veil()
+        {
+            if (!hidden) return;
+            veilUntil = Environment.TickCount + VeilMs;
+            if (veiled) return;
+            veiled = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    lock (veilLock)
+                    {
+                        if (!veiled) return; // lifted before it began
+                        foreach (IntPtr h in TrayWindows())
+                        {
+                            int ex = NativeMethods.GetWindowLong(h, -20);
+                            if ((ex & WS_EX_LAYERED) != 0) continue; // already ours, or another program's look
+                            SetWindowLong(h, -20, ex | WS_EX_LAYERED);
+                            SetLayeredWindowAttributes(h, 0, 0, 2); // LWA_ALPHA
+                        }
+                    }
+                }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            });
+        }
+
+        static void Unveil() { veiled = false; Lift(); }
+
+        static void Lift()
+        {
+            try
+            {
+                lock (veilLock)
+                {
+                    if (veiled) return; // wanted again meanwhile
+                    foreach (IntPtr h in TrayWindows())
+                    {
+                        int ex = NativeMethods.GetWindowLong(h, -20);
+                        uint key, flags; byte alpha;
+                        if ((ex & WS_EX_LAYERED) != 0 && GetLayeredWindowAttributes(h, out key, out alpha, out flags) && (flags & 2) != 0 && alpha == 0)
+                            SetWindowLong(h, -20, ex & ~WS_EX_LAYERED);
+                    }
+                }
+            }
+            catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+        }
+
         static void HideWindows()
         {
+            bool shown = false;
             bool stale = trays == null || trays.Count == 0 || unchecked(Environment.TickCount - traysAt) > 2000;
             if (!stale) foreach (IntPtr h in trays) if (!NativeMethods.IsWindow(h)) { stale = true; break; }
             if (stale) { trays = TrayWindows(); traysAt = Environment.TickCount; }
             foreach (IntPtr h in trays)
-                if (NativeMethods.IsWindowVisible(h)) NativeMethods.ShowWindowAsync(h, SW_HIDE);
+                if (NativeMethods.IsWindowVisible(h)) { shown = true; NativeMethods.ShowWindowAsync(h, SW_HIDE); }
+            if (veiled && !shown && unchecked(Environment.TickCount - veilUntil) >= 0)
+            {
+                veiled = false;
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => Lift());
+            }
         }
 
         static List<IntPtr> TrayWindows()
@@ -792,6 +858,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         public DateTime RestUntil = DateTime.MinValue;   // short pause between rounds of bounces
         public Spring Shift = new Spring(0);             // horizontal glide when icons trade places
         public RectangleF Rect;
+        public int Badge;                                // count on the icon; 0 none, DockBadges.Dot a plain dot
 
         public double Scale { get { return ScaleSpring.Value; } }
         public bool Bouncing { get { return BounceHeight > 0.01 || BounceVelocity > 0.01; } }
@@ -1025,6 +1092,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         {
             try
             {
+                TaskbarControl.Veil();
                 Rectangle screen = DockScreen.Bounds;
                 int h = PillHeightConst + BottomMargin + 2;
                 var data = new Win32.APPBARDATA();
@@ -1042,7 +1110,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 Win32.SHAppBarMessage(3, ref data); // ABM_SETPOS
                 dockReserved = true;
                 dockReservedHeight = h;
-                DockClamp.Top = screen.Bottom - h; DockClamp.Monitor = screen; DockClamp.Start(); // backstop for apps that ignore the work area
+                DockClamp.Monitor = screen; DockClamp.Top = screen.Bottom - h; DockClamp.Start(); // backstop for apps that ignore the work area
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
@@ -1050,6 +1118,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         void ReleaseBottom()
         {
             if (!dockReserved) return;
+            TaskbarControl.Veil();
             dockReserved = false;
             DockClamp.Top = 0;
             var data = new Win32.APPBARDATA();
@@ -1103,7 +1172,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         Timer sizeSave; bool sizeSliding, sizeBigger, sizeReserve;
         void SaveSize()
         {
-            try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n"); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            try { SettingsStore.WriteText(SizeFile, "size=" + BaseSize + "\nmagnify=" + MaxScale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + (string.IsNullOrEmpty(DockMonitor) ? "" : "monitor=" + DockMonitor + "\n")); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }
 
         void SetDockSize(int size, double magnify)
@@ -1144,6 +1213,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             animTimer.Interval = 50;
             animTimer.Tick += Perf.Tick("dock.step", Step);
             vsync = new VsyncDriver(this, Step); Program.T("vsync");
+            dockGlass = new DockGlass(this, GlassStrip, () => hideSpring.Value < 0.9, () => { if (Visible) Redraw(); });
 
             refreshTimer.Interval = 2000;
             refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
@@ -1158,6 +1228,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
 
             Program.T("ctor-a"); LoadConfig(); Program.T("ctor-config");
             ApplyTaskbarSetting(); Program.T("ctor-taskbar");
+            MacCursor.Set(MacCursor.On); Program.T("ctor-cursor");
             IconWorker.Build = BuildIcon; IconWorker.WebFallback = IsWebFallback; IconWorker.Ready = IconReady;
             DockScan.Want(entries.Select(x => x.Target).Concat(FolderTargets())); DockScan.ScanNow(configPath); Program.T("ctor-scan");
             RebuildItems(); Program.T("ctor-rebuild");
@@ -1222,6 +1293,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Motion.Refresh();
             ThemeFade.Switch(Theme.Read()); // redraws everything when light/dark changed
             Wallpapers.Sync();
+            if (dockGlass != null) dockGlass.Refresh();
             fpLast = null;
             // A setting may have moved the work area (taskbar size or auto-hide, another app bar): place the dock again now,
             // as the 30 s full rebuild used to within half a minute.
@@ -1284,6 +1356,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 try { VsyncDriver.DisplaysChanged(); TaskbarControl.ForgetTrays(); FitCanvas(); Redraw(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 return;
             }
+            if (m.Msg == (int)ShellHookMsg) { try { OnShellHook(m.WParam.ToInt32(), m.LParam); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } return; }
             if (m.Msg == 0x0312) { int id = m.WParam.ToInt32(); if (id == HK_TOGGLE) { if (kbIndex >= 0) KbExit(); else KbEnter(); } else KbKey(id); return; }
             if (dockReserved && m.Msg == (int)Win32.RegisterWindowMessage("MacDockDockBar") && IsHandleCreated) { BeginInvoke(new Action(() => PopAnim.WhenStill(UpdateReservation))); } // Search covering the screen sends this mid-animation
             if (m.Msg == 0x001A || m.Msg == 0x007E || m.Msg == 0x02E0) displayVersion++; // settings, displays, scale: work areas may differ
@@ -1333,6 +1406,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         {
             base.OnHandleCreated(e);
             RegisterToggleKey();
+            RegisterShellHookWindow(Handle); // apps asking for attention (DockBadges.cs)
             CalculatorKey.Apply();
             UpdateReservation();
             Redraw();
@@ -1394,7 +1468,8 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             {
                 if (!items.Contains(it) && it != dragItem) continue;
                 RectangleF r = it.Rect; r.Offset(0, dy);
-                Rectangle ri = Rectangle.Inflate(Rectangle.Round(r), 2, 2);
+                int edge = it.Badge != 0 ? Px(8) : 2; // a badge reaches over the icon's edge
+                Rectangle ri = Rectangle.Inflate(Rectangle.Round(r), edge, edge);
                 dirty = dirty.IsEmpty ? ri : Rectangle.Union(dirty, ri);
             }
             dirty.Intersect(new Rectangle(0, 0, Width, Height));
@@ -1434,6 +1509,13 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         // and one column of the straight middle is repeated across, which is the same picture (the tint, sheen and rim
         // only change from top to bottom there). Whole device pixels, like the rim always was.
         Bitmap pillRef; string pillRefKey; int pillCap;
+        DockGlass dockGlass; // the custom glass; null until the dock is set up
+        // The resting glass on the screen, across the whole window (it widens as icons magnify). Empty while the dock is away.
+        Rectangle GlassStrip()
+        {
+            if (pillRect.Height < 8) return Rectangle.Empty;
+            return new Rectangle(Left, Top + (int)Math.Round(pillRect.Top), Width, (int)Math.Round(pillRect.Height));
+        }
         // The pill as DrawPill places it (whole device pixels), for the live blur behind it to match it exactly.
         RectangleF PillDrawn(float dy)
         {
@@ -1447,6 +1529,12 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             float dx, dy;
             using (Matrix m = g.Transform) { float[] t = m.Elements; if (t[0] != 1 || t[1] != 0 || t[2] != 0 || t[3] != 1) { DrawPillShape(g, pillRect); return; } dx = t[4]; dy = t[5]; }
             if (w < 2 * cap + 8) { DrawPillShape(g, pillRect); return; }
+            if (dockGlass != null && dockGlass.Fits(GlassStrip()))
+            {
+                var to = new Rectangle((int)Math.Round(pillRect.Left + dx), (int)Math.Round(pillRect.Top + dy), w, h);
+                dockGlass.Draw(g, to, new Rectangle(Left + (int)Math.Round(pillRect.Left), Top + (int)Math.Round(pillRect.Top), w, h), r, Sc);
+                return;
+            }
             string key = h + " " + r + " " + Sc + " " + GlassRim.On;
             if (pillRef == null || pillRefKey != key)
             {
@@ -1493,8 +1581,9 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         void DrawDockItems(Graphics g, RectangleF? cull, bool timed, long lap)
         {
 
-            using (var dot = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
-            using (var sepPen = new Pen(Color.FromArgb(90, 255, 255, 255)))
+            bool onBright = dockGlass != null && dockGlass.Bright;
+            using (var dot = new SolidBrush(onBright ? Color.FromArgb(200, 30, 30, 32) : Color.FromArgb(220, 255, 255, 255)))
+            using (var sepPen = new Pen(onBright ? Color.FromArgb(60, 0, 0, 0) : Color.FromArgb(90, 255, 255, 255)))
             {
                 for (int i = 0; i < items.Count; i++)
                 {
@@ -1525,7 +1614,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         { g.FillPath(hf, hp); g.DrawPath(hb, hp); }
                     }
                     if (it.Kind == Kind.Folder && preview is DownloadsFan && previewItem != null && previewItem.Key == it.Key) DrawFanTile(g, it, ((DownloadsFan)preview).Presence);
-                    else DrawIcon(g, it, it.Rect);
+                    else { DrawIcon(g, it, it.Rect); DrawBadge(g, it.Badge, it.Rect); }
                     if (it.Handles.Count > 0 && it.Kind != Kind.Minimized) // running indicator, like the macOS dot
                         g.FillEllipse(dot, it.Rect.Left + it.Rect.Width / 2 - Px(2), pillRect.Bottom - Px(6), Px(4), Px(4));
                 }
@@ -1537,6 +1626,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         g.FillEllipse(shadow, r.Left + Px(6), pillRect.Bottom - PadY - Px(2), r.Width - Px(12), Px(8));
                     if (combineHot != null) r = new RectangleF(r.Left + r.Width * 0.15f, r.Top, r.Width * 0.7f, r.Height * 0.7f); // shows the target underneath
                     DrawIcon(g, dragItem, r);
+                    DrawBadge(g, dragItem.Badge, r);
                 }
             }
             if (timed) lap = Perf.Lap("dock.redraw:icons", lap);
@@ -1718,6 +1808,55 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             return !revealed;
         }
 
+        // Pushing the pointer against the bottom edge of another display brings the dock there, like macOS: it slides away
+        // where it is and comes up on that one.
+        Screen moveTo;
+        string pushedOn; int pushedSince;
+        const int PushMs = 350; // resting on the last row this long; passing over it does nothing
+
+        void MoveToPointer()
+        {
+            if (moveTo != null) return;
+            NativeMethods.POINT p;
+            NativeMethods.GetCursorPos(out p);
+            var at = new Point(p.X, p.Y);
+            Screen on = Screen.FromPoint(at);
+            if (at.Y < on.Bounds.Bottom - 1 || on.DeviceName == DockScreen.DeviceName || Control.MouseButtons != MouseButtons.None
+                || dragItem != null || pressItem != null || popup != null || kbIndex >= 0 || DesktopSlide.Busy || ScreenCapture.Selecting
+                || !SetCfg.GetBool("dock-follows-pointer", true) || Fullscreen.CoveredAt(at)) { pushedOn = null; return; }
+            int now = Environment.TickCount;
+            if (pushedOn != on.DeviceName) { pushedOn = on.DeviceName; pushedSince = now; return; }
+            if (unchecked(now - pushedSince) < PushMs) return;
+            pushedOn = null;
+            if (preview != null) preview.Close();
+            moveTo = on;
+            TaskbarControl.Veil(); // in place before the strip moves
+        }
+
+        // Out of sight: change over, then slide up on the new display.
+        void Land()
+        {
+            Screen to = moveTo;
+            moveTo = null;
+            try
+            {
+                if (!Array.Exists(Screen.AllScreens, s => s.DeviceName == to.DeviceName)) return; // unplugged meanwhile
+                Program.Log("Dock moves to " + to.DeviceName);
+                Genie.Abort(); // an effect in flight was laid out for the old place
+                hideSpring.Snap(1);
+                ReleaseBottom(); // the strip on the old display goes back to its windows
+                DockMonitor = to.Primary ? null : to.DeviceName;
+                Fullscreen.DockMoved();
+                SaveSize();
+                FitCanvas();
+                UpdateReservation();
+                if (dockGlass != null) dockGlass.Refresh();
+                KeepOnTop(this);
+                Redraw();
+            }
+            catch (Exception ex) { Program.Log(ex); }
+        }
+
         // Runs each tick: reads the cursor, eases each icon toward its target size, and redraws only when something moved.
         void Step()
         {
@@ -1737,7 +1876,9 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             if (++fullscreenTick % 5 == 0) { Fullscreen.Update(); lap = Perf.Lap("dock.step:fullscreen", lap); } // ~4 times a second is plenty
             if (fullscreenTick % 5 == 0) { hideForApp = HideForFrontApp(); lap = Perf.Lap("dock.step:front-app", lap); }
             bool autoAway = !ShowDockOn || ((AutoHideOn || hideForApp) && AutoHideAway()); // auto-hide polls the cursor; off, it costs nothing
-            bool away = Fullscreen.Active || autoAway;
+            MoveToPointer();
+            if (moveTo != null && !Visible) Land();
+            bool away = Fullscreen.OverDock || autoAway || moveTo != null;
             lap = Perf.Lap("dock.step:auto-hide", lap);
 
             if (!Visible)
@@ -1793,7 +1934,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     speedPt = local; speedAt = DateTime.UtcNow;
                     if (!cursorSlow) hoverSince = DateTime.UtcNow;
                 }
-                if (away && hideSpring.Value >= 0.999) Hide();
+                if (moveTo != null) { if (hideSpring.Value >= 0.999) Land(); } else if (away && hideSpring.Value >= 0.999) Hide();
                 if (vsync.Active) vsync.Sleep();
                 animTimer.Interval = 50;
                 if (!animTimer.Enabled) animTimer.Start();
@@ -1919,7 +2060,8 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             lap = Perf.Lap("dock.step:layout", lap);
 
             if (busy || hoverChanged) { Redraw(); lap = Perf.Lap("dock.step:redraw", lap); }
-            if (away && hideSpring.Value >= 0.999)
+            if (moveTo != null) { if (hideSpring.Value >= 0.999) { Land(); busy = true; } }
+            else if (away && hideSpring.Value >= 0.999)
             {
                 Hide(); // fully out of sight: stop drawing and stop catching clicks
             }
@@ -2293,7 +2435,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             if (hideTaskbar) TaskbarControl.EnsureHidden();
             Genie.Abort(); // an effect in flight was laid out for the old display
             UpdateReservation(); // moves the reserved strip to the display that is main now
-            if (!ShowDockOn || Fullscreen.Active) return; // a hidden dock stays hidden through sleep, unlock and display changes
+            if (!ShowDockOn || Fullscreen.OverDock) return; // a hidden dock stays hidden through sleep, unlock and display changes
             FitCanvas();
             KeepOnTop(this);
             Redraw();
@@ -2357,7 +2499,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             rebuildSoon.Stop(); rebuildSoon.Start();
         }
 
-        void RebuildItems() { var sw = Stopwatch.StartNew(); try { RebuildItems0(); } finally { Program.Slow("RebuildItems", sw); } }
+        void RebuildItems() { var sw = Stopwatch.StartNew(); try { RebuildItems0(); } finally { Program.Slow("RebuildItems", sw); } UpdateBadges(); }
         void RebuildItems0()
         {
             Program.Mark = "RebuildItems";             if (dragItem != null) return; // the order on screen is mid-change; it is saved when the icon is dropped
@@ -2528,6 +2670,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     it.Goal = old.Goal;
                     it.BounceHeight = old.BounceHeight;
                     it.BounceVelocity = old.BounceVelocity;
+                    it.Badge = old.Badge;
                     it.LaunchStart = old.LaunchStart;
                     it.FocusUntil = old.FocusUntil;
                     it.RefocusAt = old.RefocusAt;
@@ -3845,6 +3988,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 ReleaseBottom();
                 TaskbarControl.Restore();
                 foreach (Bitmap b in iconCache.Values) b.Dispose();
+                if (dockGlass != null) dockGlass.Dispose();
                 if (surface != null) surface.Dispose();
                 if (popup != null) popup.Close();
                 vsync.Dispose();
@@ -3923,6 +4067,8 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
         static bool IsWebFallback(Item it)
         {
             // A web app with no icon found yet shows a stand-in for now: don't let that stick on disk.
+            // The same for a Store app looked up before the list of apps was ready: its exe often has only a plain window icon.
+            if (it.Kind == Kind.App && it.Aumid == null && it.Target.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0 && AppDirectory.Match(it.Label) == null) return true;
             return it.Kind == Kind.App && Pwa.IsWebApp(it.Target, it.Label) && Pwa.OwnIcon(it.Target, it.Label) == null;
         }
 

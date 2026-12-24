@@ -1383,7 +1383,7 @@ namespace MacDock
 
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); CancelCapture(); SetPopup.Dismiss(); }
 
-        static readonly string[][] HotkeySlots =
+        internal static readonly string[][] HotkeySlots =
         {
             new[] { "hotkey-spotlight", HotkeyHook.DefaultSpotlight, "Search (Spotlight)" },
             new[] { "hotkey-launchpad", HotkeyHook.DefaultLaunchpad, "Launchpad" },

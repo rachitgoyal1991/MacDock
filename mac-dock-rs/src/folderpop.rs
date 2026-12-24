@@ -13,6 +13,22 @@ pub enum Style {
     Grid,
     List,
 }
+impl Style {
+    pub fn key(self) -> &'static str {
+        match self {
+            Style::Fan => "fan",
+            Style::Grid => "grid",
+            Style::List => "list",
+        }
+    }
+    pub fn from_key(k: &str) -> Self {
+        match k.trim().to_lowercase().as_str() {
+            "grid" => Style::Grid,
+            "list" => Style::List,
+            _ => Style::Fan,
+        }
+    }
+}
 
 struct Entry {
     name: String,
@@ -78,6 +94,14 @@ impl FolderPop {
             self.open.goal = 0.0;
             self.kick();
         }
+    }
+    pub fn open_folder(&mut self, folder: &str, _pinned: bool) {
+        let mut pt = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+        }
+        let top = screen_rect().bottom as f32 - 80.0 * app().scale;
+        self.open(folder, pt.x as f32, top);
     }
     /// Open the popup for `folder`, above the dock item whose center is `cx` and top is `top` (screen px).
     pub fn open(&mut self, folder: &str, cx: f32, top: f32) {

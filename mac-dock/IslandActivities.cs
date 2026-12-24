@@ -185,7 +185,7 @@ namespace MacDock
 
         // ---------- panel rows ----------
 
-        int ActRowH { get { return (int)(36 * Ds); } }
+        int ActRowH { get { return (int)(46 * Ds); } }
         int QuickRowH { get { return (int)(30 * Ds); } }
 
         int ActivityCount
@@ -236,12 +236,12 @@ namespace MacDock
             int copy = ActivityFeed.CopyPercent;
             if (copy >= 0 && top < end)
             {
-                ActivityRow(g, pill, top, "copy", blue, "Copying files", copy + "%", copy / 100.0, alpha);
+                ActivityRow(g, pill, top, "copy", blue, "Copying files", copy + "%", copy / 100.0, alpha, false);
                 top += ActRowH;
             }
             if (IslandCfg.PowerPopOn && SystemInfo.HasBattery && SystemInfo.Charging && top < end)
             {
-                ActivityRow(g, pill, top, "bolt", green, "Charging", SystemInfo.BatteryPercent + "%", SystemInfo.BatteryPercent / 100.0, alpha);
+                ActivityRow(g, pill, top, "bolt", green, "Charging", SystemInfo.BatteryPercent + "%", SystemInfo.BatteryPercent / 100.0, alpha, false);
                 top += ActRowH;
             }
 
@@ -271,25 +271,26 @@ namespace MacDock
         }
 
         // Glyph, title, value and an optional progress line. Returns the x where buttons may start (right to left).
-        float ActivityRow(Graphics g, RectangleF pill, float top, string glyph, Color color, string title, string value, double progress, int alpha)
+        float ActivityRow(Graphics g, RectangleF pill, float top, string glyph, Color color, string title, string value, double progress, int alpha, bool hasButtons = true)
         {
             var card = new RectangleF(pill.Left + 12, top + 2, pill.Width - 24, ActRowH - 4);
             DrawCard(g, card, alpha);
             float cy = card.Top + card.Height / 2f;
             IslandGlyphs.DrawSharp(g, glyph, card.Left + 20, cy, 0.8f * Ds, A(color, alpha), GlyphPose(glyph));
             var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-            float tx = card.Left + 38, valueRight = card.Right - 70 * Ds;
+            float tx = card.Left + 38, valueRight = hasButtons ? card.Right - 70 * Ds : card.Right - 14 * Ds;
             // The value takes only the width it needs (never under 56 units, so the line below keeps still); the title gets the rest.
             float vx = valueRight - Math.Max(56 * Ds, g.MeasureString(value, boldFont).Width + 8);
             using (var wb = new SolidBrush(A(Color.White, alpha)))
             using (var cb = new SolidBrush(A(color, alpha)))
             {
-                g.DrawStringAA(title, Typography.FontFor(bodyFont, title), wb, new RectangleF(tx, card.Top, vx - tx, card.Height - (progress >= 0 ? 4 : 0)), fmt);
-                g.DrawStringAA(value, boldFont, cb, new RectangleF(vx, card.Top, valueRight - vx, card.Height), new StringFormat(fmt) { Alignment = StringAlignment.Far });
+                g.DrawStringAA(title, Typography.FontFor(bodyFont, title), wb, new RectangleF(tx, card.Top + 2, vx - tx, card.Height - (progress >= 0 ? 18 : 0)), fmt);
+                g.DrawStringAA(value, boldFont, cb, new RectangleF(vx, card.Top + 2, valueRight - vx, card.Height - (!hasButtons && progress >= 0 ? 18 : 0)), new StringFormat(fmt) { Alignment = StringAlignment.Far });
             }
             if (progress >= 0)
             {
-                var track = new RectangleF(tx + 3, card.Bottom - 6, Math.Max(20, vx - tx - 10), 2.5f);
+                float trackRight = hasButtons ? vx - 12 : valueRight;
+                var track = new RectangleF(tx + 2, card.Bottom - 13, Math.Max(20, trackRight - tx - 2), 3.2f);
                 using (var tb = new SolidBrush(A(Color.FromArgb(50, 255, 255, 255), alpha)))
                 using (var path = Layered.RoundedRect(track, track.Height / 2f)) g.FillPath(tb, path);
                 float done = (float)(track.Width * Math.Max(0, Math.Min(1, progress)));

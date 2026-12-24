@@ -205,8 +205,8 @@ namespace MacDock
                 for (int k = 0; k <= Samples; k++)
                 {
                     double t = k / (double)Samples, p = minimizing ? t : 1 - t; // 0 = window in place, 1 = inside the icon
-                    double b = Ease(p / 0.5), slide = Clamp((p - 0.15) / 0.85);
-                    slide *= slide;
+                    // Real MacBook bottle-neck: sides pinch quickly (0..0.35), bottom pours in while top lags (0.22..1.0)
+                    double b = Ease(p / 0.35), slide = Math.Pow(Clamp((p - 0.22) / 0.78), 2.4);
                     float bv = (float)b, sv = (float)(slide * travel), cv = (float)(mouth + below * (1 - slide));
                     if (k == 0) { drive.InsertScalar("bend", bv); drive.InsertScalar("shift", sv); drive.InsertScalar("clip", cv); }
                     bend.InsertKeyFrame((float)t, bv, linear);

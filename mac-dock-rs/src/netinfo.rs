@@ -39,6 +39,25 @@ unsafe fn open_wlan() -> Option<(HANDLE, GUID)> {
     Some((h, guid))
 }
 
+/// Current connected Wi-Fi signal quality (0..=100) without triggering a slow scan.
+pub fn wifi_signal() -> Option<u32> {
+    unsafe {
+        let (h, guid) = open_wlan()?;
+        let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
+        let mut sig = None;
+        if WlanGetAvailableNetworkList(h, &guid, 0, None, &mut nl) == 0 && !nl.is_null() {
+            let n = (*nl).dwNumberOfItems as usize;
+            let items = std::slice::from_raw_parts((*nl).Network.as_ptr(), n);
+            if let Some(it) = items.iter().find(|it| it.dwFlags & 1 != 0) {
+                sig = Some(it.wlanSignalQuality);
+            }
+            WlanFreeMemory(nl as *const _);
+        }
+        let _ = WlanCloseHandle(h, None);
+        sig
+    }
+}
+
 /// Visible networks (strongest per name, connected first). None = this PC has no Wi-Fi adapter.
 pub fn wifi_scan() -> Option<Vec<Net>> {
     unsafe {

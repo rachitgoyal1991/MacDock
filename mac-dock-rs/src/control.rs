@@ -65,9 +65,17 @@ pub struct ControlCenter {
     volume: f32,
     closed_at: std::time::Instant,
     dark_mode: bool,
+    blur_pending: std::sync::Arc<std::sync::Mutex<Option<Pixels>>>,
+    blur_img: Option<Img>,
+    // CcIconAnim.cs: press-in scale while held and brief pop on toggle click
+    press_id: Option<Id>,
+    press_at: std::time::Instant,
+    release_at: Option<std::time::Instant>,
+    release_from: f32,
+    tile_anim: Option<(Id, std::time::Instant)>,
 }
 
-fn dark_mode_on() -> bool {
+pub(crate) fn dark_mode_on() -> bool {
     use windows::Win32::System::Registry::*;
     unsafe {
         let mut v = 1u32;
@@ -101,7 +109,22 @@ fn set_dark_mode(dark: bool) {
 
 impl ControlCenter {
     pub fn new() -> ControlCenter {
-        ControlCenter { hwnd: HWND::default(), gfx: None, w: 0, h: 0, pos: (0, 0), visible: false, open: Spring::new(0.0), timer: false, last: std::time::Instant::now(), need: true, hits: vec![], drag: None, brightness: 0.7, volume: 0.5, closed_at: std::time::Instant::now() - std::time::Duration::from_secs(5), dark_mode: true }
+        ControlCenter { hwnd: HWND::default(), gfx: None, w: 0, h: 0, pos: (0, 0), visible: false, open: Spring::new(0.0), timer: false, last: std::time::Instant::now(), need: true, hits: vec![], drag: None, brightness: 0.7, volume: 0.5, closed_at: std::time::Instant::now() - std::time::Duration::from_secs(5), dark_mode: true, blur_pending: Default::default(), blur_img: None, press_id: None, press_at: std::time::Instant::now(), release_at: None, release_from: 1.0, tile_anim: None }
+    }
+    fn start_blur_capture(&mut self) {
+        let (x, y, w, h) = (self.pos.0, self.pos.1, self.w, self.h);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let slot = self.blur_pending.clone();
+        let ex_hwnd = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
+            if let Some(px) = crate::gfx::capture_blurred_rect(x, y, w, h, 14, ex_hwnd) {
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(px);
+                }
+            }
+        });
     }
     pub fn dirty(&mut self) {
         if self.visible && self.drag.is_none() {
@@ -132,13 +155,17 @@ impl ControlCenter {
         }
         let scr = screen_rect();
         let m = 12.0 * s;
-        let (w, h) = ((332.0 * s + 2.0 * m) as i32, (7.0 * 74.0 * s + 2.0 * 64.0 * s + 56.0 * s + 2.0 * m + 8.0 * s) as i32);
+        let (w, h) = ((358.0 * s + 2.0 * m) as i32, (7.0 * 74.0 * s + 2.0 * 64.0 * s + 56.0 * s + 2.0 * m + 8.0 * s) as i32);
         if w != self.w || h != self.h || self.gfx.is_none() {
             self.w = w;
             self.h = h;
             self.gfx = Gfx::new(w, h);
         }
         self.pos = (scr.right - w - (4.0 * s) as i32, scr.top + a.bar.height() + (2.0 * s) as i32 - m as i32);
+        a.panel.close();
+        a.spot.close();
+        self.blur_img = None;
+        self.start_blur_capture();
         self.volume = a.stat.get().volume;
         if let Some(b) = status::brightness_ioctl() {
             self.brightness = b as f32 / 100.0;
@@ -171,6 +198,12 @@ impl ControlCenter {
         let now = std::time::Instant::now();
         let dt = crate::clock::frame_dt(now.duration_since(self.last).as_secs_f32());
         self.last = now;
+        if let Ok(mut pending) = self.blur_pending.lock() {
+            if let Some(px) = pending.take() {
+                self.blur_img = Img::from_pixels(px);
+                self.need = true;
+            }
+        }
         let moving = self.open.step(dt, 380.0, 32.0);
         if !self.visible && self.open.v < 0.03 {
             win::hide(self.hwnd);
@@ -178,7 +211,20 @@ impl ControlCenter {
             crate::clock::stop(crate::clock::CC);
             return;
         }
-        if !moving && !self.need {
+        let out_ease = |t: f32| { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u };
+        let anim_busy = self.tile_anim.map(|(_, t)| t.elapsed().as_secs_f32() < 0.55).unwrap_or(false)
+            || self.press_id.is_some();
+        if !anim_busy {
+            self.tile_anim = None;
+        }
+        if let Some(ra) = self.release_at {
+            if ra.elapsed().as_secs_f32() >= 0.26 {
+                self.press_id = None;
+                self.release_at = None;
+            }
+        }
+        let _ = out_ease;
+        if !moving && !self.need && !anim_busy {
             self.timer = false;
             crate::clock::stop(crate::clock::CC);
             return;
@@ -257,23 +303,55 @@ impl ControlCenter {
         let al = |v: f32| ((v * t) as u8);
         let m = 12.0 * s;
         let sc = 0.97 + 0.03 * t;
-        let (cw, th, gap) = (161.0 * s, 64.0 * s, 10.0 * s);
-        let x0 = m + (332.0 * s) * (1.0 - sc) / 2.0 + 0.0;
-        let tile_fill = if dark { argb(al(214.0), 28, 28, 33) } else { argb(al(220.0), 246, 246, 249) };
-        let tile_rim = if dark { argb(al(46.0), 255, 255, 255) } else { argb(al(70.0), 255, 255, 255) };
+        let (cw, th, gap) = (174.0 * s, 64.0 * s, 10.0 * s);
+        let x0 = m + (358.0 * s) * (1.0 - sc) / 2.0 + 0.0;
+        // Outer frosted container in Dark mode; floating individual glass pills in Light mode (matches C# screenshot)
+        let pw_all = cw * 2.0 + gap + 16.0 * s;
+        let ph_all = (g.h as f32 - 2.0 * m + 16.0 * s).min(g.h as f32 - 4.0 * s);
+        let (ox, oy) = (x0 - 8.0 * s, (m - 8.0 * s).max(2.0));
+        if dark {
+            if let Some(blur) = &self.blur_img {
+                g.clip_round(ox, oy, pw_all, ph_all, 24.0 * s);
+                g.image(blur, 0.0, 0.0, g.w as f32, g.h as f32, t);
+                g.unclip();
+                g.fill_round(ox, oy, pw_all, ph_all, 24.0 * s, argb(al(168.0), 22, 22, 28));
+            } else {
+                g.fill_round(ox, oy, pw_all, ph_all, 24.0 * s, argb(al(190.0), 20, 20, 24));
+            }
+            if t > 0.25 {
+                g.liquid_glass(ox, oy, pw_all, ph_all, 24.0 * s, dark, 0.85 * t);
+            }
+        }
+        let tile_fill = if dark { argb(al(180.0), 34, 33, 40) } else { argb(al(228.0), 248, 248, 252) };
+        let tile_rim = if dark { argb(al(58.0), 255, 255, 255) } else { argb(al(185.0), 255, 255, 255) };
         let fg = if dark { argb(al(255.0), 246, 246, 248) } else { argb(al(255.0), 28, 28, 32) };
         let dim = if dark { argb(al(160.0), 255, 255, 255) } else { argb(al(150.0), 0, 0, 0) };
         let accent = argb(al(255.0), 10, 132, 255);
         self.hits.clear();
         let mut y = m;
         // left/right column helper
+        let (p_id, p_at, r_at, r_from, t_anim) = (self.press_id, self.press_at, self.release_at, self.release_from, self.tile_anim);
         let tile = |g: &mut Gfx, hits: &mut Vec<(f32, f32, f32, f32, Id)>, col: usize, row_y: f32, id: Id, title: &str, sub: &str, on: bool, gl: Glyph, chevron: bool| {
             let x = x0 + col as f32 * (cw + gap);
             g.fill_round(x, row_y, cw, th, th * 0.46, tile_fill);
             g.stroke_round(x + 0.5, row_y + 0.5, cw - 1.0, th - 1.0, th * 0.46, 1.0, tile_rim);
-            let (icx, icy, ir) = (x + 14.0 * s + 19.0 * s, row_y + th / 2.0, 19.0 * s);
+            let (icx, icy, ir_base) = (x + 14.0 * s + 19.0 * s, row_y + th / 2.0, 19.0 * s);
+            let mut k = 1.0f32;
+            if p_id == Some(id) {
+                let ease = |t: f32| { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u };
+                k = match r_at {
+                    None => 1.0 - 0.12 * ease(p_at.elapsed().as_secs_f32() / 0.09),
+                    Some(ra) => r_from + (1.0 - r_from) * ease(ra.elapsed().as_secs_f32() / 0.26),
+                };
+            } else if let Some((aid, at)) = t_anim {
+                if aid == id {
+                    let t = (at.elapsed().as_secs_f32() / 0.55).clamp(0.0, 1.0);
+                    k *= 1.0 - 0.2 * (std::f32::consts::PI * t).sin() * (1.0 - t);
+                }
+            }
+            let ir = ir_base * k;
             g.fill_circle(icx, icy, ir, if on { argb(al(255.0), 250, 250, 252) } else { argb(al(255.0), 78, 78, 86) });
-            Self::glyph(g, gl, icx, icy, s, if on { accent } else { argb(al(255.0), 245, 245, 247) });
+            Self::glyph(g, gl, icx, icy, s * k, if on { accent } else { argb(al(255.0), 245, 245, 247) });
             let tx = x + 14.0 * s + 38.0 * s + 10.0 * s;
             let tw = cw - (tx - x) - if chevron { 22.0 * s } else { 12.0 * s };
             if sub.is_empty() {
@@ -287,14 +365,25 @@ impl ControlCenter {
             }
             hits.push((x, row_y, cw, th, id));
         };
-        // media tile (spans two rows, left)
+        // media tile (spans two rows, right column — matches C# screenshot)
         {
-            let (x, mh) = (x0, th * 2.0 + gap);
+            let (x, mh) = (x0 + cw + gap, th * 2.0 + gap);
             g.fill_round(x, y, cw, mh, th * 0.46, tile_fill);
             g.stroke_round(x + 0.5, y + 0.5, cw - 1.0, mh - 1.0, th * 0.46, 1.0, tile_rim);
-            g.fill_round(x + 16.0 * s, y + 16.0 * s, 44.0 * s, 44.0 * s, 9.0 * s, argb(al(255.0), 58, 58, 64));
+            g.fill_round(x + 16.0 * s, y + 16.0 * s, 44.0 * s, 44.0 * s, 9.0 * s, argb(al(255.0), 72, 72, 82));
+            g.stroke_round(x + 16.5 * s, y + 16.5 * s, 43.0 * s, 43.0 * s, 9.0 * s, 1.0, argb(al(48.0), 255, 255, 255));
+            if !media.active {
+                // Music note icon inside empty artwork box (matches C# MediaStart.cs)
+                let (nx, ny) = (x + 38.0 * s, y + 38.0 * s);
+                let nc = argb(al(220.0), 235, 235, 242);
+                g.line(nx - 3.5 * s, ny - 7.0 * s, nx + 5.5 * s, ny - 9.5 * s, 2.0 * s, nc);
+                g.line(nx - 3.5 * s, ny - 7.0 * s, nx - 3.5 * s, ny + 5.0 * s, 1.7 * s, nc);
+                g.line(nx + 5.5 * s, ny - 9.5 * s, nx + 5.5 * s, ny + 3.0 * s, 1.7 * s, nc);
+                g.fill_circle(nx - 6.0 * s, ny + 5.4 * s, 3.0 * s, nc);
+                g.fill_circle(nx + 3.0 * s, ny + 3.3 * s, 3.0 * s, nc);
+            }
             let title = if media.active { media.title.clone() } else { "Not Playing".to_string() };
-            let t = if title.chars().count() > 9 { format!("{}...", title.chars().take(8).collect::<String>()) } else { title };
+            let t = if title.chars().count() > 14 { format!("{}...", title.chars().take(13).collect::<String>()) } else { title };
             g.text(&t, x + 68.0 * s, y + 16.0 * s, cw - 76.0 * s, 24.0 * s, 13.5 * s, true, 0, true, false, fg);
             if media.active {
                 g.text(&media.artist, x + 68.0 * s, y + 38.0 * s, cw - 76.0 * s, 20.0 * s, 11.0 * s, false, 0, true, false, dim);
@@ -318,8 +407,8 @@ impl ControlCenter {
             self.hits.push((cxm + 26.0 * s, cy - 16.0 * s, 36.0 * s, 32.0 * s, Id::Next));
         }
         let rows = |i: usize| y + i as f32 * (th + gap);
-        tile(&mut g, &mut self.hits, 1, rows(0), Id::Wifi, "Wi-Fi", if st.wifi { "Connected" } else if st.ethernet { "Ethernet" } else { "Off" }, st.wifi || st.ethernet, Glyph::Wifi, true);
-        tile(&mut g, &mut self.hits, 1, rows(1), Id::Bluetooth, "Bluetooth", "Settings", true, Glyph::Bluetooth, true);
+        tile(&mut g, &mut self.hits, 0, rows(0), Id::Wifi, "Wi-Fi", if st.wifi { "Connected" } else if st.ethernet { "Ethernet" } else { "Off" }, st.wifi || st.ethernet, Glyph::Wifi, true);
+        tile(&mut g, &mut self.hits, 0, rows(1), Id::Bluetooth, "Bluetooth", "Settings", true, Glyph::Bluetooth, true);
         tile(&mut g, &mut self.hits, 0, rows(2), Id::Share, "LocalSend", "", false, Glyph::Share, false);
         tile(&mut g, &mut self.hits, 1, rows(2), Id::Focus, "Focus", "Off", false, Glyph::Focus, false);
         let night = crate::sec::shell::nightlight::is_on();
@@ -344,12 +433,21 @@ impl ControlCenter {
             let tx1 = x0 + sw - if output { 78.0 * s } else { 52.0 * s };
             g.fill_circle(x0 + 24.0 * s, ty, 2.4 * s, fg);
             let _ = left_small;
-            g.fill_round(tx0, ty - 2.5 * s, tx1 - tx0, 5.0 * s, 2.5 * s, if dark { argb(al(255.0), 78, 78, 86) } else { argb(al(255.0), 200, 200, 208) });
-            g.fill_round(tx0, ty - 2.5 * s, ((tx1 - tx0) * v).max(5.0 * s), 5.0 * s, 2.5 * s, argb(al(255.0), 250, 250, 252));
+            let tw = tx1 - tx0;
+            let fill_w = (tw * v).max(8.0 * s);
+            let knob_x = tx0 + (tw * v).clamp(0.0, tw);
+            g.fill_round(tx0, ty - 4.0 * s, tw, 8.0 * s, 4.0 * s, if dark { argb(al(255.0), 78, 78, 86) } else { argb(al(255.0), 200, 200, 208) });
+            g.fill_round(tx0, ty - 4.0 * s, fill_w, 8.0 * s, 4.0 * s, if dark { argb(al(255.0), 250, 250, 252) } else { argb(al(255.0), 10, 132, 255) });
+            g.fill_round(knob_x - 14.0 * s, ty - 9.0 * s, 28.0 * s, 18.0 * s, 9.0 * s, argb(al(80.0), 0, 0, 0));
+            g.fill_round(knob_x - 13.0 * s, ty - 8.5 * s, 26.0 * s, 17.0 * s, 8.5 * s, argb(al(255.0), 255, 255, 255));
             // right end: large glyph
             let big = if right_big == Glyph::Sun { (x0 + sw - 26.0 * s, 13.0 * s) } else { (x0 + sw - if output { 64.0 * s } else { 26.0 * s }, 11.0 * s) };
             if right_big == Glyph::Sun {
-                g.fill_circle(big.0, ty, big.1 * 0.62, argb(al(255.0), 250, 250, 252));
+                g.fill_circle(big.0, ty, 4.2 * s, fg);
+                for i in 0..8 {
+                    let ang = i as f32 * std::f32::consts::FRAC_PI_4;
+                    g.line(big.0 + ang.cos() * 6.4 * s, ty + ang.sin() * 6.4 * s, big.0 + ang.cos() * 8.6 * s, ty + ang.sin() * 8.6 * s, 1.5 * s, fg);
+                }
             } else {
                 g.fill_poly(&[(big.0 - 8.0 * s, ty - 3.0 * s), (big.0 - 4.0 * s, ty - 3.0 * s), (big.0 + 1.0 * s, ty - 8.0 * s), (big.0 + 1.0 * s, ty + 8.0 * s), (big.0 - 4.0 * s, ty + 3.0 * s), (big.0 - 8.0 * s, ty + 3.0 * s)], fg);
                 g.arc(big.0 + 1.0 * s, ty, 5.0 * s, -50.0, 100.0, 1.6 * s, fg);
@@ -485,6 +583,10 @@ pub unsafe fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     SetCapture(h);
                     c.slide(id, x as f32, (rx, ry, rw, rh), false);
                 } else {
+                    c.press_id = Some(id);
+                    c.press_at = std::time::Instant::now();
+                    c.release_at = None;
+                    c.tile_anim = Some((id, std::time::Instant::now()));
                     c.press(id);
                 }
             }
@@ -500,6 +602,13 @@ pub unsafe fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             LRESULT(0)
         }
         WM_LBUTTONUP => {
+            if c.press_id.is_some() && c.release_at.is_none() {
+                let ease = |t: f32| { let u = 1.0 - t.clamp(0.0, 1.0); 1.0 - u * u * u };
+                c.release_from = 1.0 - 0.12 * ease(c.press_at.elapsed().as_secs_f32() / 0.09);
+                c.release_at = Some(std::time::Instant::now());
+                c.need = true;
+                c.kick();
+            }
             if let Some(id) = c.drag.take() {
                 let _ = ReleaseCapture();
                 let (x, _) = win::lparam_xy(lp);

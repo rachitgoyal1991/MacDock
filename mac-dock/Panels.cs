@@ -20,6 +20,8 @@ namespace MacDock
     sealed class PanelRow
     {
         public static float Scale = 1f; // DPI factor: fonts are in points, so text rows grow with it
+        public static float TextUp = 1f; // how much larger than the screen's own scale the panel being made is (the Control Center)
+        internal static Font Font(float points, Weight weight = Weight.Regular) { return Typography.Text(points * TextUp, weight); }
         static int Sc(int v) { return (int)Math.Round(v * Scale); }
         public RowKind Kind;
         public string Text;
@@ -28,6 +30,9 @@ namespace MacDock
         public bool Checked;
         public bool Editable;            // big row: the name can be clicked and renamed
         public Rectangle AvatarRect, NameRect;
+        public int Signal = -1;          // item row: a Wi-Fi network (0..100 signal): round icon, lock and signal like the Mac list
+        public bool Secure;              // Wi-Fi network row: shows a lock
+        public bool Sentence;            // header row: sentence case, as on the Mac, not capitals
         public bool KeepOpen;            // item/button keeps the panel open after a click
         public bool? Toggle;             // non-null = draws a switch at the right edge
         public bool Spin;                // item row: animated spinner at the right edge
@@ -68,7 +73,7 @@ namespace MacDock
                     case RowKind.Big: return Sc(66);
                     case RowKind.Info: return Sc(24);
                     case RowKind.Header: return Sc(26);
-                    case RowKind.Item: return Sc(Glyph != null ? 46 : Half ? 32 : 38);
+                    case RowKind.Item: return Sc(Signal >= 0 ? 42 : Glyph != null ? 46 : Half ? 32 : 38);
                     case RowKind.Button: return Sc(32);
                     case RowKind.Slider: return Card ? 64 : 40;
                     case RowKind.Tile: return Menu ? Sc(42) : 64;
@@ -126,12 +131,14 @@ namespace MacDock
         // panel never swings back past zero.
         const double OpenOmega = 24, OpenZeta = 0.72, CloseOmega = 30, CloseZeta = 1.0;
 
-        readonly Font body = Typography.Secondary();
-        readonly Font semibold = Typography.Text(12.5f, Weight.Semibold);
-        readonly Font header = Typography.Text(8.25f, Weight.Semibold);
-        readonly Font big = Typography.Display(26f, Weight.Semibold);
-        readonly Font small = Typography.Caption();
-        readonly Font tileTitle = Typography.Heading();
+        readonly Font body = PanelRow.Font(10f);
+        readonly Font semibold = PanelRow.Font(12.5f, Weight.Semibold);
+        readonly Font header = PanelRow.Font(8.25f, Weight.Semibold);
+        readonly Font section = PanelRow.Font(10f, Weight.Semibold);
+        readonly Font big = Typography.Display(26f * PanelRow.TextUp, Weight.Semibold);
+        readonly Font small = PanelRow.Font(9f);
+        readonly Font tileTitle = PanelRow.Font(10.75f, Weight.Semibold); // macOS: 13 pt semibold titles
+        readonly Font tileSub = PanelRow.Font(10f);
         readonly ImageAttributes fade = new ImageAttributes();
         readonly FrameClock clock = new FrameClock();
         readonly Stopwatch fadeWatch = Stopwatch.StartNew(); // times the menu-style fade; no blur window, the panel is opaque
@@ -240,7 +247,7 @@ namespace MacDock
                 MediaDispose();
                 if (content != null) content.Dispose();
                 if (surface != null) surface.Dispose();
-                if (backdrop != null) { CcShadow.Forget(backdrop); backdrop.Dispose(); }
+                if (backdrop != null) { CcShadow.Forget(backdrop); LiquidGlass.Forget(backdrop); backdrop.Dispose(); }
             }
             base.Dispose(disposing);
         }
@@ -310,14 +317,14 @@ namespace MacDock
 
         // Captures and blurs the screen under "rect". Plain GDI and managed code only (FastBlur), so it may run on a worker
         // without holding the GDI+ lock the UI thread draws with. "timed" notes the capture time for the open log line.
-        static Bitmap CaptureBlur(Rectangle rect, bool timed = true)
+        internal static Bitmap CaptureBlur(Rectangle rect, bool timed = true, int divisor = 20)
         {
             // Same as MenuPopup: capture a 64 px margin so the blur has real neighbours at the edges, then crop. The margin stays
             // on the panel's screen: past its edge there may be no monitor (black), and a tall backdrop always reaches it.
             Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(rect, 64, 64), Screen.FromRectangle(rect).Bounds);
             if (cap.Width <= 0 || cap.Height <= 0) return null;
             Rectangle keep = new Rectangle(rect.Left - cap.Left, rect.Top - cap.Top, rect.Width, rect.Height);
-            using (Bitmap small = FastBlur.ShrinkScreen(cap, Math.Max(1, cap.Width / 20), Math.Max(1, cap.Height / 20)))
+            using (Bitmap small = FastBlur.ShrinkScreen(cap, Math.Max(1, cap.Width / divisor), Math.Max(1, cap.Height / divisor)))
             {
                 if (timed) capturedAt = openWatch == null ? 0 : openWatch.Elapsed.TotalMilliseconds;
                 Bitmap crop = FastBlur.Grow(small, cap.Width, cap.Height, keep, true);
@@ -329,6 +336,7 @@ namespace MacDock
         // Pointer resting on the Control Center icon: read and blur the screen under the panel now, on a worker, so the click
         // doesn't wait for it (~200 ms). A click within PrefetchMs of the capture uses it; a later one captures afresh, so the
         // glass never shows a screen older than that.
+        internal const int LiquidBlur = 4; // Liquid Glass blurs only lightly: the shapes behind it stay recognizable
         const int PrefetchMs = 1500;
         static readonly object preGate = new object();
         static System.Threading.Tasks.Task<Bitmap> preTask; static Rectangle preRect; static int preAt;
@@ -343,7 +351,7 @@ namespace MacDock
                 if (preTask != null && preRect == rect && unchecked(Environment.TickCount - preAt) < PrefetchMs - 500) return; // fresh enough
                 Drop(preTask);
                 preRect = rect; preAt = Environment.TickCount;
-                preTask = System.Threading.Tasks.Task.Run(() => CaptureBlur(rect, false));
+                preTask = System.Threading.Tasks.Task.Run(() => CaptureBlur(rect, false, LiquidBlur));
             }
         }
 
@@ -379,9 +387,10 @@ namespace MacDock
             try
             {
                 backdropRect = BackdropArea(anchor, panelWidth, PanelRow.Scale, tallBackdrop);
+                if (tallBackdrop && handed != null && handedAt.IntersectsWith(backdropRect)) { backdropRect = handedAt; backdrop = handed; handed = null; capturedAt = 0; return; }
                 backdrop = TakePrefetched(backdropRect);
                 if (backdrop != null) capturedAt = 0; // done before the click
-                else backdrop = CaptureBlur(backdropRect);
+                else backdrop = CaptureBlur(backdropRect, true, tallBackdrop ? LiquidBlur : 20);
             }
             catch { backdrop = null; }
         }
@@ -538,16 +547,31 @@ namespace MacDock
         {
             glassShapes.Add(new GlassShape(RectangleF.Inflate(rc, -0.5f, -0.5f), radius));
             if (rendering) baseShapes.Add(new KeyValuePair<Rectangle, float>(rc, radius));
+            if (glass && backdrop != null) // the Control Center's own tiles
+            {
+                if (!layered) { if (GpuSurface.Wanted) CcShadow.Draw(g, rc, radius); else CcShadow.Paint(g, rc, radius); }
+                LiquidGlass.Draw(g, rc, radius, PanelRow.Scale, LightAt(rc), hot, backdrop, BackdropOrigin);
+                return;
+            }
             DrawGlass(g, rc, radius, hot, boost, backdrop, BackdropOrigin, false, !layered);
+        }
+
+        // Dark text on this tile? As in macOS the glass follows what is behind it: over anything but a bright background the
+        // text is white, also in light mode.
+        bool LightAt(Rectangle rc)
+        {
+            if (!glass || backdrop == null || !Theme.Light) return Theme.Light;
+            Point o = BackdropOrigin;
+            return LiquidGlass.Luma(backdrop, new Rectangle(rc.X - o.X, rc.Y - o.Y, rc.Width, rc.Height)) > 205;
         }
 
         Point BackdropOrigin { get { return new Point(backdropRect.X - Left, backdropRect.Y - Top); } }
 
         // Launchpad / All Apps glass: blurred backdrop, fixed dark tint (alpha 96), thin white rim. No sheen.
         internal static readonly Color LaunchpadTint = Color.FromArgb(96, 36, 38, 48);
-        internal static void DrawLaunchpadGlass(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge = true)
-        { var swG = System.Diagnostics.Stopwatch.StartNew(); DrawLaunchpadGlass0(g, rc, radius, backdrop, backdropOrigin, edge); Program.Slow("glass fill", swG); }
-        static void DrawLaunchpadGlass0(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge)
+        internal static void DrawLaunchpadGlass(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge = true, Color? tintOverride = null)
+        { var swG = System.Diagnostics.Stopwatch.StartNew(); DrawLaunchpadGlass0(g, rc, radius, backdrop, backdropOrigin, edge, tintOverride); Program.Slow("glass fill", swG); }
+        static void DrawLaunchpadGlass0(Graphics g, Rectangle rc, float radius, Bitmap backdrop, Point backdropOrigin, bool edge, Color? tintOverride = null)
         {
             using (GraphicsPath pp = Layered.RoundedRect(rc, radius))
             {
@@ -557,7 +581,7 @@ namespace MacDock
                         tex.TranslateTransform(backdropOrigin.X, backdropOrigin.Y);
                         g.FillPath(tex, pp);
                     }
-                using (var tint = new SolidBrush(backdrop != null || LiveBlur.On ? LaunchpadTint : Color.FromArgb(235, 30, 32, 40))) g.FillPath(tint, pp);
+                using (var tint = new SolidBrush(backdrop != null || LiveBlur.On ? (tintOverride ?? LaunchpadTint) : Color.FromArgb(235, 30, 32, 40))) g.FillPath(tint, pp);
                 if (edge && !GlassRim.Around(g, rc, radius, 1f, PanelRow.Scale))
                     using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255))) g.DrawPath(rim, pp);
             }
@@ -629,7 +653,7 @@ namespace MacDock
                 return;
             }
             GlassBase(g, r.Rect, r.Rect.Height / 2f, false);
-            using (var b = new SolidBrush(Theme.Light ? Color.FromArgb(28, 28, 30) : Color.White))
+            using (var b = new SolidBrush(LightAt(r.Rect) ? Color.FromArgb(28, 28, 30) : Color.White))
             using (var f = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 g.DrawStringAA(r.Text ?? "", small, b, r.Rect, f);
         }
@@ -650,7 +674,7 @@ namespace MacDock
         void DrawGlassTile(Graphics g, PanelRow r, bool hot)
         {
             Rectangle rc = r.Rect;
-            bool light = Theme.Light;
+            bool light = LightAt(rc);
             double t = Math.Max(0, Math.Min(1, r.Anim));
             bool card = rc.Height > Sx(CcLayout.Unit + 8); // 2x2: icon at the top, text at the bottom
             bool narrow = rc.Width < Sx(150);                // 2x1: as in macOS, the icon toggles and the text opens the menu
@@ -671,6 +695,7 @@ namespace MacDock
             Color iconFill = Lerp(iconOff, pill ? Color.FromArgb(0, 255, 255, 255) : Color.White, t);
             float press = CcGlyphs.PressScale(r.Key ?? r.Glyph);
             using (var b = new SolidBrush(iconFill)) g.FillEllipse(b, RectangleF.Inflate(ic, ic.Width * (press - 1) / 2, ic.Height * (press - 1) / 2));
+            if (t < 0.5) using (var dr = new Pen(Color.FromArgb((int)((light ? 90 : 38) * (1 - t * 2)), 255, 255, 255), 1f)) g.DrawEllipse(dr, ic.X + .5f, ic.Y + .5f, ic.Width - 1, ic.Height - 1);
             DrawGlyph(g, r.Glyph, ic, Lerp(fg, accent, t), press);
             if (pill) fg = Lerp(fg, ink, t);
 
@@ -686,8 +711,8 @@ namespace MacDock
             int ty = card ? rc.Bottom - Sx(noSub ? 36 : 52) : noSub ? rc.Top + (rc.Height - th) / 2 : rc.Top + Sx(12);
             using (var tb = new SolidBrush(fg))
                 DrawFit(g, title, tileTitle, tb, new Rectangle(rc.Left + tx0, ty, textW, th), left);
-            using (var sb = new SolidBrush(Color.FromArgb(light ? 150 : 175, fg)))
-                DrawFit(g, sub, small, sb, new Rectangle(rc.Left + tx0, card ? rc.Bottom - Sx(32) : rc.Top + Sx(32), textW, sh), left);
+            using (var sb = new SolidBrush(Color.FromArgb(light ? 150 : 205, fg)))
+                DrawFit(g, sub, tileSub, sb, new Rectangle(rc.Left + tx0, card ? rc.Bottom - Sx(32) : rc.Top + Sx(32), textW, sh), left);
             r.ExtraRect = Rectangle.Empty;
             if (r.Extra != null && (narrow || card))
                 r.ExtraRect = card ? new Rectangle(rc.Left, ic.Bottom + Sx(8), rc.Width, rc.Bottom - ic.Bottom - Sx(8)) : Rectangle.FromLTRB(ic.Right + Sx(4), rc.Top, rc.Right, rc.Bottom);
@@ -705,7 +730,7 @@ namespace MacDock
         {
             Rectangle rc = r.Rect;
             if (!mediaBare) GlassBase(g, rc, rc.Height / 2f, hot);
-            Color fg = Theme.Light ? Color.FromArgb(28, 28, 30) : Color.White;
+            Color fg = LightAt(rc) ? Color.FromArgb(28, 28, 30) : Color.White;
             float cx = rc.Left + rc.Width / 2f, cy = rc.Top + rc.Height / 2f;
             double t = Math.Max(0, Math.Min(1, r.Anim)); // on: a white button with the glyph in its accent colour
             if (t > 0.002) using (var on = new SolidBrush(Color.FromArgb((int)(245 * t), Color.White))) g.FillEllipse(on, rc);
@@ -716,20 +741,20 @@ namespace MacDock
         void DrawGlassMedia(Graphics g, PanelRow r, bool hot)
         {
             Rectangle rc = r.Rect;
-            bool light = Theme.Light;
+            bool light = LightAt(rc);
             if (!mediaBare) GlassBase(g, rc, Sx(CcLayout.CardRadius), hot);
             Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White;
             MediaInfo m = Feed.Media;
             var left = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
             // Artwork placeholder top-left, title in the middle-left, controls along the bottom.
-            if (!mediaBare) FillRound(g, new Rectangle(rc.Left + 18, rc.Top + 16, 44, 44), 10, Color.FromArgb(light ? 40 : 52, light ? 0 : 255, light ? 0 : 255, light ? 0 : 255));
+            if (!mediaBare) FillRound(g, new Rectangle(rc.Left + Sx(18), rc.Top + Sx(16), Sx(44), Sx(44)), Sx(10), Color.FromArgb(light ? 40 : 52, light ? 0 : 255, light ? 0 : 255, light ? 0 : 255));
             if (!mediaBare && m != null && m.Art != null)
             {
-                var ar = new Rectangle(rc.Left + 18, rc.Top + 16, 44, 44);
+                var ar = new Rectangle(rc.Left + Sx(18), rc.Top + Sx(16), Sx(44), Sx(44)); int arc = Sx(20);
                 using (var gp = new System.Drawing.Drawing2D.GraphicsPath())
                 {
-                    gp.AddArc(ar.X, ar.Y, 20, 20, 180, 90); gp.AddArc(ar.Right - 20, ar.Y, 20, 20, 270, 90);
-                    gp.AddArc(ar.Right - 20, ar.Bottom - 20, 20, 20, 0, 90); gp.AddArc(ar.X, ar.Bottom - 20, 20, 20, 90, 90);
+                    gp.AddArc(ar.X, ar.Y, arc, arc, 180, 90); gp.AddArc(ar.Right - arc, ar.Y, arc, arc, 270, 90);
+                    gp.AddArc(ar.Right - arc, ar.Bottom - arc, arc, arc, 0, 90); gp.AddArc(ar.X, ar.Bottom - arc, arc, arc, 90, 90);
                     gp.CloseFigure();
                     var oldClip = g.Clip; var oi = g.InterpolationMode;
                     g.SetClip(gp, System.Drawing.Drawing2D.CombineMode.Intersect);
@@ -740,29 +765,29 @@ namespace MacDock
                 }
             }
             bool hasArtist = m != null && !string.IsNullOrEmpty(m.Artist);
-            int tx = rc.Left + 72, tw = Math.Max(10, rc.Right - 18 - tx);
+            int tx = rc.Left + Sx(18), tw = Math.Max(10, rc.Right - Sx(14) - tx); // as on the Mac: title and artist under the cover
             using (var tb = new SolidBrush(fg))
-            using (var ab = new SolidBrush(Color.FromArgb(150, fg)))
+            using (var ab = new SolidBrush(Color.FromArgb(light ? 150 : 195, fg)))
             {
-                g.DrawStringAA(m != null && !string.IsNullOrEmpty(m.Title) ? m.Title : "Not Playing", tileTitle, tb, new Rectangle(tx, rc.Top + (hasArtist ? 16 : 26), tw, 22), left);
-                if (hasArtist) g.DrawStringAA(m.Artist, tileTitle, ab, new Rectangle(tx, rc.Top + 38, tw, 22), left);
+                DrawFit(g, m != null && !string.IsNullOrEmpty(m.Title) ? m.Title : "Not Playing", tileTitle, tb, new Rectangle(tx, rc.Top + Sx(hasArtist ? 62 : 67), tw, Sx(20)), left);
+                if (hasArtist) g.DrawStringAA(m.Artist, tileSub, ab, new Rectangle(tx, rc.Top + Sx(79), tw, Sx(18)), left);
             }
 
             r.Hits.Clear();
-            float by = rc.Bottom - 34, cx = rc.Left + rc.Width / 2f;
+            float by = rc.Bottom - Sx(25), cx = rc.Left + rc.Width / 2f, z = PanelRow.Scale;
             bool playing = m != null && m.Playing;
-            CcGlyphs.Draw(g, "backward", cx - 42, by, 1f, fg);
-            CcGlyphs.Draw(g, playing ? "pause" : "play", cx, by, 1.05f, fg);
-            CcGlyphs.Draw(g, "forward", cx + 42, by, 1f, fg);
-            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx - 62, (int)by - 18, 40, 36), () => MediaFeed.Previous()));
-            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx - 20, (int)by - 18, 40, 36), () => MediaFeed.TogglePlayPause()));
-            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx + 22, (int)by - 18, 40, 36), () => MediaFeed.Next()));
+            CcGlyphs.Draw(g, "backward", cx - 42 * z, by, z, fg);
+            CcGlyphs.Draw(g, playing ? "pause" : "play", cx, by, 1.05f * z, fg);
+            CcGlyphs.Draw(g, "forward", cx + 42 * z, by, z, fg);
+            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx - Sx(62), (int)by - Sx(18), Sx(40), Sx(36)), () => MediaFeed.Previous()));
+            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx - Sx(20), (int)by - Sx(18), Sx(40), Sx(36)), () => MediaFeed.TogglePlayPause()));
+            r.Hits.Add(new KeyValuePair<Rectangle, Action>(new Rectangle((int)cx + Sx(22), (int)by - Sx(18), Sx(40), Sx(36)), () => MediaFeed.Next()));
         }
 
         void DrawGlassSlider(Graphics g, PanelRow r, bool hot, bool cardDrawn = false)
         {
             Rectangle rc = r.Rect;
-            bool light = Theme.Light;
+            bool light = LightAt(rc);
             if (!mediaBare && !cardDrawn) GlassBase(g, rc, Sx(CcLayout.CardRadius), false);
             Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White;
             var lf = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center };
@@ -786,7 +811,7 @@ namespace MacDock
             float gs = PanelRow.Scale * 0.72f;
             CcGlyphs.Draw(g, r.Sun ? "sunmin" : "speaker", (rc.Left + tr.Left) / 2f + 1, cy, gs, fg);
             CcGlyphs.DrawLevelIcon(g, r.Sun, tr.Right + Sx(18), cy, gs * 1.1f, fg, r.Value);
-            if (!r.Off) SliderKnob.Draw(g, tr, r.Value, dragging == r, PanelRow.Scale, light ? Color.FromArgb(215, 28, 28, 30) : Color.White, light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(56, 255, 255, 255), "row:" + r.Text, KnobFrame);
+            if (!r.Off && (hot || dragging == r)) SliderKnob.Draw(g, tr, r.Value, dragging == r, PanelRow.Scale, light ? Color.FromArgb(215, 28, 28, 30) : Color.White, light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(56, 255, 255, 255), "row:" + r.Text, KnobFrame);
             if (r.Extra != null)
             {
                 int d = Sx(30);
@@ -964,7 +989,7 @@ namespace MacDock
                                 g.DrawStringAA(r.Text, semibold, textBrush, new Rectangle(rc.Left + 6, rc.Top, rc.Width - 70, rc.Height), left);
                                 if (r.Toggle.HasValue)
                                 {
-                                    r.ToggleRect = new Rectangle(rc.Right - 50, rc.Top + (rc.Height - 24) / 2, 42, 24);
+                                    r.ToggleRect = new Rectangle(rc.Right - Sx(46), rc.Top + (rc.Height - Sx(22)) / 2, Sx(38), Sx(22));
                                     DrawSwitch(g, r.ToggleRect, r.Toggle.Value, light);
                                 }
                                 if (r.Menu) g.DrawStringAA(r.Sub ?? "", body, mutedBrush, new Rectangle(rc.Left + 6, rc.Top, rc.Width - 12, rc.Height), right);
@@ -1000,10 +1025,12 @@ namespace MacDock
                                 break;
 
                             case RowKind.Header:
-                                g.DrawStringAA((r.Text ?? "").ToUpperInvariant(), header, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
+                                if (r.Sentence) g.DrawStringAA(r.Text ?? "", section, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
+                                else g.DrawStringAA((r.Text ?? "").ToUpperInvariant(), header, mutedBrush, new Rectangle(rc.Left + 6, rc.Top + 4, rc.Width - 12, rc.Height - 4), left);
                                 break;
 
                             case RowKind.Item:
+                                if (r.Signal >= 0) { DrawNetworkRow(g, r, text, muted, accent, light, hot, hoverFill, textBrush, mutedBrush, left, right); break; }
                                 if (hot) FillRound(g, rc, Sx(7), hoverFill);
                                 if (r.Checked) DrawCheck(g, rc.Left + 16, rc.Top + rc.Height / 2f, text);
                                 // The right-hand text takes the width it needs (up to 55%); the name gets the rest.
@@ -1052,6 +1079,37 @@ namespace MacDock
             }
         }
 
+        // A Wi-Fi network as on the Mac: a round Wi-Fi icon (blue when connected), the name, then a lock and the signal.
+        void DrawNetworkRow(Graphics g, PanelRow r, Color text, Color muted, Color accent, bool light, bool hot, Color hoverFill, Brush textBrush, Brush mutedBrush, StringFormat left, StringFormat right)
+        {
+            Rectangle rc = r.Rect;
+            if (hot) FillRound(g, rc, Sx(8), hoverFill);
+            int d = Sx(28);
+            var ic = new Rectangle(rc.Left + Sx(6), rc.Top + (rc.Height - d) / 2, d, d);
+            using (var b = new SolidBrush(r.Checked ? accent : light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(b, ic);
+            CcGlyphs.Draw(g, "wifi", ic.Left + d / 2f, ic.Top + d / 2f, d / 36f, r.Checked ? Color.White : text);
+            bool status = !string.IsNullOrEmpty(r.Sub); // Connecting... / Disconnecting...
+            int rightW = status ? TextWidth(g, r.Sub, small, rc.Width / 2) + Sx(8) : Sx(r.Secure ? 50 : 30);
+            DrawSafe(g, r.Text, body, textBrush, new Rectangle(ic.Right + Sx(10), rc.Top, rc.Width - d - Sx(22) - rightW, rc.Height), left);
+            if (status) { DrawSafe(g, r.Sub, small, mutedBrush, new Rectangle(rc.Right - rightW - Sx(4), rc.Top, rightW, rc.Height), right); if (r.Spin) DrawSpinner(g, rc.Right - 18, rc.Top + rc.Height / 2f, muted); return; }
+            float cy = rc.Top + rc.Height / 2f, rx = rc.Right - Sx(14);
+            int a = Math.Max(90, Math.Min(255, 90 + r.Signal * 165 / 100));
+            CcGlyphs.Draw(g, "wifi", rx - Sx(2), cy, Sx(14) / 36f * 1.5f, Color.FromArgb(a, muted.R, muted.G, muted.B));
+            if (r.Secure) DrawLock(g, rx - Sx(26), cy, muted);
+        }
+
+        static void DrawLock(Graphics g, float cx, float cy, Color c)
+        {
+            float k = PanelRow.Scale;
+            var body = new RectangleF(cx - 4 * k, cy - 0.5f * k, 8 * k, 6.5f * k);
+            using (var pen = new Pen(c, 1.4f * k))
+            using (var b = new SolidBrush(c))
+            {
+                g.DrawArc(pen, cx - 2.6f * k, cy - 5 * k, 5.2f * k, 6f * k, 180, 180);
+                using (GraphicsPath p = Layered.RoundedRect(body, 1.6f * k)) g.FillPath(b, p);
+            }
+        }
+
         // SF Symbols "checkmark": one rounded stroke.
         static void DrawCheck(Graphics g, float cx, float cy, Color c)
         {
@@ -1084,15 +1142,23 @@ namespace MacDock
             }
         }
 
+        // The macOS switch: blue when on (the system accent), a soft grey track when off, a white knob with a soft shadow.
         static void DrawSwitch(Graphics g, Rectangle r, bool on, bool light)
         {
-            Color track = on ? Color.FromArgb(52, 199, 89) : (light ? Color.FromArgb(70, 120, 120, 128) : Color.FromArgb(90, 120, 120, 128));
+            var sm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color track = on ? Color.FromArgb(10, 132, 255) : (light ? Color.FromArgb(41, 120, 120, 128) : Color.FromArgb(92, 120, 120, 128));
             FillRound(g, r, r.Height / 2f, track);
-            int knob = r.Height - 4;
-            int kx = on ? r.Right - knob - 2 : r.Left + 2;
-            using (var shadow = new SolidBrush(Color.FromArgb(40, 0, 0, 0)))
-                g.FillEllipse(shadow, kx, r.Top + 3, knob, knob);
-            g.FillEllipse(Brushes.White, kx, r.Top + 2, knob, knob);
+            using (GraphicsPath edge = Layered.RoundedRect(new RectangleF(r.Left + 0.5f, r.Top + 0.5f, r.Width - 1, r.Height - 1), (r.Height - 1) / 2f))
+            using (var pen = new Pen(Color.FromArgb(on ? 0 : 22, 0, 0, 0), 1f)) g.DrawPath(pen, edge);
+            float pad = Math.Max(2f, r.Height / 11f), knob = r.Height - 2 * pad;
+            float kx = on ? r.Right - knob - pad : r.Left + pad, ky = r.Top + pad;
+            for (int i = 3; i >= 1; i--) // a soft shadow: a few faint rings, a little lower than the knob
+                using (var sh = new SolidBrush(Color.FromArgb(i == 1 ? 34 : 14, 0, 0, 0)))
+                    g.FillEllipse(sh, kx - i * 0.5f, ky + 0.7f - i * 0.5f, knob + i, knob + i);
+            g.FillEllipse(Brushes.White, kx, ky, knob, knob);
+            using (var rim = new Pen(Color.FromArgb(26, 0, 0, 0), 0.8f)) g.DrawEllipse(rim, kx, ky, knob, knob);
+            g.SmoothingMode = sm;
         }
 
         // Track runs between the two speaker glyphs.
@@ -1666,7 +1732,8 @@ namespace MacDock
                 default: rows = ProfileRows(); break;
             }
 
-            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, anchor, barHeight, closed, id == "control");
+            PanelRow.TextUp = id == "control" ? CcText.Up : 1f;
+            var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : Sx(Width), rows, anchor, barHeight, closed, id == "control");
             if (id == "control") { PanelRow.Scale = CcScale(anchor); panel.EnableGlass(); } // the constructor set the screen's scale
             panel.Perf = perf; panel.PerfName = id;
 
@@ -1730,6 +1797,8 @@ namespace MacDock
                     Point at = anchor();
                     PanelRow.Scale = Math.Max(1f, Dpi.Of(new Rectangle(at, new Size(1, 1))));
                     List<PanelRow> rows = id == "battery" ? BatteryRows() : id == "profile" ? ProfileRows() : id == "nightlight" ? NightLightRows() : new List<PanelRow>();
+                    if (id == "control") PanelRow.Scale = CcScale(at);
+                    PanelRow.TextUp = id == "control" ? CcText.Up : 1f;
                     using (var panel = new GlassPanel(id == "control" ? Sx(CcLayout.Width) : id == "weather" ? Sx(Width) : Width, rows, at, barHeight, null, id == "control"))
                     {
                         if (id == "control") { PanelRow.Scale = CcScale(at); panel.EnableGlass(); }
@@ -1918,17 +1987,20 @@ namespace MacDock
             else if (radio == null)
                 rows.Add(PanelRow.Info("Wi-Fi", "Not available on this PC"));
             else
-                rows.Add(current != null ? PanelRow.Info("Connected", current.Name) : PanelRow.Info("Status", radio == true ? "Not connected" : "Off"));
+                { if (current == null) rows.Add(PanelRow.Info("Status", radio == true ? "Not connected" : "Off")); }
 
             if (radio == true)
             {
                 rows.Add(PanelRow.Separator());
-                rows.Add(PanelRow.Header("Networks"));
+                PanelRow head = PanelRow.Header(current != null ? "Known Network" : "Networks"); head.Sentence = true;
+                rows.Add(head);
+                bool other = false;
                 foreach (WifiNetwork net in networks.Take(8))
                 {
                     WifiNetwork n = net;
-                    string detail = (n.Profile != null ? "Saved" : n.Security) + "  " + n.Signal + "%";
-                    PanelRow item = PanelRow.Item(n.Name, n.Connected ? "Disconnect" : detail, n.Connected, null);
+                    if (current != null && !n.Connected && !other) { other = true; rows.Add(PanelRow.Separator()); PanelRow oh = PanelRow.Header("Other Networks"); oh.Sentence = true; rows.Add(oh); }
+                    PanelRow item = PanelRow.Item(n.Name, null, n.Connected, null);
+                    item.Signal = n.Signal; item.Secure = n.Secured;
                     item.KeepOpen = true;
                     item.Click = () => WifiClick(panel, item, n);
                     rows.Add(item);
@@ -1937,10 +2009,6 @@ namespace MacDock
                 else if (networks.Count == 0) rows.Add(PanelRow.Info("Networks", rescan ? "None found" : "Scanning..."));
             }
             rows.Add(PanelRow.Separator());
-            PanelRow again = PanelRow.Button("Rescan", null);
-            again.KeepOpen = true;
-            again.Click = () => { again.Text = "Scanning..."; Background(panel, () => WifiRows(panel, true)); };
-            rows.Add(again);
             rows.Add(PanelRow.Button("Wi-Fi Settings...", Open("ms-settings:network-wifi")));
             return rows;
         }
@@ -1965,7 +2033,7 @@ namespace MacDock
                 Background(panel, () =>
                 {
                     List<PanelRow> r2 = WifiRows(panel);
-                    if (result != null) r2.Insert(2, PanelRow.Info("Error", result));
+                    if (result != null) r2.Insert(1, PanelRow.Info("Error", result));
                     return r2;
                 });
             });

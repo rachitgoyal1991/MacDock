@@ -48,7 +48,7 @@ namespace MacDock
         readonly Action closed;
         readonly Rectangle[] rows;
         readonly Timer timer = new Timer();
-        readonly Font font = Typography.Text(9.75f);
+        readonly Font font = Typography.Text(10.75f);
         readonly int barHeight;
         Surface surface;
         Bitmap backdrop;
@@ -67,11 +67,11 @@ namespace MacDock
                 // Capture a margin around the menu so the blur has real neighbours at the edges (like Launchpad's
                 // full-screen capture), then crop back to the menu.
                 Rectangle vs = SystemInformation.VirtualScreen;
-                Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(Bounds, 64, 64), vs);
+                Rectangle cap = Rectangle.Intersect(Rectangle.Inflate(Bounds, 96, 96), vs);
                 using (var shot = new Bitmap(cap.Width, cap.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
                 {
                     using (Graphics sg = Graphics.FromImage(shot)) sg.CopyFromScreen(cap.Location, Point.Empty, cap.Size);
-                    using (Bitmap big = GlassPanel.BlurBitmap(shot, blurDivisor))
+                    using (Bitmap big = GlassPanel.BlurBitmap(shot, Math.Max(blurDivisor, 32)))
                     {
                         var crop = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                         using (Graphics cg = Graphics.FromImage(crop)) cg.DrawImage(big, new Rectangle(0, 0, Width, Height), new Rectangle(Left - cap.Left, Top - cap.Top, Width, Height), GraphicsUnit.Pixel);
@@ -103,7 +103,7 @@ namespace MacDock
             this.bottomLimit = bottomLimit;
             PopAnim.Touch();
             dpi = Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
-            ItemHeight = S(26); SepHeight = S(11); PadY = S(6); PadX = S(14); Radius = S(10);
+            ItemHeight = S(29); SepHeight = S(12); PadY = S(6); PadX = S(14); Radius = S(10);
 
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -360,7 +360,7 @@ namespace MacDock
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
 
-                GlassPanel.DrawLaunchpadGlass(g, new Rectangle(0, 0, box.Width - 1, box.Height - 1), Radius, backdrop, Point.Empty, !GlassRim.On);
+                GlassPanel.DrawLaunchpadGlass(g, new Rectangle(0, 0, box.Width - 1, box.Height - 1), Radius, backdrop, Point.Empty, !GlassRim.On, light ? Color.FromArgb(176, 247, 247, 250) : Color.FromArgb(150, 24, 26, 32)); // bright frosted in light, smoked in dark
                 // Menus get a soft rim (owner's pick): the glass rim once at low strength, plus a faint dark hairline in light mode.
                 if (GlassRim.On)
                 {
@@ -663,7 +663,7 @@ namespace MacDock
                 data.rc.Bottom = data.rc.Top + ReserveH;
                 Win32.SHAppBarMessage(3, ref data); // ABM_SETPOS
                 appBarRegistered = true;
-                DockClamp.BarBottom = screen.Top + ReserveH; DockClamp.Monitor = screen; DockClamp.Start(); // windows dragged up under the bar get slid back below it
+                DockClamp.BarMonitor = screen; DockClamp.BarBottom = screen.Top + ReserveH; DockClamp.Start(); // windows dragged up under the bar get slid back below it
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
         }

@@ -14,7 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 const MAX_ITEMS: usize = 10;
 const ICON: f32 = 60.0;
 const STEP: f32 = 66.0;
-const LABEL_H: f32 = 22.0;
+const LABEL_H: f32 = 28.0;
 const WIN_W: f32 = 900.0;
 
 struct FItem {
@@ -29,10 +29,16 @@ struct FItem {
     hot: f32,
 }
 
+pub use crate::folderpop::{set_style, style_of, Style};
+pub fn write_style(cfg: &crate::config::Config, s: Style) {
+    crate::folderpop::set_style(cfg, s);
+}
+
 pub struct Fan {
     hwnd: HWND,
     gfx: Option<Gfx>,
     pub visible: bool,
+    pub pinned: bool,
     pub folder: String,
     items: Vec<FItem>,
     s: f32,
@@ -64,7 +70,22 @@ fn smooth(t: f32) -> f32 {
 
 impl Fan {
     pub fn new() -> Fan {
-        Fan { hwnd: HWND::default(), gfx: None, visible: false, folder: String::new(), items: vec![], s: 1.0, size: (0, 0), pos: (0, 0), origin: (0.0, 0.0), anchor: (0.0, 0.0), born: Instant::now(), close_at: None, hover: -1, more_hot: false, more_grow: 0.0, more_rect: None, last: Instant::now(), left_since: None, was_down: false, timer: false, need: true }
+        Fan { hwnd: HWND::default(), gfx: None, visible: false, pinned: false, folder: String::new(), items: vec![], s: 1.0, size: (0, 0), pos: (0, 0), origin: (0.0, 0.0), anchor: (0.0, 0.0), born: Instant::now(), close_at: None, hover: -1, more_hot: false, more_grow: 0.0, more_rect: None, last: Instant::now(), left_since: None, was_down: false, timer: false, need: true }
+    }
+    pub fn is_for(&self, target: &str) -> bool {
+        self.visible && self.folder.eq_ignore_ascii_case(target)
+    }
+    pub fn covers(&self, target: &str) -> bool {
+        self.visible && self.folder.eq_ignore_ascii_case(target)
+    }
+    pub fn open_hover(&mut self, target: &str) {
+        self.pinned = false;
+        let mut pt = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+        }
+        let top = screen_rect().bottom as f32 - 80.0 * app().scale;
+        self.open(target, pt.x as f32, top);
     }
     fn kick(&mut self) {
         if !self.timer && !self.hwnd.is_invalid() {

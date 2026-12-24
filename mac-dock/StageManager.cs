@@ -297,7 +297,7 @@ namespace MacDock
             if (hide) Persist();
         }
 
-        static bool Elevated(uint pid)
+        internal static bool Elevated(uint pid)
         {
             IntPtr p = OpenProcess(0x1000, false, pid), token = IntPtr.Zero; // QUERY_LIMITED_INFORMATION
             if (p == IntPtr.Zero) return true;

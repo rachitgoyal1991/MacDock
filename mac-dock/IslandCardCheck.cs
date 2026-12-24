@@ -40,7 +40,7 @@ namespace MacDock
                             {
                                 g.ScaleTransform(us, us);
                                 g.SmoothingMode = SmoothingMode.AntiAlias; Typography.Prepare(g);
-                                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                                 int own = l[i].Height(Ds);
                                 var r = new RectangleF(tile.Left - 4, tile.Top + Math.Max(0, ((int)tileH - own) / 2), tile.Width + 8, own);
                                 using (var white = new SolidBrush(Color.White))

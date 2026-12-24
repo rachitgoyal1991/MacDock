@@ -108,7 +108,37 @@ namespace MacDock
         }
         internal Point AnchorPoint { get { return anchor; } }
         internal int BarBottom { get { return barHeight; } }
-        internal static Bitmap Snapshot(Rectangle r) { try { return CaptureBlur(r); } catch { return null; } }
+        // The picture behind the open Control Center, for the editor that takes its place (and back again): a new capture would
+        // show the tiles that are just leaving. Null when no panel is open.
+        internal static Bitmap CleanCopy(out Rectangle at)
+        {
+            foreach (GlassPanel p in System.Windows.Forms.Application.OpenForms.OfType<GlassPanel>())
+                if (p.glass && p.backdrop != null) { at = p.backdropRect; return p.backdrop.Clone(new Rectangle(Point.Empty, p.backdrop.Size), p.backdrop.PixelFormat); }
+            at = Rectangle.Empty; return null;
+        }
+        static Bitmap handed; static Rectangle handedAt;
+        internal static void Hand(Bitmap clean, Rectangle at)
+        {
+            if (handed != null) handed.Dispose();
+            handed = clean; handedAt = at;
+        }
+
+        internal static Bitmap Snapshot(Rectangle r) { try { return CaptureBlur(r, true, LiquidBlur); } catch { return null; } }
+    }
+
+    // Fonts for the Control Center and its editor: the usual roles, grown with CcScale.
+    static class CcText
+    {
+        public static float Up = 1f;
+        static System.Drawing.Font Get(float points, Weight w = Weight.Regular) { return Typography.Text(points * Up, w); }
+        public static System.Drawing.Font Title() { return Get(15f, Weight.Semibold); }
+        public static System.Drawing.Font Heading() { return Get(10f, Weight.Semibold); }
+        public static System.Drawing.Font Menu() { return Get(11f); }
+        public static System.Drawing.Font Body() { return Get(10.5f); }
+        public static System.Drawing.Font Secondary() { return Get(10f); }
+        public static System.Drawing.Font Caption() { return Get(9f); }
+        public static System.Drawing.Font Label() { return Get(9f, Weight.Semibold); }
+        public static System.Drawing.Font Text(float points, Weight w = Weight.Regular) { return Get(points, w); }
     }
 
     static partial class Panels
@@ -236,7 +266,9 @@ namespace MacDock
             if (CcHas("cast")) Task.Run(() => { try { CastRows(null); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } });
         }
 
-        // Control Center's drawing scale: the screen's, shrunk a little when the column would otherwise reach the dock.
+        const float Larger = 1.25f; // the owner wants the Control Center bigger than the screen's own scale
+
+        // Control Center's drawing scale: larger than the screen's, shrunk a little when the column would otherwise reach the dock.
         internal static float CcScale(Point anchor)
         {
             float dpi = Math.Max(1f, Dpi.Of(new Rectangle(anchor, new Size(1, 1))));
@@ -249,7 +281,9 @@ namespace MacDock
             if (CcPrivacy.On && CcPrivacy.Last.Count > 0) high += 28 + CcLayout.Gap;
             if (items.Any(i => i.Id == "display") && Displays.Shown().Count(d => d.Supported) > 1) high += 28 + CcLayout.Gap;
             float room = DockForm.ClearBottom(System.Windows.Forms.Screen.FromPoint(anchor)) - (anchor.Y + 6) - 2;
-            return Math.Min(dpi, Math.Max(dpi * 0.75f, room / high));
+            float scale = Math.Min(dpi * Larger, Math.Max(dpi * 0.75f, room / high));
+            CcText.Up = Math.Max(1f, scale / dpi);
+            return scale;
         }
 
         static List<PanelRow> ControlRows(GlassPanel panel, bool quick = false)

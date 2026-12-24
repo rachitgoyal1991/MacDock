@@ -24,10 +24,13 @@ pub struct Snap {
     pub volume: f32,
     pub muted: bool,
     pub wifi: bool,
+    pub wifi_sig: u8, // 0..=100
     pub ethernet: bool,
     pub saver: bool,
     pub trash_full: bool,
     pub disk_pct: f32,
+    pub temp_c: i32,
+    pub cpu_hist: [u8; 24],
 }
 
 pub struct Status {
@@ -36,7 +39,7 @@ pub struct Status {
 
 impl Status {
     pub fn new() -> Status {
-        Status { snap: Arc::new(Mutex::new(Snap { battery: -1, ..Default::default() })) }
+        Status { snap: Arc::new(Mutex::new(Snap { battery: -1, wifi_sig: 100, ..Default::default() })) }
     }
     pub fn get(&self) -> Snap {
         self.snap.lock().map(|s| s.clone()).unwrap_or_default()
@@ -49,6 +52,9 @@ impl Status {
             let mut tick = 0u32;
             let mut trash = false;
             let mut disk = 0.0f32;
+            let mut temp_c = 0i32;
+            let mut wifi_sig = 100u8;
+            let mut cpu_hist = [0u8; 24];
             let mut last_total = 0u64;
             let mut last_net: Option<(u64, u64, std::time::Instant)> = None;
             loop {
@@ -116,6 +122,19 @@ impl Status {
                 s.trash_full = trash;
                 if tick % 5 == 1 { disk = disk_used_pct(); }
                 s.disk_pct = disk;
+                if tick % 5 == 2 {
+                    temp_c = crate::wmi::cpu_temp_c().unwrap_or(0);
+                }
+                s.temp_c = temp_c;
+                if tick % 2 == 0 && s.wifi {
+                    if let Some(q) = crate::netinfo::wifi_signal() {
+                        wifi_sig = q.min(100) as u8;
+                    }
+                }
+                s.wifi_sig = if s.ethernet { 100 } else if s.wifi { wifi_sig } else { 0 };
+                cpu_hist.rotate_left(1);
+                cpu_hist[23] = s.cpu.round().clamp(0.0, 100.0) as u8;
+                s.cpu_hist = cpu_hist;
                 if let Some((v, m)) = get_volume() {
                     s.volume = v;
                     s.muted = m;

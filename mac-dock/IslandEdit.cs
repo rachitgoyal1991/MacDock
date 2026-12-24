@@ -511,7 +511,7 @@ namespace MacDock
                     }
                 }
                 using (GraphicsPath p = Continuous(r, c.Add ? 22f : 22f * EditScale))
-                using (var back = new SolidBrush(Color.Black)) g.FillPath(back, p); // opaque, so a lifted card covers the others
+                using (var back = new SolidBrush(IslandGlass.SheetColor)) g.FillPath(back, p); // opaque, so a lifted card covers the others
                 g.DrawImage(card.Bitmap, r, src, GraphicsUnit.Pixel);
                 if (c.Add)
                 {

@@ -25,6 +25,10 @@ pub enum Act {
     ClearAll,
     MediaPlay,
     MediaNext,
+    EditWidgets,
+    OpenFiles,
+    OpenApps,
+    TimerMin(u32),
 }
 
 #[derive(Clone, Default)]
@@ -66,11 +70,12 @@ pub struct Extras {
     pub hover_act: Option<Act>,
     pub was_down: bool,
     pub left_since: Option<Instant>,
+    pub vol_rect: Option<(f32, f32, f32, f32)>,
 }
 
 impl Extras {
     pub fn new() -> Extras {
-        Extras { toast: Toast::default(), tab: 0, hits: vec![], pomo: 0, paused: false, pomo_end: Instant::now(), pomo_left: 0.0, pomo_total: 0.0, next_water: None, next_stand: None, last_slow: Instant::now(), caps_init: false, last_caps: false, last_num: false, vol_init: false, last_vol: 0.0, last_muted: false, bright_init: false, last_bright: -1, mic_on: false, cam_on: false, last_priv: Instant::now() - Duration::from_secs(10), dismissed: crate::notify::load_dismissed(), swipe: None, hover_act: None, was_down: false, left_since: None }
+        Extras { toast: Toast::default(), tab: 0, hits: vec![], pomo: 0, paused: false, pomo_end: Instant::now(), pomo_left: 0.0, pomo_total: 0.0, next_water: None, next_stand: None, last_slow: Instant::now(), caps_init: false, last_caps: false, last_num: false, vol_init: false, last_vol: 0.0, last_muted: false, bright_init: false, last_bright: -1, mic_on: false, cam_on: false, last_priv: Instant::now() - Duration::from_secs(10), dismissed: crate::notify::load_dismissed(), swipe: None, hover_act: None, was_down: false, left_since: None, vol_rect: None }
     }
 }
 
@@ -217,6 +222,20 @@ impl Island {
             }
             Act::MediaPlay => crate::media::play_pause(),
             Act::MediaNext => crate::media::next(),
+            Act::EditWidgets => self.x.tab = if self.x.tab == 2 { 0 } else { 2 },
+            Act::OpenFiles => {
+                if let Ok(p) = std::env::var("USERPROFILE") {
+                    crate::sys::shell_open(&format!("{}\\Downloads", p));
+                }
+            }
+            Act::OpenApps => app().lp.toggle(),
+            Act::TimerMin(m) => {
+                self.x.pomo = 1;
+                self.x.paused = false;
+                self.x.pomo_total = (m * 60) as f32;
+                self.x.pomo_left = self.x.pomo_total;
+                self.x.pomo_end = Instant::now() + Duration::from_secs((m * 60) as u64);
+            }
         }
         self.need = true;
         self.kick_pub();
@@ -337,26 +356,28 @@ impl Island {
         let s = self.s;
         let a = app();
         let media = a.media.get();
-        let mut h = 52.0 + if media.active { 50.0 } else { 0.0 };
+        let st = a.stat.get();
+        let chg_h = if st.battery >= 0 && (st.charging || st.ac) && self.x.tab == 0 { 52.0 } else { 0.0 };
+        let mut h = 178.0 + if media.active { 50.0 } else { 0.0 } + chg_h;
         if self.stack.editing() {
-            return (440.0 * s, self.stack.edit_height(s).min(self.max_panel()));
+            return (388.0 * s, self.stack.edit_height(s).min(self.max_panel()));
         }
         if self.x.tab == 0 {
             let n = a.notes.recent().into_iter().filter(|n| !self.x.dismissed.contains(&n.id)).count().min(5);
-            // rows that fit the screen, keeping room for at least one line of notifications
-            let notes = if n == 0 { 56.0 } else { 82.0 };
-            self.stack.fit(self.max_panel() - (h + notes + 8.0) * s, s);
+            // room for timer card + notifications
+            let extra = if n == 0 { 82.0 } else { 82.0 + n as f32 * 48.0 + 34.0 };
+            self.stack.fit(self.max_panel() - (h + extra + 8.0) * s, s);
             h += self.stack.height(s) / s;
         }
         match self.x.tab {
             0 => {
                 let n = a.notes.recent().into_iter().filter(|n| !self.x.dismissed.contains(&n.id)).count().min(5);
-                h += if n == 0 { 56.0 } else { n as f32 * 48.0 + 34.0 };
+                h += 82.0 + if n == 0 { 0.0 } else { n as f32 * 48.0 + 34.0 };
             }
             1 => h += (self.clips.len().min(5).max(1)) as f32 * 40.0 + 10.0,
             _ => h += 3.0 * 44.0 + 10.0,
         }
-        (440.0 * s, (h + 8.0) * s)
+        (388.0 * s, (h + 10.0) * s)
     }
 
     // ---------- drawing ----------
@@ -446,6 +467,54 @@ impl Island {
             if self.x.cam_on {
                 g.fill_circle(cx - r + if both { 4.5 * s } else { 0.0 } + r, cy, r, with_alpha(GREEN, pulse));
             }
+        } else if w > h + 16.0 * s {
+            let st = app().stat.get();
+            if st.battery >= 0 && (st.charging || st.ac) {
+                // Charging takes priority over weather in the idle pill (matches C# IslandFeatures.cs:68 & 123)
+                let col = argb(255, 48, 209, 88);
+                let (bx, cy) = (x + 20.0 * s, y + h / 2.0);
+                let bolt = [
+                    (bx + 1.2 * s, cy - 6.2 * s),
+                    (bx - 4.0 * s, cy + 1.0 * s),
+                    (bx - 0.1 * s, cy + 1.0 * s),
+                    (bx - 1.4 * s, cy + 6.2 * s),
+                    (bx + 4.0 * s, cy - 1.0 * s),
+                    (bx + 0.1 * s, cy - 1.0 * s),
+                ];
+                g.fill_poly(&bolt, col);
+                g.text(&format!("{}%", st.battery), x + 28.0 * s, y, w - 38.0 * s, h, 12.0 * s, true, 2, true, false, col);
+            } else {
+                let wt = crate::status::weather();
+                if let Some(temp) = wt.split_whitespace().next() {
+                    let t = format!("{}°", temp.trim_start_matches('+').trim_end_matches(|c: char| c == 'C' || c == 'F' || c == '°'));
+                    let low = wt.to_lowercase();
+                    let (wx, cy) = (x + 20.0 * s, y + h / 2.0);
+                    // Vector weather icon (C# WeatherArt.cs)
+                    if low.contains("rain") || low.contains("drizzle") || low.contains("shower") {
+                        g.fill_round(wx - 7.0 * s, cy - 3.5 * s, 14.0 * s, 7.0 * s, 3.5 * s, argb(235, 200, 210, 224));
+                        g.fill_circle(wx - 2.0 * s, cy - 4.0 * s, 3.8 * s, argb(235, 200, 210, 224));
+                        for dx in [-3.5, 0.0, 3.5] {
+                            g.line(wx + dx * s, cy + 4.5 * s, wx + (dx - 1.0) * s, cy + 7.2 * s, 1.3 * s, argb(255, 90, 180, 255));
+                        }
+                    } else if low.contains("cloud") || low.contains("overcast") || low.contains("fog") || low.contains("mist") {
+                        g.fill_circle(wx - 2.5 * s, cy - 2.0 * s, 4.2 * s, argb(245, 220, 226, 236));
+                        g.fill_round(wx - 7.5 * s, cy - 2.5 * s, 15.0 * s, 7.5 * s, 3.7 * s, argb(245, 220, 226, 236));
+                    } else {
+                        let lt = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+                        if lt.wHour >= 19 || lt.wHour < 6 {
+                            g.fill_circle(wx, cy, 5.2 * s, argb(255, 235, 240, 255));
+                            g.fill_circle(wx + 2.4 * s, cy - 1.4 * s, 4.6 * s, argb(255, 26, 26, 30));
+                        } else {
+                            g.fill_circle(wx, cy, 3.6 * s, argb(255, 255, 214, 10));
+                            for i in 0..8 {
+                                let ang = i as f32 * std::f32::consts::FRAC_PI_4;
+                                g.line(wx + ang.cos() * 5.2 * s, cy + ang.sin() * 5.2 * s, wx + ang.cos() * 6.8 * s, cy + ang.sin() * 6.8 * s, 1.2 * s, argb(255, 255, 214, 10));
+                            }
+                        }
+                    }
+                    g.text(&t, x + 28.0 * s, y, w - 38.0 * s, h, 12.0 * s, true, 2, true, false, argb(245, 255, 255, 255));
+                }
+            }
         }
     }
 
@@ -462,19 +531,172 @@ impl Island {
             self.stack.draw_edit(g, area, s);
             return;
         }
-        // tabs
-        let names = ["Notifications", "Clipboard", "Focus"];
-        let tw = (w - 24.0 * s) / 3.0;
-        for (i, n) in names.iter().enumerate() {
-            let tx = x + 12.0 * s + i as f32 * tw;
-            let on = self.x.tab as usize == i;
-            if on {
-                g.fill_round(tx + 2.0 * s, y + 10.0 * s, tw - 4.0 * s, 28.0 * s, 14.0 * s, with_alpha(argb(255, 58, 58, 64), al));
+        // Hub header: clock + date (left), battery ring (right)
+        let st = a.stat.get();
+        let lt = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        let clock_big = format!("{:02}:{:02}", lt.wHour, lt.wMinute);
+        let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(lt.wDayOfWeek as usize).min(6)];
+        let mo = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(lt.wMonth.saturating_sub(1) as usize).min(11)];
+        let date_str = format!("{}, {} {}", wd, lt.wDay, mo);
+        let mut cy = y + 12.0 * s;
+        g.text(&clock_big, x + 18.0 * s, cy - 2.0 * s, 140.0 * s, 30.0 * s, 26.0 * s, true, 0, true, false, white);
+        g.text(&date_str, x + 18.0 * s, cy + 28.0 * s, 140.0 * s, 16.0 * s, 11.0 * s, false, 0, true, false, dim);
+        if st.battery >= 0 {
+            let (bcx, bcy, br) = (x + w - 34.0 * s, cy + 16.0 * s, 15.0 * s);
+            let bcol = if st.charging || st.ac { GREEN } else if st.battery <= 20 { RED } else { WHITE };
+            g.stroke_circle(bcx, bcy, br, 2.5 * s, with_alpha(argb(255, 255, 255, 255), al * 0.22));
+            g.arc(bcx, bcy, br, -90.0, 360.0 * (st.battery as f32 / 100.0).clamp(0.02, 1.0), 2.5 * s, with_alpha(bcol, al));
+            // White laptop icon inside the ring + green charging bolt cut into top of ring (exact C# IslandBatteryIcon.cs)
+            g.stroke_round(bcx - 6.0 * s, bcy - 4.0 * s, 12.0 * s, 7.5 * s, 1.4 * s, 1.4 * s, white);
+            g.line(bcx - 7.8 * s, bcy + 5.0 * s, bcx + 7.8 * s, bcy + 5.0 * s, 1.6 * s, white);
+            if st.charging || st.ac {
+                g.fill_circle(bcx, bcy - br, 5.2 * s, with_alpha(argb(255, 36, 36, 42), al));
+                g.fill_poly(&[(bcx + 1.0 * s, bcy - br - 4.8 * s), (bcx - 2.6 * s, bcy - br + 0.6 * s), (bcx + 0.2 * s, bcy - br + 0.6 * s), (bcx - 1.0 * s, bcy - br + 4.8 * s), (bcx + 2.6 * s, bcy - br - 0.6 * s), (bcx - 0.2 * s, bcy - br - 0.6 * s)], with_alpha(GREEN, al));
             }
-            g.text(n, tx, y + 10.0 * s, tw, 28.0 * s, 12.0 * s, on, 1, true, false, if on { white } else { dim });
-            self.x.hits.push((tx, y + 10.0 * s, tw, 28.0 * s, Act::Tab(i as u8)));
+            g.text(&format!("{}%", st.battery), bcx - 24.0 * s, cy + 32.0 * s, 48.0 * s, 14.0 * s, 10.0 * s, false, 1, true, false, with_alpha(WHITE, al * 0.85));
         }
-        let mut cy = y + 46.0 * s;
+        cy += 50.0 * s;
+        // Telemetry strip with vector icons (matches C# screenshot: chip, RAM, ↓, ↑)
+        let sp = |k: f32| if k >= 1024.0 { format!("{:.1}MB/s", k / 1024.0) } else { format!("{:.0}KB/s", k) };
+        g.fill_round(x + 14.0 * s, cy, w - 28.0 * s, 28.0 * s, 10.0 * s, with_alpha(argb(135, 16, 16, 20), al));
+        let col_w = (w - 36.0 * s) / 4.0;
+        let scy = cy + 14.0 * s;
+        let sx0 = x + 18.0 * s;
+        let vals = [
+            (format!("{:.0}%", st.cpu), BLUE),
+            (format!("{:.0}%", st.ram), argb(255, 191, 90, 242)),
+            (sp(st.down_kbps), GREEN),
+            (sp(st.up_kbps), ORANGE),
+        ];
+        for (idx, (val, col)) in vals.iter().enumerate() {
+            let ix = sx0 + idx as f32 * col_w + 14.0 * s;
+            let c = with_alpha(*col, al);
+            match idx {
+                0 => {
+                    g.stroke_round(ix - 5.0 * s, scy - 5.0 * s, 10.0 * s, 10.0 * s, 1.8 * s, 1.3 * s, c);
+                    g.fill_rect(ix - 2.2 * s, scy - 2.2 * s, 4.4 * s, 4.4 * s, c);
+                }
+                1 => {
+                    g.stroke_round(ix - 6.0 * s, scy - 3.5 * s, 12.0 * s, 7.0 * s, 1.2 * s, 1.3 * s, c);
+                    for d in [-3.0, 0.0, 3.0] {
+                        g.line(ix + d * s, scy + 3.5 * s, ix + d * s, scy + 5.8 * s, 1.2 * s, c);
+                    }
+                }
+                2 => {
+                    g.line(ix, scy - 5.2 * s, ix, scy + 4.5 * s, 1.5 * s, c);
+                    g.polyline(&[(ix - 3.5 * s, scy + 1.0 * s), (ix, scy + 5.0 * s), (ix + 3.5 * s, scy + 1.0 * s)], 1.5 * s, c);
+                }
+                _ => {
+                    g.line(ix, scy + 5.2 * s, ix, scy - 4.5 * s, 1.5 * s, c);
+                    g.polyline(&[(ix - 3.5 * s, scy - 1.0 * s), (ix, scy - 5.0 * s), (ix + 3.5 * s, scy - 1.0 * s)], 1.5 * s, c);
+                }
+            }
+            g.text(val, ix + 8.0 * s, cy, col_w - 22.0 * s, 28.0 * s, 10.8 * s, true, 0, true, false, white);
+        }
+        cy += 36.0 * s;
+        // Quick control row: clickable Wi-Fi, Bluetooth, Brightness circles + inline Volume slider
+        let icons_x = [x + 30.0 * s, x + 68.0 * s, x + 106.0 * s];
+        let qcy = cy + 16.0 * s;
+        g.fill_circle(icons_x[0], qcy, 14.0 * s, with_alpha(if st.wifi || st.ethernet { BLUE } else { argb(180, 62, 62, 68) }, al));
+        g.fill_circle(icons_x[1], qcy, 14.0 * s, with_alpha(argb(180, 62, 62, 68), al));
+        g.fill_circle(icons_x[2], qcy, 14.0 * s, with_alpha(argb(180, 62, 62, 68), al));
+        self.x.hits.push((icons_x[0] - 14.0 * s, qcy - 14.0 * s, 28.0 * s, 28.0 * s, Act::Open("ms-settings:network-wifi".into())));
+        self.x.hits.push((icons_x[1] - 14.0 * s, qcy - 14.0 * s, 28.0 * s, 28.0 * s, Act::Open("ms-settings:bluetooth".into())));
+        self.x.hits.push((icons_x[2] - 14.0 * s, qcy - 14.0 * s, 28.0 * s, 28.0 * s, Act::Open("ms-settings:display".into())));
+        // Wi-Fi arcs
+        let (wx, wy) = (icons_x[0], qcy + 4.5 * s);
+        g.fill_circle(wx, wy, 1.3 * s, white);
+        for r in [4.0, 7.2] {
+            g.arc(wx, wy, r * s, 225.0, 90.0, 1.4 * s, white);
+        }
+        // Bluetooth rune
+        let bx = icons_x[1];
+        g.polyline(&[(bx - 3.2 * s, qcy - 3.0 * s), (bx + 3.2 * s, qcy + 3.0 * s), (bx, qcy + 6.0 * s), (bx, qcy - 6.0 * s), (bx + 3.2 * s, qcy - 3.0 * s), (bx - 3.2 * s, qcy + 3.0 * s)], 1.3 * s, white);
+        // Brightness sun
+        let sx = icons_x[2];
+        g.fill_circle(sx, qcy, 3.4 * s, white);
+        for i in 0..8 {
+            let ang = i as f32 * std::f32::consts::FRAC_PI_4;
+            g.line(sx + ang.cos() * 5.2 * s, qcy + ang.sin() * 5.2 * s, sx + ang.cos() * 7.0 * s, qcy + ang.sin() * 7.0 * s, 1.2 * s, white);
+        }
+        // Speaker glyph + interactive Volume slider
+        let spx = x + 132.0 * s;
+        g.fill_poly(&[(spx - 4.0 * s, qcy - 2.2 * s), (spx - 1.5 * s, qcy - 2.2 * s), (spx + 2.0 * s, qcy - 5.0 * s), (spx + 2.0 * s, qcy + 5.0 * s), (spx - 1.5 * s, qcy + 2.2 * s), (spx - 4.0 * s, qcy + 2.2 * s)], white);
+        let vx0 = x + 146.0 * s;
+        let vw = (x + w - 20.0 * s - vx0).max(60.0 * s);
+        let vf = st.volume.clamp(0.0, 1.0);
+        g.fill_round(vx0, qcy - 3.5 * s, vw, 7.0 * s, 3.5 * s, with_alpha(argb(140, 90, 90, 98), al));
+        g.fill_round(vx0, qcy - 3.5 * s, (vw * vf).max(7.0 * s), 7.0 * s, 3.5 * s, white);
+        g.fill_round(vx0 + vw * vf - 11.0 * s, qcy - 7.5 * s, 22.0 * s, 15.0 * s, 7.5 * s, white);
+        self.x.vol_rect = Some((vx0, qcy - 14.0 * s, vw, 28.0 * s));
+        cy += 40.0 * s;
+        // Yellow Edit button (left) + recessed 5-icon pill tab bar (right), matching C# cs-island.png
+        let edit_x = x + 14.0 * s;
+        let edit_sz = 34.0 * s;
+        g.fill_round(edit_x, cy, edit_sz, edit_sz, 10.0 * s, with_alpha(argb(180, 26, 26, 32), al));
+        g.stroke_round(edit_x + 0.5, cy + 0.5, edit_sz - 1.0, edit_sz - 1.0, 10.0 * s, 1.0, with_alpha(YELLOW, al * 0.35));
+        g.stroke_round(edit_x + 9.0 * s, cy + 10.0 * s, 14.0 * s, 14.0 * s, 3.0 * s, 1.5 * s, with_alpha(YELLOW, al));
+        g.line(edit_x + 15.0 * s, cy + 19.0 * s, edit_x + 25.0 * s, cy + 9.0 * s, 1.8 * s, with_alpha(YELLOW, al));
+        self.x.hits.push((edit_x, cy, edit_sz, edit_sz, Act::EditWidgets));
+
+        let track_x = edit_x + edit_sz + 8.0 * s;
+        let track_w = x + w - 14.0 * s - track_x;
+        g.fill_round(track_x, cy, track_w, edit_sz, 17.0 * s, with_alpha(argb(165, 14, 14, 18), al));
+        g.stroke_round(track_x + 0.5, cy + 0.5, track_w - 1.0, edit_sz - 1.0, 17.0 * s, 1.0, with_alpha(argb(255, 255, 255, 255), al * 0.14));
+        // Slot 0 ("Alerts") is wider when active; slots 1..5 are crisp icon buttons
+        let alerts_w = 78.0 * s;
+        let rest_w = (track_w - 6.0 * s - alerts_w) / 4.0;
+        let t0x = track_x + 3.0 * s;
+        if self.x.tab == 0 {
+            g.fill_round(t0x, cy + 3.0 * s, alerts_w, edit_sz - 6.0 * s, 14.0 * s, with_alpha(argb(255, 68, 68, 76), al));
+        }
+        let tc = cy + edit_sz / 2.0;
+        // crisp bell icon + Alerts label
+        let bx0 = t0x + 16.0 * s;
+        let ac0 = if self.x.tab == 0 { white } else { dim };
+        g.arc(bx0, tc - 1.2 * s, 3.6 * s, 180.0, 180.0, 1.3 * s, ac0);
+        g.line(bx0 - 3.6 * s, tc - 1.2 * s, bx0 - 4.8 * s, tc + 3.0 * s, 1.3 * s, ac0);
+        g.line(bx0 + 3.6 * s, tc - 1.2 * s, bx0 + 4.8 * s, tc + 3.0 * s, 1.3 * s, ac0);
+        g.line(bx0 - 5.2 * s, tc + 3.0 * s, bx0 + 5.2 * s, tc + 3.0 * s, 1.3 * s, ac0);
+        g.fill_circle(bx0, tc + 4.6 * s, 1.2 * s, ac0);
+        g.text("Alerts", t0x + 26.0 * s, cy + 3.0 * s, alerts_w - 30.0 * s, edit_sz - 6.0 * s, 11.5 * s, self.x.tab == 0, 0, true, false, ac0);
+        self.x.hits.push((t0x, cy, alerts_w, edit_sz, Act::Tab(0)));
+        let icons = [
+            (Act::Tab(1), self.x.tab == 1, 1u8),   // Clipboard
+            (Act::Tab(2), self.x.tab == 2, 2u8),   // Timer
+            (Act::OpenFiles, false, 3u8),          // Files
+            (Act::OpenApps, false, 4u8),           // Apps
+        ];
+        for (idx, (act, on, kind)) in icons.into_iter().enumerate() {
+            let ix = t0x + alerts_w + idx as f32 * rest_w;
+            let icx = ix + rest_w / 2.0;
+            if on {
+                g.fill_round(ix + 2.0 * s, cy + 3.0 * s, rest_w - 4.0 * s, edit_sz - 6.0 * s, 14.0 * s, with_alpha(argb(255, 68, 68, 76), al));
+            }
+            let ic = if on { white } else { dim };
+            match kind {
+                1 => {
+                    g.stroke_round(icx - 5.0 * s, tc - 5.5 * s, 10.0 * s, 12.0 * s, 2.0 * s, 1.3 * s, ic);
+                    g.fill_round(icx - 2.5 * s, tc - 7.0 * s, 5.0 * s, 3.0 * s, 1.0 * s, ic);
+                }
+                2 => {
+                    g.stroke_circle(icx, tc + 0.5 * s, 5.5 * s, 1.3 * s, ic);
+                    g.line(icx, tc + 0.5 * s, icx, tc - 2.8 * s, 1.3 * s, ic);
+                    g.line(icx, tc + 0.5 * s, icx + 2.5 * s, tc + 1.5 * s, 1.3 * s, ic);
+                }
+                3 => {
+                    g.stroke_round(icx - 6.0 * s, tc - 4.0 * s, 12.0 * s, 9.0 * s, 2.0 * s, 1.3 * s, ic);
+                    g.line(icx - 5.0 * s, tc - 4.5 * s, icx - 1.0 * s, tc - 4.5 * s, 1.5 * s, ic);
+                }
+                _ => {
+                    for (dx, dy) in [(-4.0, -4.0), (1.0, -4.0), (-4.0, 1.0), (1.0, 1.0)] {
+                        g.stroke_round(icx + dx * s, tc + dy * s, 3.8 * s, 3.8 * s, 1.0 * s, 1.1 * s, ic);
+                    }
+                }
+            }
+            self.x.hits.push((ix, cy, rest_w, edit_sz, act));
+        }
+        cy += 44.0 * s;
         // media row
         let m = a.media.get();
         if m.active {
@@ -497,15 +719,69 @@ impl Island {
         }
         if self.x.tab == 0 {
             // laid out at the panel's final width, so cards are not redrawn while it opens
-            let tw = 440.0 * s;
+            let tw = 360.0 * s;
             cy += self.stack.draw(g, (self.w as f32 - tw) / 2.0, cy, tw, y + _h, s, al);
         }
         match self.x.tab {
             0 => {
-                let list: Vec<_> = a.notes.recent().into_iter().filter(|n| !self.x.dismissed.contains(&n.id)).take(5).collect();
-                if list.is_empty() {
-                    g.text("No notifications", x, cy, w, 40.0 * s, 12.5 * s, false, 1, true, false, dim);
+                // Charging live activity row (matches fixed C# IslandActivities.cs)
+                if st.battery >= 0 && (st.charging || st.ac) {
+                    let card_x = x + 14.0 * s;
+                    let card_w = w - 28.0 * s;
+                    let ch = 46.0 * s;
+                    g.fill_round(card_x, cy, card_w, ch, 12.0 * s, with_alpha(argb(175, 26, 26, 32), al));
+                    g.stroke_round(card_x + 0.5, cy + 0.5, card_w - 1.0, ch - 1.0, 12.0 * s, 1.0, with_alpha(argb(255, 255, 255, 255), al * 0.12));
+                    let (bx, bcy) = (card_x + 19.0 * s, cy + ch / 2.0);
+                    let gcol = with_alpha(GREEN, al);
+                    g.fill_poly(&[(bx + 1.0 * s, bcy - 6.0 * s), (bx - 3.6 * s, bcy + 1.0 * s), (bx - 0.1 * s, bcy + 1.0 * s), (bx - 1.2 * s, bcy + 6.0 * s), (bx + 3.6 * s, bcy - 1.0 * s), (bx + 0.1 * s, bcy - 1.0 * s)], gcol);
+                    let tx = card_x + 36.0 * s;
+                    let right_edge = card_x + card_w - 14.0 * s;
+                    let vw = 46.0 * s;
+                    let vx = right_edge - vw;
+                    g.text("Charging", tx, cy + 3.0 * s, vx - tx - 8.0 * s, ch - 20.0 * s, 12.5 * s, false, 0, true, false, white);
+                    g.text(&format!("{}%", st.battery), vx, cy + 3.0 * s, vw, ch - 20.0 * s, 12.5 * s, true, 2, true, false, gcol);
+                    let tw = (right_edge - tx).max(20.0 * s);
+                    let ty = cy + ch - 13.5 * s;
+                    g.fill_round(tx, ty, tw, 3.0 * s, 1.5 * s, with_alpha(argb(50, 255, 255, 255), al));
+                    let fill_w = (tw * (st.battery as f32 / 100.0).clamp(0.0, 1.0)).max(3.0 * s);
+                    g.fill_round(tx, ty, fill_w, 3.0 * s, 1.5 * s, gcol);
+                    cy += ch + 6.0 * s;
                 }
+                // Compact Timer card (matches C# cs-island.png)
+                let card_x = x + 14.0 * s;
+                let card_w = w - 28.0 * s;
+                let card_h = 74.0 * s;
+                g.fill_round(card_x, cy, card_w, card_h, 16.0 * s, with_alpha(argb(175, 26, 26, 32), al));
+                g.stroke_round(card_x + 0.5, cy + 0.5, card_w - 1.0, card_h - 1.0, 16.0 * s, 1.0, with_alpha(argb(255, 255, 255, 255), al * 0.12));
+                g.text("Timer", card_x + 14.0 * s, cy + 8.0 * s, 120.0 * s, 18.0 * s, 13.0 * s, true, 0, true, false, with_alpha(ORANGE, al));
+                if self.x.pomo != 0 {
+                    let total = (if self.x.pomo == 1 { focus_min() } else { break_min() }).max(1) as f32 * 60.0;
+                    let left = (self.pomo_remain() as f32 / total).clamp(0.0, 1.0);
+                    timer_dial(g, card_x + card_w - 22.0 * s, cy + 17.0 * s, 16.0 * s, left, with_alpha(ORANGE, al));
+                }
+                let sub = if self.x.pomo != 0 { format!("{} remaining", clock(self.pomo_remain())) } else { "Start a countdown or the stopwatch".into() };
+                g.text(&sub, card_x + 14.0 * s, cy + 25.0 * s, card_w - 28.0 * s, 16.0 * s, 10.5 * s, false, 0, true, false, dim);
+                // Orange timer dial left of preset pills (exact C# screenshot layout)
+                let presets = [("1 min", 1u32), ("5 min", 5), ("10 min", 10), ("25 min", 25), ("Stopwatch", 0)];
+                let gap = 5.0 * s;
+                let dial_x = card_x + 22.0 * s;
+                let dial_y = cy + 57.0 * s;
+                g.fill_circle(dial_x, dial_y, 11.0 * s, with_alpha(argb(120, 74, 42, 18), al));
+                timer_dial(g, dial_x, dial_y, 14.0 * s, 0.72, with_alpha(ORANGE, al));
+                let mut px = card_x + 40.0 * s;
+                let avail = card_w - 52.0 * s - gap * 4.0;
+                let widths = [avail * 0.175, avail * 0.175, avail * 0.19, avail * 0.19, avail * 0.27];
+                for (i, (lbl, mins)) in presets.iter().enumerate() {
+                    let pw = widths[i];
+                    let py = cy + 46.0 * s;
+                    g.fill_round(px, py, pw, 22.0 * s, 11.0 * s, with_alpha(argb(190, 68, 68, 76), al));
+                    g.text(lbl, px, py, pw, 22.0 * s, 9.8 * s, true, 1, true, false, white);
+                    let act = if *mins == 0 { Act::Tab(2) } else { Act::TimerMin(*mins) };
+                    self.x.hits.push((px, py, pw, 22.0 * s, act));
+                    px += pw + gap;
+                }
+                cy += card_h + 8.0 * s;
+                let list: Vec<_> = a.notes.recent().into_iter().filter(|n| !self.x.dismissed.contains(&n.id)).take(5).collect();
                 for (i, n) in list.iter().enumerate() {
                     let ry = cy + i as f32 * 48.0 * s;
                     let off = match self.x.swipe {
@@ -559,13 +835,20 @@ impl Island {
             g.text(text, rx - bw, cy - bh / 2.0, bw, bh, 11.0 * s, true, 1, true, false, white);
             hits.push((rx - bw, cy - bh / 2.0, bw, bh, act));
         };
-        // Pomodoro row
+        // Pomodoro row (with IslandTimerArt compact dial)
         let cy = top + rh / 2.0;
         g.fill_round(x + 10.0 * s, top, w - 20.0 * s, rh, 10.0 * s, with_alpha(argb(255, 30, 30, 34), al));
+        let left_frac = if self.x.pomo == 0 {
+            0.72
+        } else {
+            let total = (if self.x.pomo == 1 { focus_min() } else { break_min() }).max(1) as f32 * 60.0;
+            (self.pomo_remain() as f32 / total).clamp(0.0, 1.0)
+        };
+        timer_dial(g, x + 28.0 * s, cy, 18.0 * s, left_frac, with_alpha(ORANGE, al));
         let t1 = if self.x.pomo == 0 { "Pomodoro".to_string() } else { format!("{}{}", if self.x.pomo == 1 { "Focus  " } else { "Break  " }, clock(self.pomo_remain())) };
         let t2 = if self.x.pomo == 0 { format!("{} min focus, {} min break", focus_min(), break_min()) } else if self.x.paused { "Paused".to_string() } else { "Running".to_string() };
-        g.text(&t1, x + 24.0 * s, top + 2.0 * s, 190.0 * s, rh / 2.0 + 4.0 * s, 12.5 * s, true, 0, true, false, white);
-        g.text(&t2, x + 24.0 * s, top + rh / 2.0 - 2.0 * s, 190.0 * s, rh / 2.0, 10.5 * s, false, 0, true, false, dim);
+        g.text(&t1, x + 46.0 * s, top + 2.0 * s, 168.0 * s, rh / 2.0 + 4.0 * s, 12.5 * s, true, 0, true, false, white);
+        g.text(&t2, x + 46.0 * s, top + rh / 2.0 - 2.0 * s, 168.0 * s, rh / 2.0, 10.5 * s, false, 0, true, false, dim);
         let bw = 54.0 * s;
         if self.x.pomo == 0 {
             btn(g, &mut self.x.hits, right, cy, bw, "Start", Act::PomoStart);
@@ -574,13 +857,14 @@ impl Island {
             btn(g, &mut self.x.hits, right - bw - 6.0 * s, cy, bw, "Skip", Act::PomoSkip);
             btn(g, &mut self.x.hits, right - 2.0 * (bw + 6.0 * s), cy, bw, if self.x.paused { "Resume" } else { "Pause" }, Act::PomoPause);
         }
-        // Water row
+        // Water row (with IslandHubArt progress ring)
         let top2 = top + rh + 4.0 * s;
         let cy2 = top2 + rh / 2.0;
         g.fill_round(x + 10.0 * s, top2, w - 20.0 * s, rh, 10.0 * s, with_alpha(argb(255, 30, 30, 34), al));
         let (n, goal) = (water_count(), water_goal());
-        g.text(&format!("Water  {} / {}", n, goal), x + 24.0 * s, top2 + 2.0 * s, 190.0 * s, rh / 2.0 + 4.0 * s, 12.5 * s, true, 0, true, false, white);
-        g.text(&if opt_b("island-water", true) { format!("Reminds every {} min", water_every()) } else { "Reminders off".to_string() }, x + 24.0 * s, top2 + rh / 2.0 - 2.0 * s, 190.0 * s, rh / 2.0, 10.5 * s, false, 0, true, false, dim);
+        hub_ring(g, x + 28.0 * s, cy2, 9.0 * s, 2.2 * s, BLUE, (n as f32 / goal.max(1) as f32).clamp(0.0, 1.0), al);
+        g.text(&format!("Water  {} / {}", n, goal), x + 46.0 * s, top2 + 2.0 * s, 168.0 * s, rh / 2.0 + 4.0 * s, 12.5 * s, true, 0, true, false, white);
+        g.text(&if opt_b("island-water", true) { format!("Reminds every {} min", water_every()) } else { "Reminders off".to_string() }, x + 46.0 * s, top2 + rh / 2.0 - 2.0 * s, 168.0 * s, rh / 2.0, 10.5 * s, false, 0, true, false, dim);
         btn(g, &mut self.x.hits, right, cy2, 70.0 * s, "+ Glass", Act::AddGlass);
         // Stand-up row
         let top3 = top2 + rh + 4.0 * s;
@@ -603,6 +887,17 @@ impl Island {
         self.x.hits.iter().rev().find(|h| x >= h.0 && x <= h.0 + h.2 && y >= h.1 && y <= h.1 + h.3).map(|h| h.4.clone())
     }
     pub fn mouse_down(&mut self, x: f32, y: f32) {
+        if self.mode == Mode::Center {
+            if let Some((vx, vy, vw, vh)) = self.x.vol_rect {
+                if x >= vx - 8.0 && x <= vx + vw + 8.0 && y >= vy && y <= vy + vh {
+                    let frac = ((x - vx) / vw).clamp(0.0, 1.0);
+                    crate::status::set_volume(frac);
+                    self.need = true;
+                    self.kick_pub();
+                    return;
+                }
+            }
+        }
         if self.mode == Mode::Center && self.x.tab == 0 {
             if let Some(Act::Open(id)) = self.hit_act(x, y) {
                 if let Some(n) = app().notes.recent().into_iter().find(|n| n.app_id == id && !self.x.dismissed.contains(&n.id)) {
@@ -683,5 +978,28 @@ impl Island {
             self.need = true;
             self.kick_pub();
         }
+    }
+}
+
+/// Port of C# IslandTimerArt.cs `Dial`: ring that empties with time remaining, hand inside the gap.
+fn timer_dial(g: &mut Gfx, cx: f32, cy: f32, d: f32, left: f32, c: u32) {
+    let w = (d * 0.125).max(1.2);
+    let r = (d - w) / 2.0;
+    let sweep = left.clamp(0.0, 1.0) * 325.0;
+    if sweep > 0.5 {
+        g.arc(cx, cy, r, -90.0, sweep, w, c);
+    }
+    let ang = (-90.0 + sweep + 17.0).to_radians();
+    g.line(cx, cy, cx + ang.cos() * r * 0.58, cy + ang.sin() * r * 0.58, w, c);
+}
+
+/// Port of C# IslandHubArt.cs `Ring`: track circle + rounded progress arc (frac < 0 draws spinner arc).
+fn hub_ring(g: &mut Gfx, cx: f32, cy: f32, r: f32, width: f32, c: u32, frac: f32, al: f32) {
+    g.stroke_circle(cx, cy, r, width, with_alpha(WHITE, al * 0.22));
+    if frac < 0.0 {
+        let deg = ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as f32) * 0.333) % 360.0;
+        g.arc(cx, cy, r, deg, 100.0, width, with_alpha(c, al));
+    } else if frac > 0.002 {
+        g.arc(cx, cy, r, -90.0, 359.9 * frac.min(1.0), width, with_alpha(c, al));
     }
 }

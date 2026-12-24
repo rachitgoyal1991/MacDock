@@ -63,8 +63,18 @@ namespace MacDock
             var smoothing = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath shape = Continuous(pill, Math.Min(pill.Height / 2f, IslandTheme.PanelRadius)))
-            using (var fill = new SolidBrush(IslandTheme.Panel))
-            g.FillPath(fill, shape);
+            if (mode == Mode.Panel && !LiveBlur.On && islandBlur != null)
+            {
+                float us = IslandCfg.Scale;
+                using (var tex = new TextureBrush(islandBlur, WrapMode.Clamp))
+                {
+                    tex.ScaleTransform(1f / us, 1f / us);
+                    g.FillPath(tex, shape);
+                }
+            }
+            else
+                using (var fill = new SolidBrush(mode == Mode.Panel ? IslandGlass.ShellColor(1f) : IslandTheme.Panel))
+                    g.FillPath(fill, shape);
             g.SmoothingMode = smoothing;
         }
 
@@ -186,13 +196,17 @@ namespace MacDock
 
         // "reveal" is the part of the window (pixels) the pill uncovers; "top" is where the content starts. "solid" is the
         // pill's inner block, where black and content are written in one pass. The content fades in as the pill reaches its size.
-        void BlendContent(Rectangle reveal, Rectangle solid, int top, byte alpha, float grow)
+        void BlendContent(Rectangle reveal, Rectangle solid, int top, byte alpha, float grow, uint bg = 0xFF000000, Surface bgSurf = null)
         {
             float shown = Math.Max(0, Math.Min(1, (grow - 0.35f) / 0.6f));
             shown = shown * shown * (3 - 2 * shown);
             byte opacity = content == null || alpha < 6 ? (byte)0 : (byte)(alpha * shown);
             var at = new Point(cacheX, top);
-            if (!solid.IsEmpty) surface.OverBlack(content, at, solid, opacity);
+            if (!solid.IsEmpty)
+            {
+                if (bgSurf != null) surface.OverSurface(content, at, bgSurf, solid, opacity);
+                else surface.OverBlack(content, at, solid, opacity, bg);
+            }
             if (opacity == 0) return;
             if (solid.IsEmpty) { surface.Blend(content, at, reveal, opacity); return; }
             surface.Blend(content, at, Rectangle.FromLTRB(reveal.Left, reveal.Top, reveal.Right, Math.Min(reveal.Bottom, solid.Top)), opacity);
@@ -240,7 +254,7 @@ namespace MacDock
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 if (which != FxToggles && IslandStack.On) { DrawTile(g, cardTile, 255); inTile = true; }
                 if (which == FxToggles) DrawToggles(g, panelLayout, togY, 255);
                 else

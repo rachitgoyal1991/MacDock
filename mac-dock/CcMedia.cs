@@ -440,17 +440,13 @@ namespace MacDock
                 surface.Over(v.Others, at, Rectangle.FromLTRB(0, card.Top, card.Left, card.Bottom), a);
                 surface.Over(v.Others, at, Rectangle.FromLTRB(card.Right, card.Top, Width, card.Bottom), a);
             }
-            if (backdrop != null) // without the live blur the card shows its slice of the blurred snapshot
+            surface.NineSlice(v.Glass, Rectangle.Inflate(card, ShadowPad, ShadowPad), ShadowPad + (int)radius + 4, 255);
+            if (backdrop != null) // without the live blur the card is its own slab of Liquid Glass
             {
                 using (Graphics g = Graphics.FromImage(surface.Bitmap))
-                using (GraphicsPath path = Layered.RoundedRect(card, radius))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.FillPath(CcShadow.Backdrop(backdrop, new Point(backdropRect.X - Left, backdropRect.Y - Top)), path);
-                }
+                    LiquidGlass.Draw(g, card, radius, PanelRow.Scale, LightAt(v.Full), false, backdrop, BackdropOrigin, card == v.Full, 14 * shown);
             }
-            surface.NineSlice(v.Glass, Rectangle.Inflate(card, ShadowPad, ShadowPad), ShadowPad + (int)radius + 4, 255);
-            surface.NineSlice(v.Tint, card, (int)radius + 4, (byte)(255 * shown));
+            else surface.NineSlice(v.Tint, card, (int)radius + 4, (byte)(255 * shown));
 
             Rectangle clip = Rectangle.Inflate(card, -2, -2);
             float mini = Unit01(1 - k * 3);
@@ -473,7 +469,7 @@ namespace MacDock
             else if (!v.Moving && v.Goal > 0) surface.Over(v.Cover, v.ArtBox.Location, v.ArtBox, 255);
             else
             {
-                var small = new RectangleF(v.Card.Left + 18, v.Card.Top + 16, 44, 44);
+                var small = new RectangleF(v.Card.Left + Sx(18), v.Card.Top + Sx(16), Sx(44), Sx(44));
                 float f = (float)k;
                 var box = new RectangleF(small.X + (v.ArtBox.X - small.X) * f, small.Y + (v.ArtBox.Y - small.Y) * f,
                     small.Width + (v.ArtBox.Width - small.Width) * f, small.Height + (v.ArtBox.Height - small.Height) * f);
@@ -499,9 +495,10 @@ namespace MacDock
             {
                 MediaPrepare(g);
                 CcShadow.Paint(g, rc, radius);
-                using (var tint = new SolidBrush(TileTint(backdrop != null || LiveBlur.On)))
+                if (backdrop == null) using (var tint = new SolidBrush(TileTint(LiveBlur.On)))
                     g.FillPath(tint, path);
-                if (GlassRim.On) GlassRim.Draw(g, rf, radius, PanelRow.Scale, true);
+                if (backdrop != null) { } // drawn per frame by LiquidGlass
+                else if (GlassRim.On) GlassRim.Draw(g, rf, radius, PanelRow.Scale, true);
                 else using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) g.DrawPath(rim, path);
             }
             v.Tint = new Surface(v.Full.Width, v.Full.Height);
@@ -525,13 +522,13 @@ namespace MacDock
             if (v.Cover == null) { v.Cover = new Surface(v.ArtSide, v.ArtSide); v.CoverHalf = new Surface(v.ArtSide / 2, v.ArtSide / 2); }
             try
             {
-                DrawCover(v.Cover, art, Sx(14));
-                DrawCover(v.CoverHalf, art, v.CoverHalf.Width * 0.12f);
+                DrawCover(v.Cover, art, Sx(14), LightAt(v.Full));
+                DrawCover(v.CoverHalf, art, v.CoverHalf.Width * 0.12f, LightAt(v.Full));
             }
             catch (Exception ex) { Program.Log(ex); }
         }
 
-        static void DrawCover(Surface to, Bitmap art, float radius)
+        static void DrawCover(Surface to, Bitmap art, float radius, bool light)
         {
             var box = new Rectangle(0, 0, to.Width, to.Height);
             using (Graphics g = to.Begin())
@@ -557,7 +554,7 @@ namespace MacDock
                 }
                 else
                 {
-                    bool light = Theme.Light;
+                    // on the card
                     using (var b = new SolidBrush(Color.FromArgb(light ? 40 : 52, light ? Color.Black : Color.White))) g.FillPath(b, path);
                     float s = box.Width / 44f;
                     using (var b = new SolidBrush(Color.FromArgb(150, light ? Color.Black : Color.White)))
@@ -612,7 +609,7 @@ namespace MacDock
             bool list = v.ListGoal > 0;
             if (list && v.Devices == null) v.Devices = new Surface(v.Full.Width, v.Full.Height);
             v.Hits.Clear(); v.Scrub = v.Volume = Rectangle.Empty;
-            Color fg = Theme.Light ? Color.FromArgb(28, 28, 30) : Color.White, dim = Color.FromArgb(160, fg);
+            Color fg = LightAt(v.Full) ? Color.FromArgb(28, 28, 30) : Color.White, dim = Color.FromArgb(LightAt(v.Full) ? 160 : 195, fg);
             Rectangle f = v.Full;
             using (Graphics g = (list ? v.Devices : v.Body).Begin())
             {
@@ -729,6 +726,7 @@ namespace MacDock
             MediaView v = media;
             Rectangle f = v.Full;
             OutputList.Snapshot o = OutputList.Current;
+            Color tick = backdrop != null && !LightAt(f) ? fg : Blue; // blue is lost on smoky glass over a blue sky
             int left = f.Left + Sx(16), w = f.Width - Sx(32), row = Sx(42), step = Sx(48);
             if (o == null || o.All.Count == 0) { MediaText(g, o == null ? "Looking for outputs…" : "No output devices", body, dim, new RectangleF(left, y, w, row), StringAlignment.Center); return; }
             foreach (var d in o.All)
@@ -737,10 +735,10 @@ namespace MacDock
                 var r = new Rectangle(left, y, w, row);
                 bool current = d.Key == o.Default, hot = v.Hits.Count == v.Hover;
                 FillRound(g, r, Sx(14), Color.FromArgb(hot ? 56 : current ? 40 : 18, fg));
-                CcGlyphs.Draw(g, OutputGlyph(d.Value), r.Left + Sx(22), r.Top + row / 2f, 0.7f * PanelRow.Scale, current ? Blue : dim);
+                CcGlyphs.Draw(g, OutputGlyph(d.Value), r.Left + Sx(22), r.Top + row / 2f, 0.7f * PanelRow.Scale, current ? tick : dim);
                 MediaText(g, d.Value, body, fg, new RectangleF(r.Left + Sx(40), r.Top, r.Width - Sx(72), row), StringAlignment.Near);
                 if (current)
-                    using (var pen = new Pen(Blue, 2.2f * PanelRow.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    using (var pen = new Pen(tick, 2.2f * PanelRow.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                     {
                         float x = r.Right - Sx(18), cy = r.Top + row / 2f, u = PanelRow.Scale;
                         g.DrawLines(pen, new[] { new PointF(x - 6 * u, cy), new PointF(x - 2 * u, cy + 4.5f * u), new PointF(x + 6 * u, cy - 5 * u) });

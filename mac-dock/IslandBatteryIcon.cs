@@ -136,7 +136,7 @@ namespace MacDock
             using (Graphics g = Graphics.FromImage(sheet))
             {
                 g.Clear(Color.Black);
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 for (int i = 0; i < pct.Length; i++)
                 {
                     using (Bitmap b = RenderBatteryRing(52, pct[i], charging[i], saver[i], "macbook", us))

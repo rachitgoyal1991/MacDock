@@ -54,30 +54,59 @@ namespace MacDock
         // topmost, and works around the foreground lock.
         // Other apps' windows are focused on a throwaway thread, so a busy app (or a page-faulting call) never stalls the
         // dock's UI thread, and one stuck request never delays the next. Several windows are raised in the order given.
-        public static void Focus(params IntPtr[] windows)
+        public static void Focus(params IntPtr[] windows) { Focus(windows, VK_MENU); }
+
+        // The same without the synthetic Alt tap, which would end the user's own hold on Alt.
+        public static void FocusQuiet(IntPtr h) { Focus(new[] { h }, 0xE8); }
+
+        static readonly object oneByOne = new object();
+        static int lastQuiet; static IntPtr lastQuietTo; // the newest quiet switch (UI thread writes)
+        static bool Current(int turn, IntPtr h) { return turn == 0 || turn == System.Threading.Volatile.Read(ref lastQuiet) || h == lastQuietTo; }
+        static int Turn(IntPtr h) { lastQuietTo = h; return System.Threading.Interlocked.Increment(ref lastQuiet); }
+
+        // An older switch whose window has only now finished flying out of the dock: it opens, but the newest one keeps the focus.
+        static void Late(IntPtr h)
         {
+            NativeMethods.ShowWindowAsync(h, 9);
+            System.Threading.Thread.Sleep(150);
+            IntPtr to = lastQuietTo;
+            if (Win32.GetForegroundWindow() == h && h != to && NativeMethods.IsWindow(to) && !NativeMethods.IsIconic(to)) FocusNow(to, false, 0xE8);
+        }
+
+        static void Focus(IntPtr[] windows, byte tap)
+        {
+            int turn = tap == VK_MENU ? 0 : Turn(windows[0]);
             if (windows.Length == 1 && IsOurs(windows[0])) // our own window: on the calling (UI) thread
             {
                 IntPtr own = windows[0];
                 // Minimized, it flies back out of its tile like any window; the restore itself still runs on the UI thread.
-                if (NativeMethods.IsIconic(own) && Genie.TryRestore(own, () => { var d = DockForm.Instance; if (d != null) d.BeginInvoke(new Action(() => FocusNow(own, false))); })) return;
-                FocusNow(own, true);
+                if (NativeMethods.IsIconic(own) && Genie.TryRestore(own, () => { var d = DockForm.Instance; if (d != null) d.BeginInvoke(new Action(() => { if (Current(turn, own)) FocusNow(own, false, tap); else System.Threading.Tasks.Task.Run(() => Late(own)); })); })) return;
+                FocusNow(own, true, tap);
                 return;
             }
             // A minimized window flies out of its dock icon first; Genie calls back to restore it (UI thread only, else false).
             // No lift above topmost windows then: it would put the unpainted window over the effect's last picture.
-            if (windows.Length == 1 && NativeMethods.IsIconic(windows[0]) && Genie.TryRestore(windows[0], () => Raise(windows, false))) return;
-            Raise(windows, true);
+            if (windows.Length == 1 && NativeMethods.IsIconic(windows[0]) && Genie.TryRestore(windows[0], () => Raise(windows, false, tap, turn))) return;
+            Raise(windows, true, tap, turn);
         }
 
         // Like Focus, but never above topmost windows: for a window arriving under a picture that is still flying.
         public static void FocusUnder(IntPtr h) { Raise(new[] { h }, false); }
 
-        static void Raise(IntPtr[] windows, bool lift)
+        // While the user holds Alt down: no synthetic Alt tap, which would end the hold.
+        public static void FocusHeld(IntPtr h)
+        {
+            int turn = Turn(h);
+            if (IsOurs(h)) FocusNow(h, false, 0xE8); else Raise(new[] { h }, false, 0xE8, turn);
+        }
+
+        // "turn": quick switches follow each other within milliseconds, each on its own thread. They run one at a time and only
+        // the newest counts, or the older one could finish last and win.
+        static void Raise(IntPtr[] windows, bool lift, byte tap = VK_MENU, int turn = 0)
         {
             var t = new System.Threading.Thread(() =>
             {
-                try { MSG m; PeekMessage(out m, IntPtr.Zero, 0, 0, 0); foreach (IntPtr h in windows) FocusNow(h, lift); } // PeekMessage: AttachThreadInput needs a message queue
+                try { MSG m; PeekMessage(out m, IntPtr.Zero, 0, 0, 0); if (turn == 0) foreach (IntPtr h in windows) FocusNow(h, lift, tap); else lock (oneByOne) { if (Current(turn, windows[0])) foreach (IntPtr h in windows) FocusNow(h, lift, tap); else if (!lift && NativeMethods.IsIconic(windows[0])) Late(windows[0]); } } // PeekMessage: AttachThreadInput needs a message queue
                 catch (Exception ex) { Program.Log(ex); }
             }) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal };
             t.Start();
@@ -86,21 +115,22 @@ namespace MacDock
         [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint min, uint max, uint remove);
         static bool IsOurs(IntPtr h) { uint pid; Native.GetWindowThreadProcessId(h, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; }
 
-        static void FocusNow(IntPtr h, bool lift)
+        static void FocusNow(IntPtr h, bool lift, byte tap = VK_MENU)
         {
             if (!NativeMethods.IsWindow(h)) return;
             // A frozen app must never freeze the dock: restore it asynchronously and never tie our input queue to its thread.
             if (NativeMethods.IsIconic(h)) NativeMethods.ShowWindowAsync(h, 9);
             if (NativeMethods.IsHungAppWindow(h)) { NativeMethods.SetForegroundWindow(h); return; }
-            // A synthetic Alt tap lets a background process take the foreground.
-            NativeMethods.keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
-            NativeMethods.keybd_event(VK_MENU, 0, 2, UIntPtr.Zero);
+            // A synthetic key press (Alt) lets a background process take the foreground.
+            NativeMethods.keybd_event(tap, 0, 0, UIntPtr.Zero);
+            NativeMethods.keybd_event(tap, 0, 2, UIntPtr.Zero);
 
             uint pid;
             uint me = GetCurrentThreadId();
             uint tgtThread = Native.GetWindowThreadProcessId(h, out pid), fgThread = 0;
             IntPtr fg = Win32.GetForegroundWindow();
             if (fg != IntPtr.Zero) fgThread = Native.GetWindowThreadProcessId(fg, out pid);
+            if ((NativeMethods.GetWindowLong(h, -20) & 8) != 0) lift = false; // kept on top by the user: the lift would end that
             bool a1 = false, a2 = false;
             try
             {
@@ -187,6 +217,31 @@ namespace MacDock
         static volatile bool active, appInFront;
         public static bool Active { get { return active; } }
 
+        // The same for the display the dock is on, which can be another one.
+        static volatile bool overDock; static int dockStreak;
+        public static bool OverDock { get { return overDock; } }
+        // What was measured belongs to the old display; the new one was checked before the move.
+        public static void DockMoved() { dockStreak = 0; overDock = false; }
+
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        // The window at this point fills its display and has no title bar or sizing frame: a film or a game, in front or not.
+        public static bool CoveredAt(Point at)
+        {
+            IntPtr h = GetAncestor(WindowFromPoint(at), 2); // GA_ROOT
+            uint pid;
+            if (h == IntPtr.Zero || (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000 || (GetWindowLong(h, -16) & 0x00040000) != 0) return false;
+            NativeMethods.GetWindowThreadProcessId(h, out pid);
+            var cls = new StringBuilder(64);
+            NativeMethods.GetClassName(h, cls, cls.Capacity);
+            string c = cls.ToString();
+            if (pid == self || c == "Progman" || c == "WorkerW") return false;
+            Win32.RECT r;
+            Native.GetWindowRect(h, out r);
+            Rectangle b = System.Windows.Forms.Screen.FromPoint(at).Bounds;
+            return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
+        }
+
         // A normal app window is in front (not the desktop, the shell or an empty foreground): drives the dock's auto-hide.
         public static bool AppInFront { get { return appInFront; } }
 
@@ -239,7 +294,7 @@ namespace MacDock
 
         static void Sample()
         {
-            bool fs = false;
+            bool fs = false, fsDock = false;
             IntPtr fg = Win32.GetForegroundWindow();
             if (fg == IntPtr.Zero) appInFront = false;
             else
@@ -264,14 +319,19 @@ namespace MacDock
                         System.Windows.Forms.Screen scr = System.Windows.Forms.Screen.FromHandle(fg);
                         Rectangle bounds = scr.Bounds;
                         bool covers = r.Left <= bounds.Left && r.Top <= bounds.Top && r.Right >= bounds.Right && r.Bottom >= bounds.Bottom;
-                        if (covers && scr.Primary)
+                        bool onDock = scr.DeviceName == DockForm.DockScreen.DeviceName;
+                        if (covers && (scr.Primary || onDock))
                         {
                             bool framed = (GetWindowLong(fg, -16) & 0x00C00000) != 0; // WS_CAPTION
-                            fs = !(framed && IsZoomed(fg)) || Quns(fg);
+                            bool full = !(framed && IsZoomed(fg)) || Quns(fg);
+                            fs = full && scr.Primary; fsDock = full && onDock;
                         }
                     }
                 }
             }
+
+            if (fsDock == overDock) dockStreak = 0;
+            else if (++dockStreak >= 2) { dockStreak = 0; overDock = fsDock; }
 
             if (fs == active) { streak = 0; return; }
             if (++streak >= 2)

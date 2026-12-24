@@ -14,7 +14,8 @@ namespace MacDock
 {
     sealed partial class DownloadsFan : Form
     {
-        const int MaxItems = 10, IconSize = 60, Step = 66, LabelH = 22, WinW = 900, Margin = 16;
+        const int MaxItems = 10, IconSize = 60, Step = 66, WinW = 900, Margin = 16;
+        static readonly int LabelH = Math.Max(24, TextRenderer.MeasureText("Ay", Typography.Text(9.5f)).Height + 8);
 
         sealed class FanItem
         {
@@ -541,7 +542,7 @@ namespace MacDock
 
         int LabelWidth(FanItem it)
         {
-            return TextRenderer.MeasureText(Display(it), font).Width + 16;
+            return TextRenderer.MeasureText(Display(it), font).Width + Math.Max(18, LabelH - 2);
         }
 
         DateTime closeStart = DateTime.MinValue; bool closeDone;
