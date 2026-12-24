@@ -16,8 +16,8 @@ namespace MacDock
 {
     static class Updater
     {
-        const string Api = "https://api.github.com/repos/gadgetcue/MacDock/releases/latest";
-        const string Downloads = "https://github.com/gadgetcue/MacDock/releases/download/";
+        const string Api = "https://api.github.com/repos/rachitgoyal1991/MacDock/releases/latest";
+        const string Downloads = "https://github.com/rachitgoyal1991/MacDock/releases/download/";
         const string Setup = "MacDock-Setup.exe";
         static int busy;
 
