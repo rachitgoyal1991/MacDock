@@ -71,6 +71,7 @@ namespace MacDock
         static Request pending;          // newest picture asked for; null: nothing to show
         static bool posted;
         public static bool Broken { get; private set; }
+        public static bool VideoPlaying { get { return playing && player != null; } }
 
         public static void Show(string from, string to, float mix, int fadeMs, bool keepAll)
         {

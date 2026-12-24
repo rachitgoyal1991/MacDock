@@ -250,6 +250,7 @@ pub struct Gfx {
     mold: HGDIOBJ,
     mbits: *mut u8,
     fonts: Vec<(i32, bool, HFONT)>,
+    clip_rect: Option<(i32, i32, i32, i32)>,
     pub w: i32,
     pub h: i32,
 }
@@ -269,7 +270,7 @@ impl Gfx {
             GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
             GdipSetInterpolationMode(g, InterpolationModeHighQualityBilinear);
             GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-            Some(Gfx { dc, dib, old, bits, bmp, g, mdc: HDC::default(), mdib: HBITMAP::default(), mold: HGDIOBJ::default(), mbits: null_mut(), fonts: Vec::new(), w, h })
+            Some(Gfx { dc, dib, old, bits, bmp, g, mdc: HDC::default(), mdib: HBITMAP::default(), mold: HGDIOBJ::default(), mbits: null_mut(), fonts: Vec::new(), clip_rect: None, w, h })
         }
     }
 
@@ -279,13 +280,22 @@ impl Gfx {
         }
     }
     pub fn clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        self.clip_rect = Some((x, y, x + w, y + h));
         unsafe {
             GdipSetClipRectI(self.g, x, y, w, h, CombineModeReplace);
         }
     }
     pub fn unclip(&mut self) {
+        self.clip_rect = None;
         unsafe {
             GdipResetClip(self.g);
+        }
+    }
+    pub fn clip_round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        unsafe {
+            let p = Self::rr_path(x, y, w, h, r);
+            GdipSetClipPath(self.g, p, CombineModeReplace);
+            GdipDeletePath(p);
         }
     }
     unsafe fn brush(c: u32) -> *mut GpSolidFill {
@@ -345,11 +355,13 @@ impl Gfx {
     }
     /// Soft drop shadow made of stacked translucent rounded rects.
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, spread: f32, alpha: u8) {
-        let steps = 6;
+        let steps = 20;
+        let max_a = alpha as f32 * 0.045;
         for i in 0..steps {
             let t = i as f32 / steps as f32;
-            let g = spread * (1.0 - t);
-            let a = (alpha as f32 * 0.16 * (1.0 - t * 0.5)) as u8;
+            let inv = 1.0 - t;
+            let g = spread * inv;
+            let a = (max_a * (0.25 + 0.75 * t * t)).round().max(1.0) as u8;
             self.fill_round(x - g, y - g + spread * 0.35, w + 2.0 * g, h + 2.0 * g, r + g, argb(a, 0, 0, 0));
         }
     }
@@ -505,10 +517,11 @@ impl Gfx {
                 return;
             }
             let font = self.font(size, bold);
-            let x0 = (x.floor() as i32).max(0);
-            let y0 = (y.floor() as i32).max(0);
-            let x1 = ((x + w).ceil() as i32).min(self.w);
-            let y1 = ((y + h).ceil() as i32).min(self.h);
+            let (cx0, cy0, cx1, cy1) = self.clip_rect.unwrap_or((0, 0, self.w, self.h));
+            let x0 = (x.floor() as i32).max(cx0).max(0);
+            let y0 = (y.floor() as i32).max(cy0).max(0);
+            let x1 = ((x + w).ceil() as i32).min(cx1).min(self.w);
+            let y1 = ((y + h).ceil() as i32).min(cy1).min(self.h);
             if x1 <= x0 || y1 <= y0 {
                 return;
             }
@@ -873,5 +886,125 @@ impl Pixels {
             c[3] = (na * 255.0).round() as u8;
         }
         self
+    }
+}
+
+/// Fast 2-pass separable box blur over premultiplied BGRA pixels; forces opaque alpha for backdrop fills.
+pub fn box_blur_bgra(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
+    if w == 0 || h == 0 || src.len() < w * h * 4 || radius == 0 {
+        return src.to_vec();
+    }
+    let mut tmp = vec![0u8; w * h * 4];
+    let mut out = vec![0u8; w * h * 4];
+    let r = radius as isize;
+    // horizontal pass
+    for y in 0..h {
+        let row = y * w * 4;
+        for x in 0..w {
+            let (mut sb, mut sg, mut sr, mut cnt) = (0u32, 0u32, 0u32, 0u32);
+            let x0 = (x as isize - r).max(0) as usize;
+            let x1 = (x as isize + r).min(w as isize - 1) as usize;
+            for xx in x0..=x1 {
+                let i = row + xx * 4;
+                sb += src[i] as u32;
+                sg += src[i + 1] as u32;
+                sr += src[i + 2] as u32;
+                cnt += 1;
+            }
+            let o = row + x * 4;
+            tmp[o] = (sb / cnt) as u8;
+            tmp[o + 1] = (sg / cnt) as u8;
+            tmp[o + 2] = (sr / cnt) as u8;
+            tmp[o + 3] = 255;
+        }
+    }
+    // vertical pass
+    for x in 0..w {
+        for y in 0..h {
+            let (mut sb, mut sg, mut sr, mut cnt) = (0u32, 0u32, 0u32, 0u32);
+            let y0 = (y as isize - r).max(0) as usize;
+            let y1 = (y as isize + r).min(h as isize - 1) as usize;
+            for yy in y0..=y1 {
+                let i = (yy * w + x) * 4;
+                sb += tmp[i] as u32;
+                sg += tmp[i + 1] as u32;
+                sr += tmp[i + 2] as u32;
+                cnt += 1;
+            }
+            let o = (y * w + x) * 4;
+            out[o] = (sb / cnt) as u8;
+            out[o + 1] = (sg / cnt) as u8;
+            out[o + 2] = (sr / cnt) as u8;
+            out[o + 3] = 255;
+        }
+    }
+    out
+}
+
+/// Captures a screen rectangle downscaled 4x and blurs it on a worker thread (no UI-thread stall).
+/// If `exclude_hwnd` is non-zero, temporarily excludes that window from capture so it never blurs itself.
+pub fn capture_blurred_rect(x: i32, y: i32, w: i32, h: i32, radius: usize, exclude_hwnd: isize) -> Option<Pixels> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let dw = (w / 4).max(16);
+    let dh = (h / 4).max(16);
+    unsafe {
+        let ex = windows::Win32::Foundation::HWND(exclude_hwnd as *mut _);
+        let excluded = exclude_hwnd != 0 && SetWindowDisplayAffinity(ex, WINDOW_DISPLAY_AFFINITY(0x11)).is_ok();
+        let sdc = GetDC(None);
+        let mdc = CreateCompatibleDC(Some(sdc));
+        let (dib, bits) = match make_dib(mdc, dw, dh) {
+            Some(v) => v,
+            None => {
+                let _ = DeleteDC(mdc);
+                ReleaseDC(None, sdc);
+                if excluded {
+                    let _ = SetWindowDisplayAffinity(ex, WINDOW_DISPLAY_AFFINITY(0));
+                }
+                return None;
+            }
+        };
+        let old = SelectObject(mdc, dib.into());
+        let _ = SetStretchBltMode(mdc, HALFTONE);
+        let ok = StretchBlt(mdc, 0, 0, dw, dh, Some(sdc), x, y, w, h, SRCCOPY).as_bool();
+        if excluded {
+            let _ = SetWindowDisplayAffinity(ex, WINDOW_DISPLAY_AFFINITY(0));
+        }
+        let raw = if ok {
+            let len = (dw * dh * 4) as usize;
+            std::slice::from_raw_parts(bits, len).to_vec()
+        } else {
+            Vec::new()
+        };
+        SelectObject(mdc, old);
+        let _ = DeleteObject(dib.into());
+        let _ = DeleteDC(mdc);
+        ReleaseDC(None, sdc);
+        if raw.is_empty() {
+            return None;
+        }
+        let blurred = box_blur_bgra(&raw, dw as usize, dh as usize, radius);
+        Some(Pixels { w: dw, h: dh, bgra: blurred })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn box_blur_smooths_impulse() {
+        let (w, h) = (5, 5);
+        let mut img = vec![0u8; w * h * 4];
+        let c = (2 * w + 2) * 4;
+        img[c] = 255;
+        img[c + 1] = 255;
+        img[c + 2] = 255;
+        img[c + 3] = 255;
+        let out = box_blur_bgra(&img, w, h, 1);
+        assert!(out[c] < 255 && out[c] > 0);
+        assert!(out[(2 * w + 1) * 4] > 0);
+        assert_eq!(out[3], 255);
     }
 }

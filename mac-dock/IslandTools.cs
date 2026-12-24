@@ -137,6 +137,14 @@ namespace MacDock
             return false;
         }
 
+        internal static void OpenQuickNote()
+        {
+            if (IslandEntry.IsOpen) IslandEntry.CloseOpen();
+            else if (Enabled && IslandNotes.On) { if (live != null && !live.IsDisposed) live.OpenEntry(false); }
+            else if (IslandSheet.IsOpen) IslandSheet.CloseOpen(); // the island or its notes are off: the note opens as a sheet
+            else OpenQuickNoteFromTile();
+        }
+
         void OpenEntry(bool calc)
         {
             if (!Enabled || (calc ? !IslandCalc.On : !IslandNotes.On)) return;

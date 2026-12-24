@@ -175,7 +175,7 @@ impl Stack {
     }
 
     fn sprite(&mut self, i: usize, w: f32, h: f32, s: f32) -> Option<&Img> {
-        let key = (w.round() as i32, h.round() as i32, crate::app().dark);
+        let key = (w.round() as i32, h.round() as i32, crate::app().cfg.s.dark);
         let stale = self.sprites.get(&i).map(|(_, t, k)| *k != key || t.elapsed().as_secs_f32() > 10.0).unwrap_or(true);
         if stale {
             let mut g = Gfx::new(key.0, key.1)?;

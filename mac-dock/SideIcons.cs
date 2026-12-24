@@ -20,7 +20,7 @@ namespace MacDock
                 case "general": case "menubar": case "menubar-clock": case "menubar-controls": case "menubar-status": case "menubar-tools": case "menubar-apps": case "menubar-readouts": case "menubar-order": case "tray": case "controlcenter":
                 case "shortcuts": case "advanced": case "island-advanced": case "sys-accounts": case "sys-update": case "sys-about":
                 case "sys-input": case "sys-system": case "sys-display-sound": case "sys-network-bluetooth": case "sys-devices": c = Grey; return true;
-                case "appearance": case "windows-minimize": case "dock": case "island": c = Black; return true;
+                case "appearance": case "windows-minimize": case "corners": case "dock": case "island": c = Black; return true;
                 case "icons": case "island-popups": c = Orange; return true;
                 case "island-nowplaying": c = Pink; return true;
                 case "windows-stage": case "windows-previews": case "windows": case "about": case "sys-display": case "sys-network-wifi": case "sys-network": case "sys-privacy-permissions": case "sys-privacy": case "sys-time": case "windows-quicklook": case "sys-files": case "widgets-data": case "sys-network-advanced": case "island-internet": case "sys-access": c = Blue; return true;
@@ -147,6 +147,7 @@ namespace MacDock
                     Dot(g, b, -3.8f, 4.4f, 2.2f); Dot(g, b, 4.2f, 3, 2.2f); Line(g, p, -2, 4.4f, -2, -4.6f, 6, -6.2f, 6, 3); g.DrawLine(p, -2, -2, 6, -3.6f); break;
                 case "island-alerts": case "sys-notif-apps": case "sys-notif": Bell(g, p); break;
                 case "island-popups": Box(g, p, -7, -6, 14, 10, 3); Line(g, p, -3.5f, 4, -3.5f, 7, 0, 4); break;
+                case "corners": Box(g, p, -7.5f, -6, 15, 12, 2.8f); Dot(g, b, -4.6f, -3.1f, 1.5f); Dot(g, b, 4.6f, 3.1f, 1.5f); break;
                 case "island-gestures": case "touchpad": Box(g, p, -7.5f, -6, 15, 12, 2.8f); Dot(g, b, -2.6f, -1.2f, 1.6f); Dot(g, b, 2.6f, -1.2f, 1.6f); g.DrawLine(p, -7.5f, 2.6f, 7.5f, 2.6f); break;
                 case "island-siri": Box(g, p, -2.6f, -7, 5.2f, 9, 2.6f); g.DrawArc(p, -5.4f, -5.6f, 10.8f, 10, 10, 160); g.DrawLine(p, 0, 4.4f, 0, 7); break;
                 case "widgets-data": case "sys-network-advanced": case "island-internet": case "sys-time": Globe(g, p); break;

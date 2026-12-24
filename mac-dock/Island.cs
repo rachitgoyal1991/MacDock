@@ -491,6 +491,7 @@ namespace MacDock
                     if (hover && !gestureShut)
                     {
                         mode = Mode.Panel;
+                        if (!LiveBlur.On) EnsureIslandBlur(); // start capturing before the first open frame paints
                         shelfTab = ShelfOn && shelf.Count > 0 && ListedTabs().Contains("files"); // held files show first
                         if (shelfTab) clipTab = focusTab = false;
                         Feed.Unread = 0;
@@ -599,6 +600,11 @@ namespace MacDock
             }
             lap = Perf.Lap("island.step:paint", lap);
             if (settled) { Program.Mark = "island.prewarm"; PrewarmSlides(); PrewarmTabs(); PrewarmEdit(); }
+            if (!LiveBlur.On)
+            {
+                if (mode == Mode.Panel) EnsureIslandBlur();
+                else if (mode == Mode.Idle && landed) DropIslandBlur();
+            }
             lap = Perf.Lap("island.step:prewarm", lap);
             if (perf != null) { perf.Frame(0); if (still) { perf.End(vsyncDt); perf = null; } }
             Pace(settled ? null : tabMoving ? "tabs" : editing ? EditKind() : slid ? "swipe" : cached ? "open/resize, cached" : mode == Mode.Idle ? "close" : effects ? "effects" : "content moving");
@@ -759,8 +765,13 @@ namespace MacDock
                     // Faint shadow so the pill separates from dark wallpapers.
                     // Strength follows how open the pill is, so it fades in/out instead of popping.
                     float open = (float)Math.Max(0, Math.Min(1, (curW - IdleW) / 100.0));
+                    bool glassShell = !LiveBlur.On && open > 0.01f && !(timerShape && mode != Mode.Panel);
                     int shadowA = (int)(22 * open);
                     if (shadowA > 0 && !TimerEdged) // the timer island has a hard edge, no halo
+                    {
+                        GraphicsState sSt = g.Save();
+                        if (glassShell && pill.Width > 2 * radius + 4 && pill.Height > 12)
+                            g.ExcludeClip(Rectangle.Round(RectangleF.FromLTRB(pill.Left + radius, pill.Top + 2, pill.Right - radius, pill.Bottom - 2)));
                         using (var sb = new SolidBrush(Color.FromArgb(shadowA, 0, 0, 0)))
                             for (int i = 2; i >= 2; i--)
                             {
@@ -770,9 +781,26 @@ namespace MacDock
                                 using (GraphicsPath sp = Continuous(s, radius + i * 2f))
                                     g.FillPath(sb, sp);
                             }
+                        g.Restore(sSt);
+                    }
 
-                    using (var fill = new SolidBrush(Color.Black))
-                        g.FillPath(fill, path);
+                    if (glassShell && islandBlur != null && !blurBusy)
+                    {
+                        using (var tex = new TextureBrush(islandBlur, WrapMode.Clamp))
+                        {
+                            tex.ScaleTransform(1f / us, 1f / us);
+                            g.FillPath(tex, path);
+                        }
+                    }
+                    else
+                    {
+                        using (var fill = new SolidBrush(glassShell ? IslandGlass.ShellColor(open) : Color.Black))
+                            g.FillPath(fill, path);
+                    }
+                    if (glassShell && landed) // only at rest: a changing size misses the rim cache every morph frame
+                        GlassRim.Around(g, pill, radius, open * GlassRim.Soft);
+                    else if (glassShell) // mid-morph: a plain hairline, so the edge never blinks on at the end
+                        using (var hair = new Pen(Color.FromArgb((int)(38 * open), 255, 255, 255), 1f)) g.DrawPath(hair, path);
                     DrawHubGlow(g, pill, radius);
                     g.Restore(whole);
 
@@ -815,9 +843,11 @@ namespace MacDock
                     }
                 }
             }
-            if (shrinking && !solid.IsEmpty) surface.OverBlack(null, Point.Empty, solid, 0); // before the ghost fades over it
+            uint shellBg = !LiveBlur.On && !(timerShape && mode != Mode.Panel) ? IslandGlass.ShellPargb((float)Math.Max(0, Math.Min(1, (curW - IdleW) / 100.0))) : 0xFF000000;
+            Surface blurSurf = !LiveBlur.On && !blurBusy && !(timerShape && mode != Mode.Panel) ? islandBlurSurf : null;
+            if (shrinking && !solid.IsEmpty) { if (blurSurf != null) surface.OverSurface(null, Point.Empty, blurSurf, solid, 0); else surface.OverBlack(null, Point.Empty, solid, 0, shellBg); } // before the ghost fades over it
             if (!cached && !IdleGhost) DrawGhost(new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH), Math.Min((float)curH / 2f, corner), us);
-            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow); // after GDI+ has let go of the surface
+            if (cached) BlendContent(reveal, solid, (int)Math.Round(IdleYOff() * us), (byte)blend, grow, shellBg, blurSurf); // after GDI+ has let go of the surface
             // The closed pill stays solid black; as it opens it turns into dark glass over the live blur.
             var shell = new RectangleF((CanvasW - (float)curW) / 2f, TopY + IdleYOff(), (float)curW, (float)curH);
             IslandGlass.Apply(this, surface, shell, Math.Min(shell.Height / 2f, corner), timerShape && mode != Mode.Panel ? 0 : (curH - IdleH) / 60.0, us); // the timer card stays solid black
@@ -830,6 +860,59 @@ namespace MacDock
             lastPaint = IslandTime.Now;
             paintCost = frameCost = lastPaint - paintStart;
             paintedKey = key; paintedOf = keyOf;
+        }
+
+        Bitmap islandBlur;
+        Surface islandBlurSurf;
+        bool blurBusy, blurAsked;
+        int blurGen;
+
+        void EnsureIslandBlur()
+        {
+            if (blurAsked || blurBusy || LiveBlur.On || !IsHandleCreated || !Visible) return;
+            blurAsked = true; blurBusy = true;
+            int gen = ++blurGen;
+            IntPtr hwnd = Handle;
+            Rectangle rect = new Rectangle(Left, Top, WinW, WinH);
+            float us = IslandCfg.Scale;
+            int pw = (int)Math.Ceiling((Math.Max(targetW, 420) + 32) * us);
+            int ph = (int)Math.Ceiling((Math.Max(targetH, 420) + TopY + 32) * us);
+            Rectangle? blurRgn = Rectangle.Intersect(new Rectangle(0, 0, WinW, WinH), new Rectangle((WinW - pw) / 2, 0, pw, ph));
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                Bitmap bmp = IslandGlass.CaptureBlurred(hwnd, rect, blurRgn);
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                        BeginInvoke((Action)(() =>
+                        {
+                            blurBusy = false;
+                            if (gen != blurGen || mode != Mode.Panel || IsDisposed) { if (bmp != null) bmp.Dispose(); return; }
+                            if (islandBlurSurf != null) { islandBlurSurf.Dispose(); islandBlurSurf = null; }
+                            if (islandBlur != null) islandBlur.Dispose();
+                            islandBlur = bmp;
+                            if (bmp != null)
+                            {
+                                islandBlurSurf = IslandCfg.NewSurface(bmp.Width, bmp.Height);
+                                using (Graphics bg = islandBlurSurf.Begin())
+                                {
+                                    bg.CompositingMode = CompositingMode.SourceCopy;
+                                    bg.DrawImage(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
+                                }
+                            }
+                            Wake();
+                        }));
+                    else if (bmp != null) bmp.Dispose();
+                }
+                catch { if (bmp != null) bmp.Dispose(); blurBusy = false; }
+            });
+        }
+
+        void DropIslandBlur()
+        {
+            blurGen++; blurAsked = false;
+            if (islandBlurSurf != null) { islandBlurSurf.Dispose(); islandBlurSurf = null; }
+            if (islandBlur != null) { islandBlur.Dispose(); islandBlur = null; }
         }
 
         static Color A(Color c, int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, c.A * alpha / 255)), c); }
@@ -847,7 +930,7 @@ namespace MacDock
             }
             StringFormat left = fmtLeft, right = fmtRight;
             // Grayscale grid-fit AA: ClearType showed colour fringes on the layered window.
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
             Color white = A(Color.White, alpha), gray = A(Color.FromArgb(150, 255, 255, 255), alpha);
 
             using (var wb = new SolidBrush(white))

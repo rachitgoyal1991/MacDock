@@ -17,6 +17,7 @@ struct Hit {
 pub struct TopBar {
     pub hwnd: HWND,
     pill: HWND,
+    cglass: Option<crate::compglass::CompGlass>,
     gfx: Option<Gfx>,
     s: f32,
     w: i32,
@@ -44,7 +45,7 @@ fn clock_text() -> String {
 
 impl TopBar {
     pub fn new() -> TopBar {
-        TopBar { hwnd: HWND::default(), pill: HWND::default(), gfx: None, s: 1.0, w: 0, h: 0, hits: vec![], hover: 0, sig: String::new(), shown: true, app_name: String::new(), scr: RECT::default(), clock_x: 0.0, avatar: None, tray_imgs: vec![], tray_ver: 0 }
+        TopBar { hwnd: HWND::default(), pill: HWND::default(), cglass: None, gfx: None, s: 1.0, w: 0, h: 0, hits: vec![], hover: 0, sig: String::new(), shown: true, app_name: String::new(), scr: RECT::default(), clock_x: 0.0, avatar: None, tray_imgs: vec![], tray_ver: 0 }
     }
     pub fn height(&self) -> i32 {
         self.h
@@ -52,10 +53,16 @@ impl TopBar {
     pub fn create(&mut self, scale: f32, cfg: &Config) {
         self.pill = win::create(ID_BARPILL, false, true, true, true, 0, 0, 10, 10);
         self.hwnd = win::create(ID_BAR, true, true, true, false, 0, 0, 10, 10);
+        if cfg.ob("gpu-render", true) && std::env::var_os("MACDOCK_NOGPU").is_none() {
+            let tint = if cfg.s.dark { 0x5A1E1E1Eu32 } else { 0x5AF5F5F5u32 };
+            self.cglass = crate::compglass::CompGlass::new(tint);
+        }
         self.relayout(scale);
         self.apply_theme(cfg.s.dark);
         if cfg.s.bar_show {
-            win::show_noactivate(self.pill);
+            if self.cglass.is_none() {
+                win::show_noactivate(self.pill);
+            }
             win::show_noactivate(self.hwnd);
         } else {
             self.shown = false;
@@ -66,7 +73,11 @@ impl TopBar {
         self.on_foreground();
     }
     pub fn apply_theme(&mut self, dark: bool) {
-        set_acrylic(self.pill, if dark { 0x8C101010 } else { 0x8CF2F2F2 }, false);
+        let tint = if dark { 0x5A1E1E1Eu32 } else { 0x5AF5F5F5u32 };
+        if let Some(cg) = self.cglass.as_mut() {
+            cg.set_tint(tint);
+        }
+        set_acrylic(self.pill, if dark { 0x5A1E1E1E } else { 0x5AF5F5F5 }, false);
         self.sig.clear();
     }
     pub fn relayout(&mut self, scale: f32) {
@@ -75,8 +86,13 @@ impl TopBar {
         self.w = self.scr.right - self.scr.left;
         self.h = (28.0 * scale).round() as i32;
         self.gfx = Gfx::new(self.w, self.h);
-        win::set_pos(self.pill, self.scr.left, self.scr.top, self.w, self.h, Some(HWND_TOPMOST), SWP_NOACTIVATE);
         win::set_pos(self.hwnd, self.scr.left, self.scr.top, self.w, self.h, Some(HWND_TOPMOST), SWP_NOACTIVATE);
+        if let Some(cg) = self.cglass.as_mut() {
+            cg.invalidate();
+            cg.place((self.scr.left, self.scr.top, self.w, self.h), (0.0, 0.0, self.w as f32, self.h as f32), 0.0, self.hwnd);
+        } else {
+            win::set_pos(self.pill, self.scr.left, self.scr.top, self.w, self.h, Some(HWND_TOPMOST), SWP_NOACTIVATE);
+        }
         self.sig.clear();
         self.draw();
     }
@@ -84,9 +100,17 @@ impl TopBar {
         if fs {
             win::hide(self.hwnd);
             win::hide(self.pill);
+            if let Some(cg) = self.cglass.as_mut() {
+                cg.hide();
+            }
         } else if app().cfg.s.bar_show {
-            win::show_noactivate(self.pill);
             win::show_noactivate(self.hwnd);
+            if let Some(cg) = self.cglass.as_mut() {
+                cg.invalidate();
+                cg.place((self.scr.left, self.scr.top, self.w, self.h), (0.0, 0.0, self.w as f32, self.h as f32), 0.0, self.hwnd);
+            } else {
+                win::show_noactivate(self.pill);
+            }
             self.sig.clear();
             self.draw();
         }
@@ -94,13 +118,21 @@ impl TopBar {
     pub fn set_visible(&mut self, v: bool) {
         self.shown = v;
         if v {
-            win::show_noactivate(self.pill);
             win::show_noactivate(self.hwnd);
+            if let Some(cg) = self.cglass.as_mut() {
+                cg.invalidate();
+                cg.place((self.scr.left, self.scr.top, self.w, self.h), (0.0, 0.0, self.w as f32, self.h as f32), 0.0, self.hwnd);
+            } else {
+                win::show_noactivate(self.pill);
+            }
             self.sig.clear();
             self.draw();
         } else {
             win::hide(self.hwnd);
             win::hide(self.pill);
+            if let Some(cg) = self.cglass.as_mut() {
+                cg.hide();
+            }
         }
     }
     pub fn dirty(&mut self) {
@@ -159,7 +191,7 @@ impl TopBar {
             self.sig.clear();
         }
         let pv = crate::privacy::VERSION.load(std::sync::atomic::Ordering::Relaxed);
-        let sig = format!("p{}|{}|{}|{}|{:.0}|{:.0}|{:.0}|{}|{}|{}|{:.0}|{}|{}|{}", clock, self.hover, self.app_name, st.cpu, st.ram, st.volume * 10.0, st.battery, st.charging, st.wifi, st.down_kbps / 10.0, st.muted, a.cfg.s.dark, st.ac, pv = pv) + if had_avatar { "|av" } else { "" };
+        let sig = format!("p{}|{}|{}|{}|{:.0}|{:.0}|{:.0}|{}|{}|{}|{:.0}|{}|{}|{}|{}|{}", clock, self.hover, self.app_name, st.cpu, st.ram, st.volume * 10.0, st.battery, st.charging, st.wifi, st.wifi_sig / 25, st.down_kbps / 10.0, st.muted, a.cfg.s.dark, st.ac, st.temp_c, pv = pv) + if had_avatar { "|av" } else { "" };
         if sig == self.sig {
             return;
         }
@@ -219,6 +251,9 @@ impl TopBar {
         let icon_w = 26.0 * s;
         let cy = hh / 2.0;
         for blk in order.iter() {
+            if a.cfg.bar_hidden(blk) {
+                continue;
+            }
             match blk.as_str() {
                 "privacy" => {
                     // macOS-style in-use dots: orange = microphone, green = camera. No room taken while unused.
@@ -323,14 +358,39 @@ impl TopBar {
                     let lvl = (st.battery as f32 / 100.0).clamp(0.0, 1.0);
                     let col = if st.charging || st.ac { argb(255, 52, 199, 89) } else if st.battery <= 20 { argb(255, 255, 69, 58) } else { fg };
                     g.fill_round(bxx + 2.0 * s, cy - 3.2 * s, (16.0 * s * lvl).max(1.5 * s), 6.4 * s, 1.6 * s, col);
+                    if st.charging || st.ac {
+                        // Charging bolt centered on the battery icon (matches C# charging indicator)
+                        let (bx, by) = (bxx + 10.0 * s, cy);
+                        let bolt = [
+                            (bx + 1.0 * s, by - 5.2 * s),
+                            (bx - 3.2 * s, by + 0.6 * s),
+                            (bx - 0.1 * s, by + 0.6 * s),
+                            (bx - 1.2 * s, by + 5.2 * s),
+                            (bx + 3.2 * s, by - 0.7 * s),
+                            (bx + 0.1 * s, by - 0.7 * s),
+                        ];
+                        g.fill_poly(&bolt, argb(255, 255, 255, 255));
+                    }
                 }
                 "wifi" => {
                     let wx = slot(&mut g, 23, &mut self.hits, &mut rx, icon_w, hh, hover, dark, s);
-                    let col = if st.wifi || st.ethernet { fg } else { dim };
                     let by = cy + 4.0 * s;
-                    g.fill_circle(wx, by, 1.5 * s, col);
-                    for r in [4.5, 8.0, 11.5] {
-                        g.arc(wx, by, r * s, 225.0, 90.0, 1.6 * s, col);
+                    let on = st.wifi || st.ethernet;
+                    let bars = if !on {
+                        0u8
+                    } else if st.ethernet || st.wifi_sig > 75 {
+                        4
+                    } else if st.wifi_sig > 50 {
+                        3
+                    } else if st.wifi_sig > 25 {
+                        2
+                    } else {
+                        1
+                    };
+                    g.fill_circle(wx, by, 1.5 * s, if bars >= 1 { fg } else { dim });
+                    for (idx, r) in [4.5, 8.0, 11.5].iter().enumerate() {
+                        let c = if bars >= (idx as u8 + 2) { fg } else { dim };
+                        g.arc(wx, by, r * s, 225.0, 90.0, 1.6 * s, c);
                     }
                 }
                 "sound" => {
@@ -380,6 +440,9 @@ impl TopBar {
                     }
                     if a.cfg.ob("stats-disk", false) {
                         parts.push(format!("Disk {:.0}%", st.disk_pct));
+                    }
+                    if a.cfg.ob("stats-temp", false) && st.temp_c > 0 {
+                        parts.push(format!("{}\u{00B0}C", st.temp_c));
                     }
                     if a.cfg.ob("stats-net", true) {
                         let sp = |k: f32| if k >= 1024.0 { format!("{:.1}MB/s", k / 1024.0) } else { format!("{:.0}KB/s", k) };
@@ -452,20 +515,21 @@ impl TopBar {
             2 => {}
             20 => run_cmd("taskmgr.exe", ""),
             21 | 26 => a.cc.toggle(),
-            22 | 23 | 24 | 30 | 33 => {
+            22 | 23 | 24 | 28 | 30 | 33 => {
                 let cx = x + ((self.hits.iter().find(|h| h.id == id).map(|h| h.x1 - h.x0).unwrap_or(26.0)) / 2.0) as i32;
                 let kind = match id {
                     22 => "sound",
                     23 => "wifi",
                     24 => "battery",
+                    28 => "clock",
                     33 => "bluetooth",
                     _ => "profile",
                 };
                 a.panel.toggle(kind, cx);
             }
-            25 => a.spot.toggle(),
+            25 => a.lp.toggle(),
             34 => privacy_menu(self.hwnd, x, y),
-            27 | 28 => a.island.toggle_center(),
+            27 => a.island.toggle_center(),
             40 => {
                 let c = a.cfg.ob("tray-collapsed", true);
                 a.cfg.set_option("tray-collapsed", if c { "off" } else { "on" });
@@ -505,12 +569,18 @@ fn confirm(text: &str) -> bool {
 
 fn apple_menu(x: i32, y: i32) {
     let a = app();
+    let autohide = a.cfg.ob("dock-autohide", false);
     let items: Vec<(u32, String, bool, bool)> = vec![
         (1, "About This PC".into(), true, false),
         (0, String::new(), true, false),
         (2, "System Settings...".into(), true, false),
         (3, "MacDock Settings...".into(), true, false),
-        (4, "Task Manager (Force Quit)...".into(), true, false),
+        (0, String::new(), true, false),
+        (11, "All Apps".into(), true, false),
+        (4, "Task Manager...".into(), true, false),
+        (0, String::new(), true, false),
+        (12, "Auto-hide Dock".into(), true, autohide),
+        (13, "Restore All Status Bar Icons".into(), true, false),
         (0, String::new(), true, false),
         (5, "Sleep".into(), true, false),
         (6, "Restart...".into(), true, false),
@@ -527,6 +597,17 @@ fn apple_menu(x: i32, y: i32) {
         2 => shell_open("ms-settings:"),
         3 => a.set.show(0),
         4 => run_cmd("taskmgr.exe", ""),
+        11 => a.lp.toggle(),
+        12 => {
+            let next = !a.cfg.ob("dock-autohide", false);
+            a.cfg.set_option("dock-autohide", if next { "on" } else { "off" });
+            a.dock.apply_theme();
+        }
+        13 => {
+            a.cfg.set_option("bar-hidden", "");
+            a.bar.sig.clear();
+            a.bar.draw();
+        }
         5 => run_cmd("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
         6 => {
             if confirm("Restart the PC now?") {

@@ -499,9 +499,52 @@ namespace MacDock
                     }
                 }
                 finally { sqlite3_finalize(stmt); }
+                ReadBadges(db);
             }
             finally { sqlite3_close(db); Scrub(); }
             return result;
+        }
+
+        // The counts apps gave Windows for their taskbar icon; the dock shows them on its own.
+        static void ReadBadges(IntPtr db)
+        {
+            IntPtr stmt;
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (sqlite3_prepare_v2(db, "SELECT h.PrimaryId, n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type = 'badge' ORDER BY n.ArrivalTime", -1, out stmt, IntPtr.Zero) != 0) return;
+            try
+            {
+                while (sqlite3_step(stmt) == 100)
+                {
+                    string app = Text(stmt, 0);
+                    if (!string.IsNullOrEmpty(app)) counts[app] = DockBadges.FromPayload(Text(stmt, 1));
+                }
+            }
+            finally { sqlite3_finalize(stmt); }
+
+            // Who sent a notification and when, without its text. The list above holds only the newest 20 of all apps: one busy
+            // chat would push the others' waiting notifications, and so their badges, out of it.
+            var waiting = new List<NotificationInfo>();
+            var apps = new Dictionary<string, NotificationInfo>(StringComparer.OrdinalIgnoreCase); // id -> resolved app, looked up once
+            if (sqlite3_prepare_v2(db, "SELECT n.Id, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type = 'toast' ORDER BY n.ArrivalTime DESC LIMIT 500", -1, out stmt, IntPtr.Zero) != 0) return;
+            try
+            {
+                while (sqlite3_step(stmt) == 100)
+                {
+                    string id = Text(stmt, 1);
+                    if (string.IsNullOrEmpty(id)) continue;
+                    NotificationInfo app;
+                    if (!apps.TryGetValue(id, out app))
+                    {
+                        var match = AppDirectory.Match(id);
+                        apps[id] = app = new NotificationInfo { App = AppDirectory.NameFor(id), AppId = match != null ? match.Value.Value : id };
+                    }
+                    DateTime time;
+                    try { time = DateTime.FromFileTime(sqlite3_column_int64(stmt, 2)); } catch (ArgumentOutOfRangeException) { continue; }
+                    waiting.Add(new NotificationInfo { Id = sqlite3_column_int64(stmt, 0), App = app.App, AppId = app.AppId, Time = time });
+                }
+            }
+            finally { sqlite3_finalize(stmt); }
+            DockBadges.Publish(counts, waiting);
         }
 
         // The copy holds the text of every recent toast: it lives only while it is read.

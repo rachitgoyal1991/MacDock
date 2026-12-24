@@ -344,7 +344,7 @@ namespace MacDock
             get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x80 | 0x8; return cp; } // layered, tool window, topmost
         }
 
-        void TakeFocus() { Activate(); Native.SetForegroundWindow(Handle); Focus(); }
+        void TakeFocus() { Activate(); Native.SetForegroundWindow(Handle); Focus(); if (Win32.GetForegroundWindow() != Handle) WinUtil.FocusQuiet(Handle); } // see IslandEntry.TakeFocus
 
         // ---------- motion ----------
 
@@ -651,7 +651,7 @@ namespace MacDock
             {
                 IslandGlass.Shadow(g, pill, radius, (float)((h - 120 * Ds) / (targetH - 120 * Ds)));
                 using (var path = Layered.RoundedRect(pill, radius))
-                using (var fill = new SolidBrush(Color.Black))
+                using (var fill = new SolidBrush(IslandGlass.SheetColor))
                 {
                     g.FillPath(fill, path);
                 }
@@ -669,7 +669,7 @@ namespace MacDock
             g.ScaleTransform(us, us);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Typography.Prepare(g);
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
         }
 
         void PaintContent(Graphics g, RectangleF full, RectangleF pill, float radius, int a, bool stillOnly)

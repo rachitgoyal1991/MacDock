@@ -42,34 +42,33 @@ namespace MacDock
         }
 
         // Icon and text of a control on top of an already painted tile.
-        public static void Content(Graphics g, CcInfo info, RectangleF r, float s)
+        public static void Content(Graphics g, CcInfo info, RectangleF r, float s, bool light = false)
         {
             string name = Panels.CcName(info.Id) ?? info.Name;
-            Font title = Typography.Heading(), small = Typography.Caption();
-            Color fg = Color.White;
+            Font title = CcText.Heading(), small = CcText.Caption();
+            Color fg = light ? Color.FromArgb(28, 28, 30) : Color.White; // "light": on bright glass
             float u = CcLayout.Unit * s;
             using (var tb = new SolidBrush(fg))
-            using (var gray = new SolidBrush(Color.FromArgb(160, 255, 255, 255)))
+            using (var gray = new SolidBrush(Color.FromArgb(160, fg)))
             using (var left = Typography.Format())
             {
                 if (info.Id == "display" || info.Id == "sound")
                 {
                     g.DrawStringAA(name, title, tb, new RectangleF(r.Left + 18 * s, r.Top + 8 * s, r.Width - 30 * s, 20 * s), left);
                     var track = new RectangleF(r.Left + 36 * s, r.Top + r.Height - 23 * s, r.Width - 74 * s, 6 * s);
-                    Fill(g, track, 3 * s, Color.FromArgb(70, 255, 255, 255));
+                    Fill(g, track, 3 * s, Color.FromArgb(light ? 34 : 70, fg));
                     Fill(g, new RectangleF(track.X, track.Y, track.Width * 0.38f, track.Height), 3 * s, fg);
                     bool sun = info.Id == "display";
                     CcGlyphs.Draw(g, sun ? "sunmin" : "speaker", r.Left + 20 * s, track.Y + 3 * s, 0.68f * s, fg);
                     CcGlyphs.Draw(g, sun ? "warm" : "speakerwave", r.Right - 19 * s, track.Y + 3 * s, 0.75f * s, fg);
-                    SliderKnob.Draw(g, track, 0.38, false, s, fg, Color.FromArgb(70, 255, 255, 255));
                     return;
                 }
                 if (info.Id == "now")
                 {
-                    Fill(g, new RectangleF(r.Left + 18 * s, r.Top + 16 * s, 40 * s, 40 * s), 9 * s, Color.FromArgb(52, 255, 255, 255));
+                    Fill(g, new RectangleF(r.Left + 18 * s, r.Top + 16 * s, 40 * s, 40 * s), 9 * s, Color.FromArgb(light ? 40 : 52, fg));
                     CcGlyphs.Draw(g, "music.note", r.Left + 38 * s, r.Top + 36 * s, s, fg);
-                    g.DrawStringAA(name, title, tb, new RectangleF(r.Left + 18 * s, r.Top + 64 * s, r.Width - 28 * s, 22 * s), left);
-                    float cx = r.Left + r.Width / 2f, by = r.Bottom - 30 * s;
+                    g.DrawStringAA(name, title, tb, new RectangleF(r.Left + 18 * s, r.Top + 67 * s, r.Width - 28 * s, 20 * s), left);
+                    float cx = r.Left + r.Width / 2f, by = r.Bottom - 25 * s;
                     CcGlyphs.Draw(g, "backward", cx - 40 * s, by, 0.9f * s, fg);
                     CcGlyphs.Draw(g, "play", cx, by, s, fg);
                     CcGlyphs.Draw(g, "forward", cx + 40 * s, by, 0.9f * s, fg);
@@ -91,12 +90,17 @@ namespace MacDock
                 float icon = 40 * s;
                 bool card = r.Height > u * 1.4f;
                 var ic = card ? new RectangleF(r.Left + 16 * s, r.Top + 16 * s, icon, icon) : new RectangleF(r.Left + 12 * s, r.Top + (r.Height - icon) / 2f, icon, icon);
-                using (var b = new SolidBrush(Color.FromArgb(62, 255, 255, 255))) g.FillEllipse(b, ic);
+                using (var b = new SolidBrush(Color.FromArgb(light ? 24 : 62, fg))) g.FillEllipse(b, ic);
                 CcGlyphs.Draw(g, info.Glyph, ic.X + icon / 2, ic.Y + icon / 2, 1.05f * s, fg);
                 RectangleF tr = card ? new RectangleF(r.Left + 16 * s, r.Bottom - 52 * s, r.Width - 28 * s, 38 * s) : new RectangleF(r.Left + 60 * s, r.Top + 8 * s, r.Width - 70 * s, r.Height - 16 * s);
                 if (tr.Width < 8) return;
                 using (var wrap = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord })
-                    g.DrawStringAA(text, title, tb, tr, wrap);
+                {
+                    // a single word that is a little too long gets smaller instead of breaking
+                    float wide = text.IndexOf(' ') >= 0 ? 0 : g.MeasureString(text, title, new PointF(0, 0), StringFormat.GenericTypographic).Width + 2;
+                    if (wide <= tr.Width) g.DrawStringAA(text, title, tb, tr, wrap);
+                    else using (var less = new Font(title.FontFamily, Math.Max(title.Size * 0.7f, title.Size * tr.Width / wide * 0.97f), title.Style, title.Unit)) g.DrawStringAA(text, less, tb, tr, wrap);
+                }
             }
         }
 
@@ -174,9 +178,11 @@ namespace MacDock
             if (session != s) return;
             if (then == null) { Close(); return; }
             session = null;
+            GlassPanel.Hand(s.backdrop == null ? null : s.backdrop.Clone(new Rectangle(Point.Empty, s.backdrop.Size), s.backdrop.PixelFormat), s.backAt);
             GlassPanel.NextInstant = true; // the panel takes the grid's place without an animation of its own
             try { then(); } catch (Exception ex) { Program.Log(ex); }
             GlassPanel.NextInstant = false;
+            GlassPanel.Hand(null, Rectangle.Empty); // not used after all
             var later = new Timer { Interval = 60 }; // the grid stays until the panel has painted
             later.Tick += (o, e) => { later.Stop(); later.Dispose(); s.Dispose(); MemTrim.Soon(400); };
             later.Start();
@@ -193,7 +199,7 @@ namespace MacDock
             public Spring X, Y, W, H, Pop;
             public Rectangle Target;           // pixels, in the grid window
             public bool Placed, Removing;
-            public Bitmap Sprite;
+            public Bitmap Sprite; public bool Bright;
         }
 
         const double OpenSec = 0.32, CloseSec = 0.22;
@@ -209,7 +215,7 @@ namespace MacDock
         readonly FrameClock clock = new FrameClock();
         readonly Timer poll = new Timer { Interval = 30 };
         readonly List<CapUse> uses;
-        Bitmap backdrop;
+        internal Bitmap backdrop; internal Rectangle backAt; // the blurred screen, and which part of the screen it is
         double progress;                       // opening 0..1: badges and empty places appear
         bool closing;
         Action afterClose;
@@ -251,7 +257,11 @@ namespace MacDock
             top = anchor.Y + 6 - bounds.Top + (uses.Count > 0 ? Px(28 + CcLayout.Gap) : 0);
 
             CreateSheet(bounds.Left);
-            if (!LiveBlur.On) backdrop = GlassPanel.Snapshot(Rectangle.Union(bounds, sheetRect));
+            if (!LiveBlur.On)
+            {
+                backdrop = GlassPanel.CleanCopy(out backAt);
+                if (backdrop == null) backdrop = GlassPanel.Snapshot(backAt = bounds);
+            }
             grid.Place(bounds);
 
             // Exactly what the panel shows, so nothing moves.
@@ -290,7 +300,7 @@ namespace MacDock
             grid.Dispose(); ghost.Dispose();
             foreach (Tile t in tiles) if (t.Sprite != null) t.Sprite.Dispose();
             if (ghostSprite != null) ghostSprite.Dispose();
-            if (backdrop != null) { CcShadow.Forget(backdrop); backdrop.Dispose(); }
+            if (backdrop != null) { CcShadow.Forget(backdrop); LiquidGlass.Forget(backdrop); backdrop.Dispose(); }
         }
 
         void Wake()
@@ -332,14 +342,16 @@ namespace MacDock
 
         // ---------- drawing ----------
 
-        Bitmap Render(CcInfo info, int w, int h)
+        // "bare": only the contents (Frame draws the tile's Liquid Glass under them); "bright": for bright glass.
+        Bitmap Render(CcInfo info, int w, int h, bool bare = false, bool bright = false)
         {
             int m = Px(14);
             var bmp = new Bitmap(w + m * 2, h + m * 2, PixelFormat.Format32bppPArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 CcPaint.Prepare(g);
-                CcPaint.Tile(g, info, new RectangleF(m, m, w, h), s, null, Point.Empty);
+                if (bare) CcPaint.Content(g, info, new RectangleF(m, m, w, h), s, bright);
+                else CcPaint.Tile(g, info, new RectangleF(m, m, w, h), s, null, Point.Empty);
             }
             return bmp;
         }
@@ -351,7 +363,7 @@ namespace MacDock
             {
                 CcPaint.Prepare(g);
                 if (uses.Count > 0)
-                    CcPrivacy.Draw(g, uses, new RectangleF(Px(Pad), top - Px(28 + CcLayout.Gap), Px(CcLayout.Width), Px(28)), Typography.Caption(), s,
+                    CcPrivacy.Draw(g, uses, new RectangleF(Px(Pad), top - Px(28 + CcLayout.Gap), Px(CcLayout.Width), Px(28)), CcText.Caption(), s,
                         pill => Glass(g, shapes, Rectangle.Round(pill), pill.Height / 2f));
 
                 // Empty places: every free cell, plus two spare rows under the last control.
@@ -378,19 +390,20 @@ namespace MacDock
                     if (k < 0.05f) continue;
                     var shown = new RectangleF(r.X + r.Width * (1 - k) / 2, r.Y + r.Height * (1 - k) / 2, r.Width * k, r.Height * k);
                     int w = (int)Math.Round(r.Width), h = (int)Math.Round(r.Height), m = Px(14);
-                    if (t.Sprite == null || t.Sprite.Width != w + m * 2 || t.Sprite.Height != h + m * 2)
+                    var glass = Rectangle.Round(shown);
+                    Rectangle u = backAt;
+                    var origin = new Point(u.X - grid.Left, u.Y - grid.Top);
+                    bool bright = backdrop != null && Theme.Light && LiquidGlass.Luma(backdrop, new Rectangle(t.Target.X - origin.X, t.Target.Y - origin.Y, t.Target.Width, t.Target.Height)) > 205;
+                    if (t.Sprite == null || t.Bright != bright || t.Sprite.Width != w + m * 2 || t.Sprite.Height != h + m * 2)
                     {
                         if (t.Sprite != null) t.Sprite.Dispose();
-                        t.Sprite = Render(CcLayout.Info(t.Item.Id), w, h);
+                        t.Sprite = Render(CcLayout.Info(t.Item.Id), w, h, backdrop != null, bright); t.Bright = bright;
                     }
                     if (backdrop != null)
-                        using (var path = Layered.RoundedRect(shown, CcPaint.Radius(shown, s)))
-                        using (var tex = new TextureBrush(backdrop, WrapMode.Clamp))
-                        {
-                            Rectangle u = Rectangle.Union(grid.Bounds, sheetRect);
-                            tex.TranslateTransform(u.X - grid.Left, u.Y - grid.Top);
-                            g.FillPath(tex, path);
-                        }
+                    {
+                        CcShadow.Draw(g, glass, CcPaint.Radius(shown, s));
+                        LiquidGlass.Draw(g, glass, CcPaint.Radius(shown, s), s, bright, false, backdrop, origin);
+                    }
                     if (Math.Abs(k - 1) < 0.001f) g.DrawImageUnscaled(t.Sprite, (int)Math.Round(r.X) - m, (int)Math.Round(r.Y) - m);
                     else
                     {
@@ -427,7 +440,7 @@ namespace MacDock
 
         void Glass(Graphics g, List<GlassShape> shapes, Rectangle r, float radius)
         {
-            Rectangle u = Rectangle.Union(grid.Bounds, sheetRect);
+            Rectangle u = backAt;
             GlassPanel.DrawGlass(g, r, radius, false, 0, backdrop, new Point(u.X - grid.Left, u.Y - grid.Top), true);
             shapes.Add(new GlassShape(r, radius));
         }

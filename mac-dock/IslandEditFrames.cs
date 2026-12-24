@@ -60,7 +60,7 @@ namespace MacDock
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         var pill = new RectangleF(3, 0, TabPage, h / us);
                         using (GraphicsPath p = Continuous(pill, IslandTheme.PanelRadius))
-                        using (var fill = new SolidBrush(IslandTheme.Panel))
+                        using (var fill = new SolidBrush(IslandGlass.ShellColor(1f)))
                         g.FillPath(fill, p);
                         if (sheet == 0) continue;
                         var inner = RectangleF.Inflate(pill, -IslandTheme.CardInset, -IslandTheme.CardInset);

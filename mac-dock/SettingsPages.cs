@@ -144,6 +144,10 @@ namespace MacDock
                     c = NewCard();
                     Toggle(c, "Animate menus and panels", SetCfg.GetBool("cc-animation", true), v => SetCfg.SetBool("cc-animation", v));
                     Note("Off: menus and panels use a plain fade.");
+                    Head("Pointer");
+                    c = NewCard();
+                    Toggle(c, "Mac cursor", MacCursor.On, v => { SetCfg.SetBool("mac-cursor", v); MacCursor.Set(v); });
+                    Note("Mac-style arrow, text, hand and resize cursors while MacDock runs. Off puts the Windows ones back.");
                     break;
 
                 case "wallpaper": WallpaperPage(); break;
@@ -154,8 +158,8 @@ namespace MacDock
                 case "wallpaper-location": WallpaperLocationPage(); break;
 
                 case "dock":
-                    Head("Launchpad");
-                    SubPageCard("launchpad");
+                    Head("Launchpad and corners");
+                    SubPageCard("launchpad", "corners");
                     Head("Size and magnification");
                     {
                         var prev = new SetDockPreview();
@@ -188,7 +192,18 @@ namespace MacDock
                     c = NewCard();
                     Toggle(c, "Show Dock", SetCfg.GetBool("show-dock", true), v => { SetCfg.SetBool("show-dock", v); DockForm.Instance.ApplyDockMode(); });
                     Toggle(c, "Auto-hide Dock", SetCfg.GetBool("auto-hide-dock", false), v => { SetCfg.SetBool("auto-hide-dock", v); DockForm.Instance.ApplyDockMode(); });
+                    Toggle(c, "Move Dock to the display you push the pointer down on", SetCfg.GetBool("dock-follows-pointer", true), v => SetCfg.SetBool("dock-follows-pointer", v));
                     Note("Auto-hide slides the dock away while an app is in front.");
+                    Head("Attention");
+                    c = NewCard();
+                    Toggle(c, "Show badges on app icons", SetCfg.GetBool("dock-badges", true), v => { SetCfg.SetBool("dock-badges", v); DockForm.Instance.UpdateBadges(); });
+                    Toggle(c, "Bounce an app's icon when it wants attention", SetCfg.GetBool("dock-attention", true), v => SetCfg.SetBool("dock-attention", v));
+                    Note("A number is the app's own unread count, or its notifications since you last opened it. A dot means it only asked for attention.");
+                    Head("App switcher");
+                    c = NewCard();
+                    Toggle(c, "Alt+Tab switches between apps, like a Mac", AppSwitcher.On, v => SetCfg.SetBool("app-switcher", v));
+                    Toggle(c, "Alt+` goes through the windows of the app in front", AppSwitcher.RoundOn, v => SetCfg.SetBool("window-round", v));
+                    Note("Hold Alt and press Tab. Q quits the chosen app, H hides it, the down arrow shows its windows.");
                     Head("Buttons and folders");
                     c = NewCard();
                     Toggle(c, "Show Launchpad button in Dock", DockForm.Instance.LaunchpadPinned, v => DockForm.Instance.SetLaunchpadButton(v));
@@ -466,6 +481,23 @@ namespace MacDock
                     break;
 
                 case "touchpad": TouchpadGesturesPage(); break;
+
+                case "corners":
+                    Head("When the pointer is pushed into a corner");
+                    c = NewCard();
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int corner = k;
+                        PickerRow(c, HotCorners.Places[k], HotCorners.Names, Array.IndexOf(HotCorners.Values, HotCorners.Chosen(k)), i =>
+                        {
+                            SetCfg.Set(HotCorners.Keys[corner], i == 0 ? null : HotCorners.Values[i], false);
+                            DockForm.Instance.BeginInvoke((Action)HotCorners.Reload);
+                            return true;
+                        }, "Couldn't save");
+                    }
+                    Note("Push the pointer into the same corner again to close it.");
+                    Note("A corner where two displays meet does nothing, nor does any over a full-screen film or game.");
+                    break;
 
                 case "launchpad":
                     Head("Appearance");

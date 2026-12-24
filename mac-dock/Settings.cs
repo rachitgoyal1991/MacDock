@@ -430,7 +430,7 @@ namespace MacDock
         {
             // key, parent, title, row symbol
             new[] { "appearance", "general", "Appearance" }, new[] { "icons", "general", "Icons" },
-            new[] { "launchpad", "dock", "Launchpad" }, new[] { "controlcenter", "menubar", "Control Center", "\uE9E9" },
+            new[] { "launchpad", "dock", "Launchpad" }, new[] { "corners", "dock", "Hot Corners" }, new[] { "controlcenter", "menubar", "Control Center", "\uE9E9" },
             new[] { "island-nowplaying", "island", "Now Playing" }, new[] { "island-siri", "island", "Siri" }, new[] { "phone", "island", "Phone Notifications" },
             new[] { "island-widgets", "island", "Widgets", "\uE8A9" },
             new[] { "island-alerts", "island", "Alerts", "\uE7E7" }, new[] { "island-popups", "island", "Pop-ups", "\uE8BD" },
@@ -1383,7 +1383,7 @@ namespace MacDock
 
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); CancelCapture(); SetPopup.Dismiss(); }
 
-        static readonly string[][] HotkeySlots =
+        internal static readonly string[][] HotkeySlots =
         {
             new[] { "hotkey-spotlight", HotkeyHook.DefaultSpotlight, "Search (Spotlight)" },
             new[] { "hotkey-launchpad", HotkeyHook.DefaultLaunchpad, "Launchpad" },

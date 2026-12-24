@@ -11,9 +11,9 @@ namespace MacDock
         public static readonly Color Panel = Color.Black;
         public static readonly Color PillFill = White(33);          // the tab pill's track
         public static readonly Color PillActive = White(52);
-        public static Color CardTop { get { return White(Styles.ClearWidgets ? 10 : 33); } }
-        public static Color CardBottom { get { return White(Styles.ClearWidgets ? 6 : 28); } }
-        public static Color Row { get { return White(Styles.ClearWidgets ? 8 : 20); } }
+        public static Color CardTop { get { return White(Styles.ClearWidgets ? 10 : 30); } }
+        public static Color CardBottom { get { return White(Styles.ClearWidgets ? 6 : 16); } }
+        public static Color Row { get { return White(Styles.ClearWidgets ? 8 : 14); } }
         public static readonly Color Button = White(44);
         public static readonly Color Rim = White(16);               // the one hairline
         public static readonly Color PanelRim = White(38);
@@ -21,7 +21,7 @@ namespace MacDock
 
         // text and accents
         public static readonly Color TextPrimary = Color.White;
-        public static Color TextSecondary { get { return White(Styles.ClearWidgets ? 215 : 150); } }
+        public static Color TextSecondary { get { return White(Styles.ClearWidgets ? 215 : 170); } }
         public static readonly Color TextTertiary = White(90);
         public static readonly Color Accent = Color.FromArgb(10, 132, 255);
         public static readonly Color Positive = Color.FromArgb(48, 209, 88);

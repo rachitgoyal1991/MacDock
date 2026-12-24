@@ -94,6 +94,7 @@ namespace MacDock
             return null;
         }
 
+        public static void StartNow() { Launch(StandBy ? " style=standby" : ""); } // a hot corner
         public static void Preview() { Launch(" preview"); }
         public static void PreviewTransition() { Launch(" preview style=wallpaper"); }
         public static void PreviewStandBy() { Launch(" preview style=standby"); }

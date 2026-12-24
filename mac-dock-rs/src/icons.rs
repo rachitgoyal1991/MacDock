@@ -204,7 +204,18 @@ impl Icons {
                             match cache_load(&cp) {
                                 Some(p) => Some(p),
                                 None => {
-                                    let p = shell_pixels(&r.target).or_else(|| if std::path::Path::new(&r.target).exists() { extract_exe_icon(&r.target) } else { None }).map(|p| p.fit(r.px));
+                                    let p = shell_pixels(&r.target)
+                                        .or_else(|| {
+                                            let path = std::path::Path::new(&r.target);
+                                            if path.is_dir() {
+                                                folder_art(r.px)
+                                            } else if path.exists() {
+                                                extract_exe_icon(&r.target)
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                        .map(|p| p.fit(r.px));
                                     if let Some(px) = &p {
                                         cache_save(&cp, px);
                                     }
@@ -411,6 +422,171 @@ impl Icons {
             self.cache.insert(key.to_string(), Rc::new(i));
         }
     }
+}
+
+/// macOS-style blue gradient folder fallback (port of C# FolderArt.cs).
+pub fn folder_art(size: i32) -> Option<Pixels> {
+    let s = size.max(32);
+    let mut g = crate::gfx::Gfx::new(s, s)?;
+    g.clear(0);
+    let k = s as f32 / 256.0;
+    let p = |v: f32| v * k;
+    // Back panel + tab
+    g.fill_round_grad(p(16.0), p(38.0), p(96.0), p(60.0), p(18.0), 0xFF349ADE, 0xFF2888CE);
+    g.fill_round_grad(p(16.0), p(62.0), p(224.0), p(156.0), p(18.0), 0xFF349ADE, 0xFF2684CC);
+    g.fill_poly(&[(p(96.0), p(41.0)), (p(126.0), p(62.0)), (p(126.0), p(74.0)), (p(96.0), p(74.0))], 0xFF349ADE);
+    // Lighter front flap with top-edge highlight
+    g.fill_round_grad(p(16.0), p(80.0), p(224.0), p(138.0), p(18.0), 0xFF81D4FA, 0xFF46AAEA);
+    g.line(p(34.0), p(81.5), p(222.0), p(81.5), p(2.5), 0xBEC4EEFF);
+    Some(g.to_pixels())
+}
+
+/// Faithful 1:1 port of C# TrashArt.cs (macOS 26 frosted translucent bin with rounded bottom, smooth side sheen, and colorful crumpled paper when full).
+pub fn trash_icon(full: bool) -> Option<Pixels> {
+    let size = 256i32;
+    let dark = crate::app().cfg.s.dark;
+    let mut g = crate::gfx::Gfx::new(size, size)?;
+    g.clear(0);
+    let k = size as f32 / 512.0;
+    let px = |v: f32| v * k;
+    let grey = |a: u8, v: u8| ((a as u32) << 24) | ((v as u32) << 16) | ((v as u32) << 8) | v as u32;
+
+    // Top inner opening (wide pill seen from slightly above)
+    g.fill_round_grad(
+        px(64.0), px(44.0), px(384.0), px(78.0), px(39.0),
+        if dark { grey(215, 38) } else { grey(235, 128) },
+        if dark { grey(200, 66) } else { grey(225, 172) },
+    );
+    g.stroke_round(
+        px(64.0), px(44.0), px(384.0), px(78.0), px(39.0), px(12.0),
+        if dark { grey(235, 150) } else { grey(255, 232) },
+    );
+
+    if full {
+        // Crumpled white sheet, left
+        g.fill_poly(&[(px(92.0), px(112.0)), (px(130.0), px(70.0)), (px(108.0), px(38.0)), (px(152.0), px(24.0)), (px(188.0), px(34.0)), (px(212.0), px(66.0)), (px(204.0), px(124.0)), (px(140.0), px(128.0))], 0xFFD9D9D9);
+        g.fill_poly(&[(px(108.0), px(38.0)), (px(152.0), px(24.0)), (px(160.0), px(62.0)), (px(130.0), px(70.0))], 0xFFF4F4F4);
+        g.fill_poly(&[(px(160.0), px(62.0)), (px(188.0), px(34.0)), (px(212.0), px(66.0)), (px(182.0), px(88.0))], 0xFFBDBDBD);
+        // Yellow wad
+        g.fill_poly(&[(px(188.0), px(126.0)), (px(198.0), px(74.0)), (px(226.0), px(62.0)), (px(238.0), px(78.0)), (px(262.0), px(70.0)), (px(274.0), px(126.0))], 0xFFF2D23A);
+        g.fill_poly(&[(px(238.0), px(78.0)), (px(262.0), px(70.0)), (px(252.0), px(104.0))], 0xFFFBE875);
+        // Colorful print
+        g.fill_poly(&[(px(246.0), px(82.0)), (px(284.0), px(28.0)), (px(380.0), px(62.0)), (px(362.0), px(128.0)), (px(258.0), px(128.0))], 0xFFD746BE);
+        // Blue wad, right
+        g.fill_poly(&[(px(352.0), px(126.0)), (px(376.0), px(74.0)), (px(404.0), px(66.0)), (px(410.0), px(40.0)), (px(434.0), px(50.0)), (px(428.0), px(72.0)), (px(446.0), px(92.0)), (px(414.0), px(126.0))], 0xFF3FA9E0);
+    }
+
+    // Tapered frosted glass body with rounded bottom corners
+    let body = [
+        (px(64.0), px(83.0)),
+        (px(448.0), px(83.0)),
+        (px(410.0), px(432.0)),
+        (px(396.0), px(458.0)),
+        (px(376.0), px(470.0)),
+        (px(354.0), px(474.0)),
+        (px(158.0), px(474.0)),
+        (px(136.0), px(470.0)),
+        (px(116.0), px(458.0)),
+        (px(102.0), px(432.0)),
+    ];
+    let wall_top = if dark { grey(if full { 205 } else { 225 }, 104) } else { grey(if full { 215 } else { 240 }, 176) };
+    let wall_bot = if dark { grey(235, 92) } else { grey(250, 224) };
+    g.fill_poly(&body, wall_top);
+    // Smooth lower frosted thickening + base band
+    let lower = [
+        (px(86.0), px(280.0)),
+        (px(426.0), px(280.0)),
+        (px(410.0), px(432.0)),
+        (px(396.0), px(458.0)),
+        (px(376.0), px(470.0)),
+        (px(354.0), px(474.0)),
+        (px(158.0), px(474.0)),
+        (px(136.0), px(470.0)),
+        (px(116.0), px(458.0)),
+        (px(102.0), px(432.0)),
+    ];
+    g.fill_poly(&lower, wall_bot & 0x60FFFFFF);
+    let foot = [
+        (px(104.0), px(434.0)),
+        (px(408.0), px(434.0)),
+        (px(396.0), px(458.0)),
+        (px(376.0), px(470.0)),
+        (px(354.0), px(474.0)),
+        (px(158.0), px(474.0)),
+        (px(136.0), px(470.0)),
+        (px(116.0), px(458.0)),
+    ];
+    g.fill_poly(&foot, if dark { grey(34, 255) } else { grey(110, 255) });
+
+    // Soft glass edge sheen along left and right curves (NO hard vertical ribs!)
+    g.line(px(82.0), px(106.0), px(120.0), px(428.0), px(24.0), if dark { grey(46, 255) } else { grey(90, 255) });
+    g.line(px(430.0), px(106.0), px(392.0), px(428.0), px(20.0), if dark { grey(34, 255) } else { grey(70, 255) });
+    g.polyline(&[body[0], body[1], body[2], body[3], body[4], body[5], body[6], body[7], body[8], body[9], body[0]], px(4.5), if dark { grey(95, 215) } else { grey(235, 214) });
+
+    // Front lip of the rim over the paper and wall (with subtle shade beneath)
+    g.arc(px(126.0), px(92.0), px(39.0), 90.0, 90.0, px(7.0), grey(if dark { 90 } else { 55 }, 0));
+    g.arc(px(386.0), px(92.0), px(39.0), 0.0, 90.0, px(7.0), grey(if dark { 90 } else { 55 }, 0));
+    g.line(px(126.0), px(131.0), px(386.0), px(131.0), px(7.0), grey(if dark { 90 } else { 55 }, 0));
+
+    let lip_col = if dark { grey(250, 176) } else { grey(255, 238) };
+    g.arc(px(126.0), px(83.0), px(39.0), 90.0, 90.0, px(13.0), lip_col);
+    g.arc(px(386.0), px(83.0), px(39.0), 0.0, 90.0, px(13.0), lip_col);
+    g.line(px(126.0), px(122.0), px(386.0), px(122.0), px(13.0), lip_col);
+
+    Some(g.to_pixels())
+}
+
+/// Live CPU bar-graph dock tile (matches C# screenshot: CPU %, vertical bar histogram).
+pub fn cpu_tile(cpu: f32, hist: &[u8; 24]) -> Option<Pixels> {
+    let mut g = crate::gfx::Gfx::new(256, 256)?;
+    g.clear(0);
+    g.fill_round_grad(12.0, 12.0, 232.0, 232.0, 54.0, 0xFF1F2128, 0xFF121318);
+    g.stroke_round(13.0, 13.0, 230.0, 230.0, 53.0, 2.0, 0x30FFFFFF);
+    g.text("CPU", 32.0, 28.0, 80.0, 34.0, 28.0, true, 0, true, false, 0xCCFFFFFF);
+    g.text(&format!("{:.0}%", cpu), 116.0, 28.0, 108.0, 34.0, 28.0, true, 2, true, false, 0xFFFFFFFF);
+    for (i, &v) in hist.iter().enumerate() {
+        let bx = 30.0 + i as f32 * 8.2;
+        let bh = ((v as f32 / 100.0) * 124.0).max(8.0);
+        g.fill_round(bx, 86.0, 5.2, 124.0, 2.6, 0x26FFFFFF);
+        let col = if v > 70 { 0xFFFF453A } else { 0xFF0A84FF };
+        g.fill_round(bx, 210.0 - bh, 5.2, bh, 2.6, col);
+    }
+    Some(g.to_pixels())
+}
+
+/// Screenshot quick-action dock tile (indigo/purple squircle with corner viewfinder brackets + center dot, matches C#).
+pub fn screenshot_tile() -> Option<Pixels> {
+    let mut g = crate::gfx::Gfx::new(256, 256)?;
+    g.clear(0);
+    g.fill_round_grad(12.0, 12.0, 232.0, 232.0, 54.0, 0xFF5E5CE6, 0xFF3E3DC2);
+    g.stroke_round(13.0, 13.0, 230.0, 230.0, 53.0, 2.0, 0x38FFFFFF);
+    let (l, t, r, b, len, w) = (64.0, 64.0, 192.0, 192.0, 34.0, 14.0);
+    g.polyline(&[(l, t + len), (l, t), (l + len, t)], w, 0xFFFFFFFF);
+    g.polyline(&[(r - len, t), (r, t), (r, t + len)], w, 0xFFFFFFFF);
+    g.polyline(&[(l, b - len), (l, b), (l + len, b)], w, 0xFFFFFFFF);
+    g.polyline(&[(r - len, b), (r, b), (r, b - len)], w, 0xFFFFFFFF);
+    g.fill_circle(128.0, 128.0, 22.0, 0xFFFFFFFF);
+    Some(g.to_pixels())
+}
+
+/// Selection/Record quick-action dock tile (bright blue squircle with dashed marquee + plus, matches C#).
+pub fn record_tile() -> Option<Pixels> {
+    let mut g = crate::gfx::Gfx::new(256, 256)?;
+    g.clear(0);
+    g.fill_round_grad(12.0, 12.0, 232.0, 232.0, 54.0, 0xFF1A91FF, 0xFF0064E0);
+    g.stroke_round(13.0, 13.0, 230.0, 230.0, 53.0, 2.0, 0x38FFFFFF);
+    // Dashed square border
+    for i in 0..4 {
+        let off = 58.0 + i as f32 * 30.0;
+        g.line(off, 58.0, off + 16.0, 58.0, 10.0, 0xFFFFFFFF);
+        g.line(58.0, off, 58.0, off + 16.0, 10.0, 0xFFFFFFFF);
+    }
+    g.line(58.0, 178.0, 96.0, 178.0, 10.0, 0xFFFFFFFF);
+    g.line(178.0, 58.0, 178.0, 96.0, 10.0, 0xFFFFFFFF);
+    // Plus sign bottom-right
+    g.line(156.0, 128.0, 156.0, 196.0, 13.0, 0xFFFFFFFF);
+    g.line(122.0, 162.0, 190.0, 162.0, 13.0, 0xFFFFFFFF);
+    Some(g.to_pixels())
 }
 
 /// Windows-logo style Start icon (4 panes on a blue squircle), drawn once.

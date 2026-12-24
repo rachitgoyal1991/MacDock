@@ -47,7 +47,7 @@ namespace MacDock
                 g.ScaleTransform(us, us);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Typography.Prepare(g);
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 draw(g);
             }
             return s;

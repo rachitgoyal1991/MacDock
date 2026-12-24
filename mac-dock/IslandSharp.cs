@@ -1,6 +1,5 @@
-// The Island's small symbols as sharp as the digits beside them: each is drawn at screen pixels, its soft edges are
-// tightened (text gets this from hinting, shapes don't) and the result is copied across one to one. Large symbols are
-// crisp already and are drawn straight.
+// The Island's small symbols: each is drawn at screen pixels with smooth anti-aliased edges and copied across one to one.
+// Large symbols are drawn straight.
 
 using System;
 using System.Drawing;
@@ -37,7 +36,7 @@ namespace MacDock
                 var bytes = new byte[data.Stride * side];
                 Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
                 for (int i = 3; i < bytes.Length; i += 4)
-                    bytes[i] = (byte)(Math.Max(0, Math.Min(255, (bytes[i] - 128) * 17 / 10 + 136)) * c.A / 255);
+                    bytes[i] = (byte)(bytes[i] * c.A / 255); // soft anti-aliased edges, as on macOS (the old 1.7x alpha contrast made them jagged)
                 Marshal.Copy(bytes, 0, data.Scan0, bytes.Length);
                 bmp.UnlockBits(data);
                 GraphicsState state = g.Save();

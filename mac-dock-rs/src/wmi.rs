@@ -77,3 +77,16 @@ pub fn set_brightness(percent: i32) -> bool {
         svc.ExecMethod(&path, &BSTR::from("WmiSetBrightness"), WBEM_GENERIC_FLAG_TYPE(0), None, &args, None, None).is_ok()
     }
 }
+
+/// CPU thermal zone temperature in Celsius via WMI, or None if unavailable / denied.
+pub fn cpu_temp_c() -> Option<i32> {
+    let svc = services()?;
+    let o = first(&svc, "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")?;
+    unsafe {
+        let mut v = VARIANT::default();
+        o.Get(w!("CurrentTemperature"), 0, &mut v, None, None).ok()?;
+        let tenths_k = u32::try_from(&v).ok().or_else(|| i32::try_from(&v).ok().map(|x| x as u32))?;
+        let c = ((tenths_k as f32 / 10.0) - 273.15).round() as i32;
+        (10..=120).contains(&c).then_some(c)
+    }
+}

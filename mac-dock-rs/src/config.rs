@@ -77,7 +77,7 @@ impl Config {
         }
         let (mut section, mut pending) = (0u8, false);
         for raw in text.lines() {
-            let line = raw.trim();
+            let line = raw.trim().trim_start_matches('\u{feff}');
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
@@ -102,8 +102,12 @@ impl Config {
                 } else if let Some(v) = rest("icons") {
                     self.s.icons_on = !is_off(&v);
                 } else if let Some(v) = rest("theme") {
-                    self.s.dark = v != "light";
-                } else if let Some(v) = rest("menubar") {
+                    self.s.dark = match v.as_str() {
+                        "light" => false,
+                        // Match C# smoked dark glass baseline when @theme system is active.
+                        "system" | _ => true,
+                    };
+                } else if let Some(v) = rest("menubar").or_else(|| rest("bar-show")) {
                     self.s.bar_show = !is_off(&v);
                 } else if let Some(v) = rest("island") {
                     self.s.island_on = !is_off(&v);
@@ -168,7 +172,7 @@ impl Config {
     /// Write or replace an `@key value` line in dock.txt.
     pub fn set_option(&self, key: &str, val: &str) {
         let p = self.path("dock.txt");
-        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        let text = std::fs::read_to_string(&p).unwrap_or_default().trim_start_matches('\u{feff}').to_string();
         let mut out: Vec<String> = Vec::new();
         let mut done = false;
         let pre = format!("@{}", key);
@@ -191,7 +195,7 @@ impl Config {
     }
     fn rewrite_pins(&self, f: impl FnOnce(&mut Vec<String>)) {
         let p = self.path("dock.txt");
-        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        let text = std::fs::read_to_string(&p).unwrap_or_default().trim_start_matches('\u{feff}').to_string();
         let mut lines: Vec<String> = text.lines().map(|s| s.to_string()).collect();
         f(&mut lines);
         let _ = std::fs::write(&p, lines.join("\r\n") + "\r\n");
@@ -278,6 +282,11 @@ impl Config {
     pub fn set_ob(&self, key: &str, v: bool) {
         self.set_option(key, if v { "on" } else { "off" });
     }
+    pub fn bar_hidden(&self, key: &str) -> bool {
+        let Some(v) = self.get_opt("bar-hidden") else { return false };
+        let k = key.trim().to_lowercase();
+        v.split(',').any(|p| p.trim().eq_ignore_ascii_case(&k))
+    }
 }
 
 impl Config {
@@ -337,5 +346,119 @@ impl Config {
         }
         let body: Vec<String> = self.folder_colors.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
         let _ = std::fs::write(self.path("foldercolors.txt"), body.join("\r\n"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_off_variants() {
+        assert!(is_off("off"));
+        assert!(is_off(" false "));
+        assert!(is_off("no"));
+        assert!(!is_off("on"));
+        assert!(!is_off("true"));
+        assert!(!is_off(""));
+    }
+
+    #[test]
+    fn parse_shared_dock_txt_options() {
+        let dir = std::env::temp_dir().join(format!("macdock-cfg-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let sample = "\
+\u{feff}@hide-taskbar on
+@bar-show off
+@original-icons off
+@stats-cpu off
+@stats-ram off
+@gpu-render off
+@theme light
+@island on
+@reduce-motion on
+Explorer | explorer.exe
+===
+---
+Downloads | C:\\Users\\test\\Downloads
+";
+        std::fs::write(dir.join("dock.txt"), sample).unwrap();
+        let mut c = Config {
+            dir: dir.clone(),
+            entries: vec![],
+            s: Settings::default(),
+            names: HashMap::new(),
+            iconmap: HashMap::new(),
+            choice: HashMap::new(),
+            folder_colors: HashMap::new(),
+            opts: Default::default(),
+        };
+        c.reload();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(c.s.hide_taskbar);
+        assert!(!c.s.bar_show);
+        assert!(!c.s.dark);
+        assert!(c.s.island_on);
+        assert!(c.s.reduce_motion);
+        assert!(!c.ob("original-icons", true));
+        assert!(!c.ob("stats-cpu", true));
+        assert!(!c.ob("stats-ram", true));
+        assert!(!c.ob("gpu-render", true));
+        assert_eq!(c.entries.len(), 2);
+        assert_eq!(c.entries[0].section, 0);
+        assert_eq!(c.entries[0].label.as_deref(), Some("Explorer"));
+        assert_eq!(c.entries[1].section, 2);
+        assert_eq!(c.entries[1].label.as_deref(), Some("Downloads"));
+    }
+
+    #[test]
+    fn strips_mid_file_utf8_bom_comments() {
+        let dir = std::env::temp_dir().join(format!("macdock-bom-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let sample = "@login-task off\r\n\u{feff}# MacDock pins\r\n[start]\r\n";
+        std::fs::write(dir.join("dock.txt"), sample).unwrap();
+        let mut c = Config {
+            dir: dir.clone(),
+            entries: vec![],
+            s: Settings::default(),
+            names: HashMap::new(),
+            iconmap: HashMap::new(),
+            choice: HashMap::new(),
+            folder_colors: HashMap::new(),
+            opts: Default::default(),
+        };
+        c.reload();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(c.entries.len(), 1);
+        assert_eq!(c.entries[0].target, "[start]");
+    }
+
+    #[test]
+    fn parses_bar_hidden_list() {
+        let dir = std::env::temp_dir().join(format!("macdock-bh-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("dock.txt"), "@theme system\n@bar-hidden bell, sound, bluetooth, profile\n").unwrap();
+        let mut c = Config {
+            dir: dir.clone(),
+            entries: vec![],
+            s: Settings::default(),
+            names: HashMap::new(),
+            iconmap: HashMap::new(),
+            choice: HashMap::new(),
+            folder_colors: HashMap::new(),
+            opts: Default::default(),
+        };
+        c.reload();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(c.s.dark);
+        assert!(c.bar_hidden("bell"));
+        assert!(c.bar_hidden("SOUND"));
+        assert!(c.bar_hidden("bluetooth"));
+        assert!(c.bar_hidden("profile"));
+        assert!(!c.bar_hidden("wifi"));
+        assert!(!c.bar_hidden("clock"));
     }
 }

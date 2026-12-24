@@ -49,6 +49,7 @@ namespace MacDock
         IntPtr previous, picked;
 
         public static bool IsOpen { get { return current != null && !current.IsDisposed && !current.gone; } }
+        public static bool Live { get { return current != null && !current.IsDisposed; } } // also while closing
         public static bool ShowingOneApp { get { return IsOpen && current.appOnly; } }
         public static double Shown { get { return IsOpen ? current.prog : 0; } }
 

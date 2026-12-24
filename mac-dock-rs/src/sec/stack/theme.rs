@@ -1,11 +1,11 @@
 //! The island's design tokens (C# IslandTheme.cs), as ARGB. Sizes are design units (times the DPI factor).
-pub const PANEL: u32 = 0xFF000000;
+pub const PANEL: u32 = 0xEA1E1D22;
 pub const PILL_ACTIVE: u32 = 0x34FFFFFF;
 pub const CARD_TOP: u32 = 0x21FFFFFF;
 pub const CARD_BOTTOM: u32 = 0x1CFFFFFF;
 pub const BUTTON: u32 = 0x2CFFFFFF;
 pub const RIM: u32 = 0x10FFFFFF;
-pub const PANEL_RIM: u32 = 0x26FFFFFF;
+pub const PANEL_RIM: u32 = 0x38FFFFFF;
 pub const SHEET: u32 = 0xFF181818;
 pub const TEXT: u32 = 0xFFFFFFFF;
 pub const TEXT2: u32 = 0x96FFFFFF;
