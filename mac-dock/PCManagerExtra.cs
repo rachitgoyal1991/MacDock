@@ -290,14 +290,14 @@ namespace MacDock
         {
             if (Busy || picked.Count == 0) return;
             string text = string.Join(", ", picked.Select(j => j.Name + " (" + Size_(j.Bytes) + ")").ToArray()) + ".";
-            if (picked.Any(j => j.ToBin)) text += " Downloads older than 30 days go to the Recycle Bin.";
+            if (picked.Any(j => j.ToBin)) text += " Downloads older than 30 days go to the Recycle Bin; any too big for it stay where they are.";
             if (picked.Any(j => !j.ToBin && !j.Bin)) text += " Caches and temporary files are deleted for good.";
             if (picked.Any(j => j.Bin)) text += " The Recycle Bin is emptied: this can't be undone.";
             if (picked.Any(j => j.Ai)) text += " AI app leftovers do not go to the Recycle Bin and can't be restored. Chats, sign-ins, memory and models are kept.";
             if (picked.Any(j => j.YourCall)) text += " The Your call items are deleted for good too.";
             if (!Sure("Clean " + Size_(picked.Sum(j => j.Bytes)) + "?", text, "Clean")) return;
             // emptying the bin goes first, so what this run moves there stays recoverable
-            Start("Cleaning…", total => "Freed " + Size_(total) + ". Files in use were left.", picked.OrderByDescending(j => j.Bin).Select(CleanStep), () => Work(null, () => junk = Measured(junk)));
+            Start("Cleaning…", total => "Freed " + Size_(total) + (picked.Any(j => j.ToBin) ? ". Files in use or too big for the Recycle Bin were left." : ". Files in use were left."), picked.OrderByDescending(j => j.Bin).Select(CleanStep), () => Work(null, () => junk = Measured(junk)));
         }
 
         // ---------- Debloater ----------

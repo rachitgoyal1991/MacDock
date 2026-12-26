@@ -243,7 +243,7 @@ namespace MacDock
             var t = new Thread(() =>
             {
                 Thread.Sleep(600); // the player lets go of the file
-                RecycleBin.Delete(new[] { doomed }, Cursor.Position);
+                RecycleBin.Delete(doomed);
             }) { IsBackground = true };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();

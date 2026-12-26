@@ -200,26 +200,41 @@ namespace MacDock.Tests
         }
 
         [Test]
-        public static void RecycleBinFailureIsNotACancel()
+        public static void RecycleBinTakesOnlyWhatSurelyFits()
         {
-            Assert.Equal(RecycleBin.Sent.ForGood, RecycleBin.Outcome(0, false), "agreed to");
-            Assert.Equal(RecycleBin.Sent.Cancelled, RecycleBin.Outcome(1223, true), "the warning was cancelled");
-            Assert.Equal(RecycleBin.Sent.Cancelled, RecycleBin.Outcome(0, true), "stopped");
-            Assert.Equal(RecycleBin.Sent.Failed, RecycleBin.Outcome(0x20, false), "open in another app");
-            string file = System.IO.Path.GetTempFileName();
+            const long MB = 1048576;
+            Assert.True(RecycleBin.Room(0, 100), "an empty file");
+            Assert.True(RecycleBin.Room(90 * MB, 100), "under the limit");
+            Assert.True(!RecycleBin.Room(91 * MB, 100), "too close to it");
+            Assert.True(!RecycleBin.Room(60L * 1024 * MB, 35242), "60 GB in a bin of 35 GB");
+            Assert.True(RecycleBin.Room(20L * 1024 * MB, 35242), "20 GB in it");
+            Assert.True(!RecycleBin.Room(1, 0), "no room at all");
+            Assert.True(!RecycleBin.Room(-1, 100), "an unknown size");
+            Assert.True(!RecycleBin.Fits(@"\\no-such-server\share\file.txt"), "a network path");
+            Assert.True(!RecycleBin.Fits(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "no-such-" + System.Guid.NewGuid())), "nothing there");
+        }
+
+        [Test]
+        public static void RecycleBinNeverDeletesForGoodUnasked()
+        {
+            string file = System.IO.Path.GetTempFileName(); int asked = 0; bool answer = false;
+            System.Func<string[], bool> before = RecycleBin.Agree;
+            RecycleBin.Agree = p => { asked += p.Length; return answer; };
             try
             {
-                RecycleBin.Sent got; bool quiet;
                 using (System.IO.File.Open(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
-                { quiet = RecycleBin.Quiet(file); got = RecycleBin.Send(new[] { file }, System.Drawing.Point.Empty); }
-                Assert.True(!quiet, "not in the bin");
-                Assert.Equal(RecycleBin.Sent.Failed, got, "a locked file");
-                Assert.True(System.IO.File.Exists(file), "and it is still there");
-                // A network path has no bin: clean-up must leave the file alone (skipped where this PC doesn't share its drive).
-                string net = @"\\localhost\" + file[0] + "$" + file.Substring(2);
-                if (System.IO.File.Exists(net)) { Assert.True(!RecycleBin.Quiet(net), "no bin there"); Assert.True(System.IO.File.Exists(file), "so it stays"); }
+                    Assert.True(!RecycleBin.Quiet(file), "a locked file is not in the bin");
+                Assert.True(System.IO.File.Exists(file), "it is still there");
+                Assert.Equal(RecycleBin.Sent.Failed, RecycleBin.Send(file + ".none"), "nothing there"); Assert.Equal(0, asked, "nor asked about");
+                string net = @"\\localhost\" + file[0] + "$" + file.Substring(2); // no bin there
+                if (!System.IO.File.Exists(net)) return; // this PC doesn't share its drive
+                Assert.True(!RecycleBin.Quiet(net), "clean-up leaves it"); Assert.Equal(0, asked, "without asking");
+                Assert.Equal(RecycleBin.Sent.Cancelled, RecycleBin.Send(net), "asked, and cancelled"); Assert.Equal(1, asked, "once");
+                Assert.True(System.IO.File.Exists(file), "so it stays");
+                answer = true;
+                Assert.Equal(RecycleBin.Sent.ForGood, RecycleBin.Send(net), "agreed to"); Assert.True(!System.IO.File.Exists(file), "and gone");
             }
-            finally { System.IO.File.Delete(file); }
+            finally { RecycleBin.Agree = before; System.IO.File.Delete(file); }
         }
 
         [Test]

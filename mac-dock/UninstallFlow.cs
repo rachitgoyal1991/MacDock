@@ -169,13 +169,20 @@ namespace MacDock
                 string live = Uninstaller.RunningFrom(folder);
                 if (live != null) return new Uninstaller.Result { Message = "Close " + live + " first: it is still running from that folder." };
                 if (NeedsAdmin(folder)) { elevated.Add("folder"); elevated.Add(folder); }
-                else if (Uninstaller.Recycle(folder)) done.Add("Moved to the Recycle Bin: " + folder);
-                else return new Uninstaller.Result { Message = "Windows could not move the whole folder (cancelled, or a file is in use or protected): " + folder };
+                else
+                {
+                    RecycleBin.Sent sent = Uninstaller.Recycle(folder);
+                    if (sent == RecycleBin.Sent.Cancelled) return new Uninstaller.Result { Message = "Cancelled. Nothing was removed." };
+                    if (!Uninstaller.Gone(sent)) return new Uninstaller.Result { Message = "Windows could not move the whole folder (a file may be in use or protected): " + folder };
+                    done.Add((sent == RecycleBin.Sent.Done ? "Moved to the Recycle Bin: " : "Deleted for good: ") + folder);
+                }
             }
             foreach (string s in shortcuts)
             {
                 if (!File.Exists(s)) continue;
-                if (!NeedsAdmin(s) && Uninstaller.Recycle(s)) { Uninstaller.PruneEmpty(s); done.Add("Removed shortcut: " + s); }
+                RecycleBin.Sent sent = NeedsAdmin(s) ? RecycleBin.Sent.Failed : Uninstaller.Recycle(s);
+                if (sent == RecycleBin.Sent.Cancelled) return new Uninstaller.Result { Message = string.Join("\n", done.Concat(new[] { "Cancelled. Still there: " + s })) }; // no second try as administrator
+                if (Uninstaller.Gone(sent)) { Uninstaller.PruneEmpty(s); done.Add("Removed shortcut: " + s); }
                 else { elevated.Add("file"); elevated.Add(s); }
             }
             if (entry != null)
@@ -218,7 +225,7 @@ namespace MacDock
                 using (Process p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, args) { UseShellExecute = true, Verb = "runas" }))
                 {
                     if (!p.WaitForExit(120000)) return "The administrator step did not finish.";
-                    return null;
+                    return p.ExitCode == 3 ? "Cancelled." : null;
                 }
             }
             catch (System.ComponentModel.Win32Exception ex) { return ex.NativeErrorCode == 1223 ? "The administrator prompt was declined." : ex.Message; }
@@ -236,12 +243,16 @@ namespace MacDock
                     if (args[i] == "file" && i + 1 < args.Length)
                     {
                         string f = Path.GetFullPath(args[i + 1]); i += 2;
-                        if (Uninstaller.IsShortcutFile(f) && Uninstaller.Recycle(f)) Uninstaller.PruneEmpty(f); else failed++;
+                        RecycleBin.Sent sent = Uninstaller.IsShortcutFile(f) ? Uninstaller.Recycle(f) : RecycleBin.Sent.Failed;
+                        if (sent == RecycleBin.Sent.Cancelled) return 3;
+                        if (Uninstaller.Gone(sent)) Uninstaller.PruneEmpty(f); else failed++;
                     }
                     else if (args[i] == "folder" && i + 1 < args.Length)
                     {
                         string d = Path.GetFullPath(args[i + 1]); i += 2;
-                        if (Uninstaller.FolderRefusal(d) != null || Uninstaller.RunningFrom(d) != null || !Uninstaller.Recycle(d)) failed++;
+                        RecycleBin.Sent sent = Uninstaller.FolderRefusal(d) != null || Uninstaller.RunningFrom(d) != null ? RecycleBin.Sent.Failed : Uninstaller.Recycle(d);
+                        if (sent == RecycleBin.Sent.Cancelled) return 3; // stops: nothing after it is removed either
+                        if (!Uninstaller.Gone(sent)) failed++;
                     }
                     else if (args[i] == "key" && i + 3 < args.Length)
                     {
@@ -261,7 +272,7 @@ namespace MacDock
             // A shortcut the uninstaller left pointing at nothing keeps the tile alive: clear the user's own ones.
             foreach (string s in p.Shortcuts)
                 if (File.Exists(s) && !NeedsAdmin(s) && p.Target != null && !File.Exists(p.Target) && s.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
-                { if (Uninstaller.Recycle(s)) Uninstaller.PruneEmpty(s); }
+                { if (Uninstaller.Gone(Uninstaller.Recycle(s))) Uninstaller.PruneEmpty(s); }
 
             bool shortcutOnly = p.Kind == Uninstaller.Kind.Portable && p.Target != null && File.Exists(p.Target);
             DockForm dock = DockForm.Instance;

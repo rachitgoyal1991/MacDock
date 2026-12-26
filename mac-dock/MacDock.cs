@@ -1243,6 +1243,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             refreshTimer.Tick += Perf.Tick("dock.refresh", () => { MinimizedDock.Track(); if (PopAnim.Busy) RebuildSoon(); else { quietRefresh = true; try { RebuildItems(); } finally { quietRefresh = false; } } }); // never mid-animation: it takes ~40 ms
             { var wtick = new Timer { Interval = 1000 }; wtick.Tick += Perf.Tick("dock.widgets", () => { try { if (!Widgets.AnyOn) return; var changed = new List<Item>(); Perf.Run("dock.widgets:tiles", () => Widgets.Tick(items, changed)); if (changed.Count > 0) Perf.Run("dock.widgets:redraw", () => RedrawTiles(changed)); } catch (Exception ex) { Program.Log(ex); } }); wtick.Start(); } // live widget tiles
             { var warm = new Timer { Interval = 4000 }; warm.Tick += (s, e) => { warm.Stop(); warm.Dispose(); Item fo = items.FirstOrDefault(x => x.Kind == Kind.Folder); if (fo != null) DownloadsFan.Warm(Environment.ExpandEnvironmentVariables(fo.Target)); }; warm.Start(); } // first folder click opens without a cold start
+            RecycleBin.Start();
             CaptureCleanup.Start(); // auto delete of old captures
             Saver.Start(); // screensaver idle check
 #if SELFTEST
@@ -3974,10 +3975,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 if (target.Kind == Kind.Trash)
                 {
                     // In the background: neither the drag source (Explorer) nor the Dock waits for it, or for the question it may ask.
-                    Point at = new Point(e.X, e.Y);
                     System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                     {
-                        RecycleBin.Delete(dropped, at);
+                        RecycleBin.Delete(dropped);
                         try { BeginInvoke((Action)RebuildItems); } catch (InvalidOperationException) { } // closed meanwhile
                     });
                     return;

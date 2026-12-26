@@ -603,7 +603,7 @@ namespace MacDock
                 MenuEntry.Item("Copy Path", null, () => { try { Clipboard.SetText(path); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }),
                 MenuEntry.Sep(),
                 isDir ? MenuEntry.Item("Copy Name", null, () => { try { Clipboard.SetText(name); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }) : MenuEntry.Item("Send with LocalSend", null, () => LocalSendPopup.Open(new[] { path })),
-                MenuEntry.Item("Move to Recycle Bin", null, () => ThreadPool.QueueUserWorkItem(_ => RecycleBin.Delete(new[] { path }, at)))
+                MenuEntry.Item("Move to Recycle Bin", null, () => ThreadPool.QueueUserWorkItem(_ => RecycleBin.Delete(path)))
             };
             // Same frosted popup as the dock's own menu; it is shown after the fan, so it stacks above it.
             MenuPopup menu = null;
