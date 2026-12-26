@@ -1,5 +1,17 @@
 # Changelog
 
+## v3.6.0 (2026-12-27)
+### New
+- Folder grid: a folder in the Dock shown as a grid (right-click > View As > Grid) has everything in it and scrolls. Subfolders open in the same panel, with a button back.
+
+### Improved
+- Move to Recycle Bin asks before anything is deleted for good: files too big for the Recycle Bin, network folders and drives without one. This covers the Dock's Recycle Bin, folders in the Dock, Quick Look, the capture card, PC Manager and the uninstaller.
+- Automatic clean-up leaves files the Recycle Bin can't take where they are.
+- Less waiting when a monitor is connected: MacDock no longer stops to ask the display driver for its modes.
+
+### Fixed
+- Cancelling in the uninstaller stops there, instead of asking for administrator rights.
+
 ## v3.5.3 (2026-12-25)
 ### Improved
 - Mac pointers redrawn in the style of macOS 26: a rounder arrow, a slimmer hand, resize triangles and a soft shadow. The beach ball spins.
