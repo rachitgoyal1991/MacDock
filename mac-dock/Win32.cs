@@ -351,7 +351,7 @@ namespace MacDock
                 foreach (System.Windows.Forms.Form f in new System.Collections.ArrayList(System.Windows.Forms.Application.OpenForms))
                 {
                     string n = f.GetType().Name;
-                    if (f.Visible && (n == "GlassPanel" || n == "MenuPopup" || n == "WindowPreview" || n == "DownloadsFan")) f.Hide();
+                    if (f.Visible && (n == "GlassPanel" || n == "MenuPopup" || n == "WindowPreview" || n == "DownloadsFan" || n == "FolderGrid")) f.Hide();
                 }
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }

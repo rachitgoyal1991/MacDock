@@ -235,7 +235,7 @@ namespace MacDock
 
         FanGpu gpu;
         readonly List<Node> nodes = new List<Node>();
-        SpriteVisual panelNode, moreNode, moreTip, emptyNode;
+        SpriteVisual moreNode, moreTip, emptyNode;
         CompositionSurfaceBrush moreRest, moreBig;
         Ease moreEase;
         int gpuHover = -1; bool gpuClosing, gpuMoreHot, gpuBuilt;
@@ -372,33 +372,20 @@ namespace MacDock
         float SizeAt(double p, double h) { return (float)(IconSize * (0.35 + 0.65 * p) + IconSize * Grow * h); }
         Vector3 IconAt(Node n, int i, double p) { return new Vector3(CentreAt(i, p) - n.Half, 0); }
         float IconScale(Node n, double p, double h) { return (float)(n.IsThumb ? 1 + Grow * h : SizeAt(p, h) / IconSize); }
-        Vector3 LabelAt(int i, double p, double h, LabelSprite s) // s: null in the grid; looked up once per animation, not per key frame
+        Vector3 LabelAt(int i, double p, double h, LabelSprite s) // s: looked up once per animation, not per key frame
         {
             Vector2 c = CentreAt(i, p); float sz = SizeAt(p, h);
-            if (style == "grid") return new Vector3(c.X - S(48), c.Y + sz / 2 + S(3), 0);
             float left = c.X - sz / 2, top = c.Y - sz / 2;
             return new Vector3((float)Math.Round(left - S(14) + s.X), (float)Math.Round(top + (sz - LabelH) / 2 - LabelLift(i) + LabelH / 2 + s.Y), 0);
         }
-        LabelSprite Pill(int i, bool hot) { return style == "grid" ? null : Sprite(items[i], hot); }
-        float LabelAlpha(double p) { double from = style == "grid" ? 0.5 : 0.55; return (float)Math.Max(0, Math.Min(1, (p - from) / (1 - from))); }
+        LabelSprite Pill(int i, bool hot) { return Sprite(items[i], hot); }
+        static float LabelAlpha(double p) { return (float)Math.Max(0, Math.Min(1, (p - 0.55) / 0.45)); }
         static float FadeIn(double p) { return (float)Math.Min(1, p * 1.6); }
 
         SpriteVisual Label(Node n, int i, bool hot)
         {
-            FanItem it = items[i];
-            if (style != "grid")
-            {
-                LabelSprite s = Sprite(it, hot);
-                return Sprite2D(n.Group, gpu.Upload(s.Pix.Bitmap), s.Pix.Width, s.Pix.Height);
-            }
-            return Sprite2D(n.Group, Picture(S(96), S(20), g =>
-            {
-                g.PixelOffsetMode = PixelOffsetMode.Default;
-                var lr = new Rectangle(0, 0, S(96), S(20));
-                if (hot) using (GraphicsPath gp = Layered.RoundedRect(lr, S(6))) using (var hb = new SolidBrush(Color.FromArgb(150, 10, 110, 230))) g.FillPath(hb, gp);
-                using (var gf = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                using (var tb = new SolidBrush(Color.FromArgb(250, 250, 252))) g.DrawStringAA(it.Name, font, tb, lr, gf);
-            }), S(96), S(20));
+            LabelSprite s = Sprite(items[i], hot);
+            return Sprite2D(n.Group, gpu.Upload(s.Pix.Bitmap), s.Pix.Width, s.Pix.Height);
         }
 
         CompositionSurfaceBrush ArrowButton(bool hot, int px)
@@ -432,20 +419,8 @@ namespace MacDock
         void BuildScene()
         {
             gpu.Root.Children.RemoveAll();
-            nodes.Clear(); panelNode = moreNode = moreTip = emptyNode = null; gpuHover = -1; gpuMoreHot = false; moreEase = new Ease();
+            nodes.Clear(); moreNode = moreTip = emptyNode = null; gpuHover = -1; gpuMoreHot = false; moreEase = new Ease();
             ContainerVisual root = gpu.Root;
-            if (style == "grid" && items.Count > 0)
-            {
-                panelNode = Sprite2D(root, Picture(panel.Width + S(2), panel.Height + S(2), g =>
-                {
-                    g.PixelOffsetMode = PixelOffsetMode.Default;
-                    using (GraphicsPath gp = Layered.RoundedRect(new RectangleF(0, 0, panel.Width, panel.Height), S(18)))
-                    {
-                        using (var b = new SolidBrush(Color.FromArgb(250, 28, 28, 34))) g.FillPath(b, gp);
-                        using (var pen = new Pen(Color.FromArgb(85, 255, 255, 255), us)) g.DrawPath(pen, gp);
-                    }
-                }), panel.Width + S(2), panel.Height + S(2));
-            }
             for (int i = 0; i < items.Count; i++) nodes.Add(new Node { Group = gpu.Compositor.CreateContainerVisual() });
             for (int i = items.Count - 1; i >= 0; i--) root.Children.InsertAtTop(nodes[i].Group); // near ones overlap far ones
             for (int i = 0; i < items.Count; i++)
@@ -479,12 +454,6 @@ namespace MacDock
 
         void Fly(bool closing)
         {
-            if (panelNode != null)
-            {
-                // The panel grows out of the dock icon.
-                Play(panelNode, 0, closing, p => { float k = (float)(0.2 + 0.8 * p); return new Vector3(origin.X + (panel.Left - origin.X) * k, panel.Bottom - panel.Height * k, 0); },
-                    p => (float)(0.2 + 0.8 * p), p => (float)(235 / 255.0 * Math.Min(1, p * 2)));
-            }
             for (int k = 0; k < nodes.Count; k++)
             {
                 Node n = nodes[k]; int i = k;
@@ -616,13 +585,11 @@ namespace MacDock
             using (Graphics g = surface.Begin())
             using (var b = new SolidBrush(Color.FromArgb(1, 0, 0, 0)))
             {
-                if (style == "grid" && items.Count > 0) g.FillRectangle(b, panel);
                 for (int i = 0; i < items.Count; i++)
                 {
                     Rectangle r = items[i].Rect;
                     if (i == hover) r.Inflate((int)(IconSize * Grow / 2), (int)(IconSize * Grow / 2));
                     g.FillRectangle(b, r);
-                    if (style == "grid") continue;
                     int lw = LabelWidth(items[i]);
                     var lr = new Rectangle(r.Left - lw - S(14), r.Top + (r.Height - LabelH) / 2 - LabelLift(i), lw, LabelH);
                     GraphicsState st = g.Save();

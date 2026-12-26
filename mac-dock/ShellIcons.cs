@@ -198,6 +198,8 @@ namespace MacDock
             return bmp;
         }
 
+        // The picture or video frame itself, or null. LoadThumb gives the file's icon instead when Windows is set to "Always show icons, never thumbnails".
+        public static Bitmap LoadPicture(string path, int size) { return LoadFlags(path, size, 1 | 8); } // SIIGBF_THUMBNAILONLY
         public static Bitmap LoadThumb(string path, int size) { return LoadFlags(path, size, 1); } // SIIGBF_BIGGERSIZEOK: the shell's cached thumbnail, decoded outside GDI+
         static Bitmap LoadFlags(string parsingName, int size, int flags)
         {

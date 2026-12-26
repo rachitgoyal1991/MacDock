@@ -178,7 +178,8 @@ namespace MacDock
 #if SELFTEST
             if (AppPaths.TestProfile != null && args.Length == 4 && args[2] == "--pcmanager-shot") { Environment.ExitCode = PCManagerApp.Shot(args[3]); return; }
             if (AppPaths.TestProfile != null && args.Length == 4 && args[2] == "--launchpad-shot") { Environment.ExitCode = MissionControl.Shot(args[3]); return; }
-            if (AppPaths.TestProfile != null) { Environment.ExitCode = WidgetTest.Run(); return; } // widgets alone, on their own files
+            { int gt = Array.IndexOf(args, "--grid-test"); if (gt >= 0) { Environment.ExitCode = FolderGrid.Test(args[gt + 1], int.Parse(args[gt + 2]), args[gt + 3], args.Length > gt + 4 ? int.Parse(args[gt + 4]) / 100f : 0); return; } }
+            if (AppPaths.TestProfile != null && !args.Contains("--fan-bench")) { Environment.ExitCode = WidgetTest.Run(); return; } // widgets alone, on their own files
 #endif
 
             // "MacDock.exe --shortcut" (Install.bat): the Start Menu shortcut, so the script needs no PowerShell.
@@ -1636,7 +1637,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                         using (var hb = new Pen(Color.FromArgb(190, 255, 255, 255), 2f))
                         { g.FillPath(hf, hp); g.DrawPath(hb, hp); }
                     }
-                    if (it.Kind == Kind.Folder && preview is DownloadsFan && previewItem != null && previewItem.Key == it.Key) DrawFanTile(g, it, ((DownloadsFan)preview).Presence);
+                    if (it.Kind == Kind.Folder && preview is FolderPopup && previewItem != null && previewItem.Key == it.Key) DrawFanTile(g, it, ((FolderPopup)preview).Presence);
                     else { DrawIcon(g, it, it.Rect); DrawBadge(g, it.Badge, it.Rect); }
                     if (it.Handles.Count > 0 && it.Kind != Kind.Minimized) // running indicator, like the macOS dot
                         g.FillEllipse(dot, it.Rect.Left + it.Rect.Width / 2 - Px(2), pillRect.Bottom - Px(6), Px(4), Px(4));
@@ -2037,7 +2038,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                 if (StepBounce(it, dt)) busy = true;
             }
             if (dragItem != null || smoothBusy) busy = true; // follow the cursor every frame
-            if (preview is DownloadsFan) busy = true; // the folder tile fades and bobs with the fan
+            if (preview is FolderPopup) busy = true; // the folder tile fades and bobs with the fan
 
             double hideTarget = away ? 1 : 0;
             if (!hideSpring.IsSettled(hideTarget, 0.003))
@@ -2059,7 +2060,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             int oldHover = hoverIndex;
             bool hoverChanged = hover != hoverIndex;
             hoverIndex = hover;
-            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) DownloadsFan.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target), FanScale(items[hover])); }
+            if (hoverChanged) { hoverMute = null; hoverSince = DateTime.UtcNow; if (hover >= 0 && hover < items.Count && items[hover].Kind == Kind.Folder) FolderPopup.Prefetch(Environment.ExpandEnvironmentVariables(items[hover].Target), FanScale(items[hover])); }
             // Moving straight from one icon to the next swaps the popup at once (no dwell, no gap); the old one closes
             // in the same tick the new one opens, so nothing flashes in between.
             if (dropIndex >= 0 && dropIndex < items.Count && popup == null && dragItem == null)
@@ -2071,7 +2072,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     ShowPreview(di);
             }
             else if (dropIndex >= 0) { }
-            else if (hover >= 0 && preview != null && (previewItem == null || previewItem.Key != items[hover].Key) && !(preview is DownloadsFan && ((DownloadsFan)preview).Pinned) && !(preview is AppFolderPopup) && !PinnedPreview && popup == null && dragItem == null)
+            else if (hover >= 0 && preview != null && (previewItem == null || previewItem.Key != items[hover].Key) && !(preview is FolderPopup && ((FolderPopup)preview).Pinned) && !(preview is AppFolderPopup) && !PinnedPreview && popup == null && dragItem == null)
             {
                 var old = preview as WindowPreview;
                 if (old == null) { preview.Close(); if (HoverOpens(items[hover])) ShowPreview(items[hover]); }
@@ -2736,7 +2737,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             LayoutItems();
             // Warm the fan caches (its folder stamp check is disk I/O). After the layout: a fan's scale depends on where its icon is.
             var fans = list.Where(fi => fi.Kind == Kind.Folder).Select(fi => new KeyValuePair<string, float>(Environment.ExpandEnvironmentVariables(fi.Target), FanScale(fi))).ToList();
-            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (var f in fans) try { DownloadsFan.Prefetch(f.Key, f.Value); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } });
+            if (fans.Count > 0) System.Threading.ThreadPool.QueueUserWorkItem(_ => { foreach (var f in fans) try { FolderPopup.Prefetch(f.Key, f.Value); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } });
 
             // Icons that stay glide from where they were to their new slot when an app opens or closes.
             bool slid = false;
@@ -3176,8 +3177,8 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             if (it.Kind == Kind.Folder)
             {
                 Item dt = it;
-                DownloadsFan fan = null;
-                Program.Mark = "ShowPreview:new-fan"; fan = new DownloadsFan(Environment.ExpandEnvironmentVariables(it.Target), PointToScreen(new Point((int)(it.Rect.Left + it.Rect.Width / 2), CardAnchorY(it))), sp =>
+                FolderPopup fan = null;
+                Program.Mark = "ShowPreview:new-fan"; fan = FolderPopup.For(Environment.ExpandEnvironmentVariables(it.Target), PointToScreen(new Point((int)(it.Rect.Left + it.Rect.Width / 2), CardAnchorY(it))), sp =>
                 {
                     // The whole column from the icon down to the screen edge counts, so resting on the icon never closes the fan.
                     Item cur = items.FirstOrDefault(x => x.Key == dt.Key) ?? dt; Rectangle r = RectangleToScreen(Rectangle.Round(cur.Rect));
@@ -3187,7 +3188,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 }, () => { if (preview == fan) { preview = null; lastPreviewClose = DateTime.UtcNow; } });
                 preview = fan;
                 previewItem = it;
-                Program.Mark = "ShowPreview:fan.Show"; fan.Show(); Program.Mark = "ShowPreview:fan-shown";
+                Program.Mark = "ShowPreview:fan.Show"; fan.Reveal(); Program.Mark = "ShowPreview:fan-shown";
                 return;
             }
             if (it.Kind == Kind.Minimized || !SetCfg.GetBool("window-previews", true)) return; // hover previews can be switched off in Settings > Dock
@@ -3248,9 +3249,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             if (it.Kind == Kind.Folder)
             {
                 // Clicking a folder stack opens its fan (or folds it back when it is already open); "Open in Explorer" sits at the fan's top.
-                bool wasOpen = preview is DownloadsFan && previewItem != null && previewItem.Key == it.Key;
+                bool wasOpen = preview is FolderPopup && previewItem != null && previewItem.Key == it.Key;
                 Program.Mark = "Activate:closing-preview"; if (preview != null) preview.Close(); Program.Mark = "Activate:preview-closed";
-                if (!wasOpen) { ShowPreview(it); if (preview is DownloadsFan) ((DownloadsFan)preview).Pinned = true; }
+                if (!wasOpen) { ShowPreview(it); if (preview is FolderPopup) ((FolderPopup)preview).Pinned = true; }
                 return;
             }
             // The Settings gear is MacDock Settings: it opens the window, minimizes it when in front, else brings it back.

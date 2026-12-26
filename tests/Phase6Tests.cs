@@ -156,5 +156,114 @@ namespace MacDock.Tests
             Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(228, 100), pivot, true, 150, 28, 14, 17, 0), "straight left of the icon, below the name");
             Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(140, 50), pivot, true, 150, 28, 14, 17, 0), "past its far end");
         }
+
+        [Test]
+        public static void FolderGridFitsItsItems()
+        {
+            int cols, view;
+            FolderGrid.Fit(2, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(3, cols, "a few items: a small panel"); Assert.Equal(112, view, "one row");
+            FolderGrid.Fit(12, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(5, cols, "a dozen"); Assert.Equal(3 * 112, view, "all rows in view");
+            FolderGrid.Fit(5000, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(7, cols, "a large folder"); Assert.Equal(492, view, "part of the next row shows that it scrolls");
+            FolderGrid.Fit(5000, 420, 300, 104, 112, out cols, out view);
+            Assert.Equal(4, cols, "a narrow screen"); Assert.Equal(300, view, "a low screen");
+        }
+
+        [Test]
+        public static void FolderGridReadsEverythingNewestFirst()
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "macdock-grid-" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir, "sub"));
+            try
+            {
+                for (int i = 0; i < 25; i++)
+                {
+                    string f = System.IO.Path.Combine(dir, "f" + i + ".txt"); System.IO.File.WriteAllText(f, "x");
+                    System.IO.File.SetLastWriteTimeUtc(f, new System.DateTime(2090, 1, 1).AddDays(i));
+                }
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "half.crdownload"), "x");
+                string hid = System.IO.Path.Combine(dir, "hidden.txt"); System.IO.File.WriteAllText(hid, "x"); System.IO.File.SetAttributes(hid, System.IO.FileAttributes.Hidden);
+                var list = FolderGrid.Read(dir, null);
+                Assert.Equal(26, list.Count, "every file and folder, no hidden or unfinished ones");
+                Assert.Equal("f24.txt", list[0].Name, "newest first");
+                Assert.True(list[25].IsDir, "the folder is the oldest");
+                Assert.True(object.ReferenceEquals(list, FolderGrid.Read(dir, list)), "nothing changed: the same list");
+                System.IO.File.Delete(System.IO.Path.Combine(dir, "f3.txt"));
+                var next = FolderGrid.Read(dir, list);
+                Assert.Equal(25, next.Count, "one deleted");
+                Assert.True(object.ReferenceEquals(list[0], next[0]), "the others keep their pictures");
+                Assert.True(FolderGrid.Read(System.IO.Path.Combine(dir, "missing"), null) == null, "a folder that can't be read");
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public static void RecycleBinFailureIsNotACancel()
+        {
+            Assert.Equal(CaptureCleanup.Sent.Done, CaptureCleanup.Outcome(0, false), "moved");
+            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(1223, true), "the warning was cancelled");
+            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(0, true), "stopped");
+            Assert.Equal(CaptureCleanup.Sent.Failed, CaptureCleanup.Outcome(0x20, false), "open in another app");
+            string file = System.IO.Path.GetTempFileName();
+            try
+            {
+                var got = CaptureCleanup.Sent.Done;
+                using (System.IO.File.Open(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+                {
+                    var t = new System.Threading.Thread(() => got = CaptureCleanup.ToBin(file, System.Drawing.Point.Empty));
+                    t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join();
+                }
+                Assert.Equal(CaptureCleanup.Sent.Failed, got, "a locked file");
+                Assert.True(System.IO.File.Exists(file), "and it is still there");
+            }
+            finally { System.IO.File.Delete(file); }
+        }
+
+        [Test]
+        public static void FolderGridIgnoresTheRestOfADoubleClick()
+        {
+            Assert.True(FolderGrid.SameClick(180, 3, -2, 500, 6), "the second click of a double-click");
+            Assert.True(!FolderGrid.SameClick(180, 40, 0, 500, 6), "a quick click on something else");
+            Assert.True(!FolderGrid.SameClick(700, 0, 0, 500, 6), "a later click at the same spot");
+        }
+
+        [Test]
+        public static void FolderGridStaysWhenItShrinksFromThePointer()
+        {
+            var big = new System.Drawing.Rectangle(0, 0, 700, 500); var small = new System.Drawing.Rectangle(200, 350, 300, 150);
+            var held = big; var p = new System.Drawing.Point(100, 100);
+            Assert.True(FolderGrid.Near(big, false, ref held, p), "about to shrink");
+            Assert.True(FolderGrid.Near(small, true, ref held, p), "the pointer has not moved");
+            Assert.True(FolderGrid.Near(small, true, ref held, new System.Drawing.Point(180, 300)), "on its way to the panel");
+            Assert.True(FolderGrid.Near(small, true, ref held, new System.Drawing.Point(300, 400)), "on the panel");
+            Assert.True(!FolderGrid.Near(small, true, ref held, p), "and off it again: closes as usual");
+            held = big;
+            Assert.True(!FolderGrid.Near(small, true, ref held, new System.Drawing.Point(900, 100)), "moved away");
+            Assert.True(!FolderGrid.Near(small, true, ref held, p), "and does not come back by passing over the old place");
+        }
+
+        [Test]
+        public static void FolderGridNeverReadsOnlineOnlyFiles()
+        {
+            // The files don't exist, so an icon can only have come from the type.
+            var a = new FolderGrid.Entry { Path = @"C:\no such folder\one.exe", Name = "one.exe", Cloud = true };
+            var b = new FolderGrid.Entry { Path = @"C:\no such folder\two.exe", Name = "two.exe", Cloud = true };
+            var icon = FolderGrid.IconOf(a, 60);
+            Assert.True(!ShellIcons.IsBlank(icon), "an icon");
+            Assert.True(object.ReferenceEquals(icon, FolderGrid.IconOf(b, 60)), "the same one for every online-only .exe");
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "macdock-grid-" + System.Guid.NewGuid().ToString("N")), exe = System.IO.Path.Combine(dir, "tool.exe");
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                System.IO.File.WriteAllText(exe, "x"); System.IO.File.SetAttributes(exe, System.IO.FileAttributes.Offline);
+                var list = FolderGrid.Read(dir, null);
+                Assert.True(list[0].Cloud, "online-only");
+                System.IO.File.SetAttributes(exe, System.IO.FileAttributes.Normal);
+                Assert.True(!FolderGrid.Read(dir, list)[0].Cloud, "downloaded since: gets its own icon");
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
     }
 }
