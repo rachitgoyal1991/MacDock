@@ -220,7 +220,22 @@ namespace MacDock
         void Trash(PcFile f)
         {
             if (!Sure("Move to Recycle Bin?", Path.GetFileName(f.Path) + " (" + Size_(f.Size) + ")", "Move to Bin")) return;
-            Work("Moving…", () => RecycleBin.Delete(new[] { f.Path }), () => { if (!File.Exists(f.Path)) { large.Remove(f); junk = null; removed.Insert(0, DateTime.Now.ToString("HH:mm") + "  " + Path.GetFileName(f.Path) + "  ·  to Recycle Bin"); status = "Moved " + Size_(f.Size) + " to the Recycle Bin."; Animate(); } });
+            ToBin(f, () => { large.Remove(f); junk = null; });
+        }
+
+        // To the Recycle Bin; Windows asks first when it can only delete for good.
+        void ToBin(PcFile f, Action gone)
+        {
+            Point at = Cursor.Position; var sent = RecycleBin.Sent.Failed;
+            Work("Moving…", () => sent = RecycleBin.Delete(new[] { f.Path }, at), () =>
+            {
+                if (File.Exists(f.Path)) return;
+                gone();
+                bool bin = sent == RecycleBin.Sent.Done;
+                removed.Insert(0, DateTime.Now.ToString("HH:mm") + "  " + Path.GetFileName(f.Path) + (bin ? "  ·  to Recycle Bin" : "  ·  deleted for good"));
+                status = bin ? "Moved " + Size_(f.Size) + " to the Recycle Bin." : "Deleted " + Size_(f.Size) + " for good.";
+                Animate();
+            });
         }
 
         static void Reveal(string path) { try { Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch (Exception ex) { Program.Log(ex); } }

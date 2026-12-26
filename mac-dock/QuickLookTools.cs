@@ -243,8 +243,7 @@ namespace MacDock
             var t = new Thread(() =>
             {
                 Thread.Sleep(600); // the player lets go of the file
-                try { if (!CaptureCleanup.Recycle(doomed)) Toast("Couldn't delete that file"); }
-                catch (Exception ex) { Program.Log(ex); Toast("Couldn't delete that file"); }
+                RecycleBin.Delete(new[] { doomed }, Cursor.Position);
             }) { IsBackground = true };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();

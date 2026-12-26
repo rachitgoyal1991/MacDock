@@ -3973,8 +3973,13 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 if (target.Kind == Kind.Widget && ImageWidget.Accepts(target.Target, dropped)) { if (e.Effect != DragDropEffects.None) ImageWidget.Drop(target.Target, dropped); return; }
                 if (target.Kind == Kind.Trash)
                 {
-                    // Deferred so the drag source (Explorer) isn't blocked while confirmation/progress UI shows.
-                    BeginInvoke((Action)(() => { RecycleBin.Delete(dropped); RebuildItems(); }));
+                    // In the background: neither the drag source (Explorer) nor the Dock waits for it, or for the question it may ask.
+                    Point at = new Point(e.X, e.Y);
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        RecycleBin.Delete(dropped, at);
+                        try { BeginInvoke((Action)RebuildItems); } catch (InvalidOperationException) { } // closed meanwhile
+                    });
                     return;
                 }
                 if (target.Kind != Kind.Trash && PinsFolders(dropped, target, e.KeyState))

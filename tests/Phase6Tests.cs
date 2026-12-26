@@ -202,21 +202,22 @@ namespace MacDock.Tests
         [Test]
         public static void RecycleBinFailureIsNotACancel()
         {
-            Assert.Equal(CaptureCleanup.Sent.Done, CaptureCleanup.Outcome(0, false), "moved");
-            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(1223, true), "the warning was cancelled");
-            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(0, true), "stopped");
-            Assert.Equal(CaptureCleanup.Sent.Failed, CaptureCleanup.Outcome(0x20, false), "open in another app");
+            Assert.Equal(RecycleBin.Sent.ForGood, RecycleBin.Outcome(0, false), "agreed to");
+            Assert.Equal(RecycleBin.Sent.Cancelled, RecycleBin.Outcome(1223, true), "the warning was cancelled");
+            Assert.Equal(RecycleBin.Sent.Cancelled, RecycleBin.Outcome(0, true), "stopped");
+            Assert.Equal(RecycleBin.Sent.Failed, RecycleBin.Outcome(0x20, false), "open in another app");
             string file = System.IO.Path.GetTempFileName();
             try
             {
-                var got = CaptureCleanup.Sent.Done;
+                RecycleBin.Sent got; bool quiet;
                 using (System.IO.File.Open(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
-                {
-                    var t = new System.Threading.Thread(() => got = CaptureCleanup.ToBin(file, System.Drawing.Point.Empty));
-                    t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join();
-                }
-                Assert.Equal(CaptureCleanup.Sent.Failed, got, "a locked file");
+                { quiet = RecycleBin.Quiet(file); got = RecycleBin.Send(new[] { file }, System.Drawing.Point.Empty); }
+                Assert.True(!quiet, "not in the bin");
+                Assert.Equal(RecycleBin.Sent.Failed, got, "a locked file");
                 Assert.True(System.IO.File.Exists(file), "and it is still there");
+                // A network path has no bin: clean-up must leave the file alone (skipped where this PC doesn't share its drive).
+                string net = @"\\localhost\" + file[0] + "$" + file.Substring(2);
+                if (System.IO.File.Exists(net)) { Assert.True(!RecycleBin.Quiet(net), "no bin there"); Assert.True(System.IO.File.Exists(file), "so it stays"); }
             }
             finally { System.IO.File.Delete(file); }
         }

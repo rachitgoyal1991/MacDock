@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace MacDock
 {
     // Windows Recycle Bin helpers: state query, empty, open, and its (empty/full) shell icon.
-    static class RecycleBin
+    static partial class RecycleBin
     {
         public const string Target = "[trash]";
 
@@ -69,22 +69,6 @@ namespace MacDock
         public static void Open()
         {
             try { Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-        }
-
-        // Sends files/folders to the Recycle Bin (undoable), showing only error dialogs.
-        public static void Delete(string[] paths)
-        {
-            foreach (string p in paths)
-            {
-                try
-                {
-                    if (System.IO.Directory.Exists(p))
-                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.DoNothing);
-                    else if (System.IO.File.Exists(p))
-                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.DoNothing);
-                }
-                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            }
         }
 
         public static void Empty()

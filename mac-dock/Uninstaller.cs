@@ -754,15 +754,11 @@ namespace MacDock
             return null;
         }
 
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct FileOp { public IntPtr hwnd; public uint func; public string from; public string to; public ushort flags; [MarshalAs(UnmanagedType.Bool)] public bool aborted; public IntPtr mappings; public string title; }
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref FileOp op);
-
         // To the Recycle Bin without prompts; Windows still asks if it could only delete for good.
         public static bool Recycle(string path)
         {
-            var op = new FileOp { func = 3, from = path + "\0\0", flags = 0x40 | 0x10 | 0x4 | 0x400 | 0x4000 };
-            return SHFileOperationW(ref op) == 0 && !op.aborted && !File.Exists(path) && !Directory.Exists(path);
+            RecycleBin.Sent sent = RecycleBin.Send(new[] { path }, System.Windows.Forms.Cursor.Position);
+            return (sent == RecycleBin.Sent.Done || sent == RecycleBin.Sent.ForGood) && !File.Exists(path) && !Directory.Exists(path);
         }
 
         // Removes the Start Menu folder a removed shortcut leaves empty.
