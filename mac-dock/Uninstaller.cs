@@ -754,12 +754,13 @@ namespace MacDock
             return null;
         }
 
-        // To the Recycle Bin without prompts; Windows still asks if it could only delete for good.
-        public static bool Recycle(string path)
+        // To the Recycle Bin; asks when it can only be deleted for good. Failed when anything of it is still there.
+        public static RecycleBin.Sent Recycle(string path)
         {
-            RecycleBin.Sent sent = RecycleBin.Send(new[] { path }, System.Windows.Forms.Cursor.Position);
-            return (sent == RecycleBin.Sent.Done || sent == RecycleBin.Sent.ForGood) && !File.Exists(path) && !Directory.Exists(path);
+            RecycleBin.Sent sent = RecycleBin.Send(path);
+            return sent != RecycleBin.Sent.Cancelled && (File.Exists(path) || Directory.Exists(path)) ? RecycleBin.Sent.Failed : sent;
         }
+        public static bool Gone(RecycleBin.Sent sent) { return sent == RecycleBin.Sent.Done || sent == RecycleBin.Sent.ForGood; }
 
         // Removes the Start Menu folder a removed shortcut leaves empty.
         public static void PruneEmpty(string shortcut)

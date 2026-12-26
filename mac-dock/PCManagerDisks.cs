@@ -12,7 +12,7 @@ using System.Threading;
 
 namespace MacDock
 {
-    sealed class PcGroup { public string Name, Note; public bool Bin, Picked; public long Bytes; public readonly List<PcFile> Files = new List<PcFile>(); }
+    sealed class PcGroup { public string Name, Note; public bool Bin, Picked; public long Bytes; public volatile List<PcFile> Files = new List<PcFile>(); }
     sealed class PcScan
     {
         public string Root;
@@ -115,8 +115,9 @@ namespace MacDock
         public static long CleanGroup(string root, PcGroup g, Action<long> each)
         {
             if (!Cleanable(root)) return 0;
-            if (g.Bin) { long had = g.Bytes; return SHEmptyRecycleBinW(IntPtr.Zero, root, 7) == 0 ? had : 0; }
+            if (g.Bin) { long had = g.Bytes; if (SHEmptyRecycleBinW(IntPtr.Zero, root, 7) != 0) return 0; g.Bytes = 0; return had; }
             long moved = 0;
+            var gone = new HashSet<PcFile>();
             foreach (PcFile f in g.Files)
                 try
                 {
@@ -125,10 +126,13 @@ namespace MacDock
                     using (File.Open(f.Path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
                     Current = Path.GetFileName(f.Path);
                     if (!RecycleBin.Quiet(f.Path)) continue; // too big for the bin: stays
-                    moved += f.Size; each(f.Size);
+                    gone.Add(f); moved += f.Size; each(f.Size);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
+            // What stayed (in use, too big) stays listed.
+            List<PcFile> left = g.Files.Where(f => !gone.Contains(f) && File.Exists(f.Path)).ToList();
+            g.Bytes = left.Sum(f => f.Size); g.Files = left;
             return moved;
         }
     }
@@ -253,20 +257,20 @@ namespace MacDock
             List<PcGroup> picked = s.Groups.Where(g => g.Picked).ToList();
             if (picked.Count == 0) { status = "Nothing selected to clean."; Invalidate(); return; }
             string text = string.Join(", ", picked.Select(g => g.Name + " (" + Size_(g.Bytes) + ")").ToArray()) + " on " + s.Root + ".";
-            if (picked.Any(g => !g.Bin)) text += " Files go to the Recycle Bin; any too big for it are deleted for good.";
+            if (picked.Any(g => !g.Bin)) text += " Files go to the Recycle Bin; any too big for it stay where they are.";
             if (picked.Any(g => g.Bin)) text += " The Recycle Bin on this drive is emptied: this can't be undone.";
             if (!Sure("Clean " + s.Root + "?", text, "Clean")) return;
             // emptying the bin goes first, so what this run moves there stays recoverable
-            Start("Cleaning…", total => "Cleared " + Size_(total) + ". Files in use were left.", picked.OrderByDescending(g => g.Bin).Select(g => new Step
+            Start("Cleaning…", total => "Cleared " + Size_(total) + ". Files in use or too big for the Recycle Bin were left.", picked.OrderByDescending(g => g.Bin).Select(g => new Step
             {
                 Name = g.Name,
                 Work = step => { int n = 0; return PcData.CleanGroup(s.Root, g, size => { n++; step.Part = (double)n / Math.Max(1, g.Files.Count); step.Bytes += size; }); }
-            }).ToList(), () => { s.Groups.RemoveAll(g => g.Picked); junk = null; Invalidate(); });
+            }).ToList(), () => { s.Groups.RemoveAll(g => g.Picked && g.Bytes <= 0); junk = null; Invalidate(); });
         }
 
         void TrashFound(PcScan s, PcFile f)
         {
-            if (Busy || !Sure("Move to Recycle Bin?", Path.GetFileName(f.Path) + " (" + Size_(f.Size) + "). If it is too big for the Recycle Bin, Windows asks before deleting it for good.", "Move to Bin")) return;
+            if (Busy || !Sure("Move to Recycle Bin?", Path.GetFileName(f.Path) + " (" + Size_(f.Size) + "). If it is too big for the Recycle Bin, you are asked before it is deleted for good.", "Move to Bin")) return;
             ToBin(f, () => s.Large.Remove(f));
         }
     }

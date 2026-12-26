@@ -223,14 +223,15 @@ namespace MacDock
             ToBin(f, () => { large.Remove(f); junk = null; });
         }
 
-        // To the Recycle Bin; Windows asks first when it can only delete for good.
+        // To the Recycle Bin; asks first when it can only be deleted for good.
         void ToBin(PcFile f, Action gone)
         {
-            Point at = Cursor.Position; var sent = RecycleBin.Sent.Failed;
-            Work("Moving…", () => sent = RecycleBin.Delete(new[] { f.Path }, at), () =>
+            var sent = RecycleBin.Sent.Failed;
+            Work("Moving…", () => sent = RecycleBin.Delete(f.Path), () =>
             {
                 if (File.Exists(f.Path)) return;
                 gone();
+                if (sent == RecycleBin.Sent.Failed || sent == RecycleBin.Sent.Cancelled) { status = "That file is no longer there."; return; } // something else removed it
                 bool bin = sent == RecycleBin.Sent.Done;
                 removed.Insert(0, DateTime.Now.ToString("HH:mm") + "  " + Path.GetFileName(f.Path) + (bin ? "  ·  to Recycle Bin" : "  ·  deleted for good"));
                 status = bin ? "Moved " + Size_(f.Size) + " to the Recycle Bin." : "Deleted " + Size_(f.Size) + " for good.";

@@ -112,7 +112,7 @@ namespace MacDock
         {
             Sta(() =>
             {
-                RecycleBin.Sent sent = RecycleBin.Delete(new[] { path }, System.Windows.Forms.Cursor.Position);
+                RecycleBin.Sent sent = RecycleBin.Delete(path);
                 if (sent == RecycleBin.Sent.Done) ScreenCapture.Toast("Moved to the Recycle Bin");
                 else if (sent == RecycleBin.Sent.ForGood) ScreenCapture.Toast("Deleted for good");
             }, "Couldn't delete that file");
