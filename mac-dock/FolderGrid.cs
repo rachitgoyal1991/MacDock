@@ -95,9 +95,10 @@ namespace MacDock
                     string x = f.Extension.ToLowerInvariant();
                     if (x == ".crdownload" || x == ".tmp" || x == ".part" || x == ".partial") continue;
                     long time = Math.Max(f.CreationTimeUtc.Ticks, f.LastWriteTimeUtc.Ticks);
+                    bool cloud = ((int)a & 0x441000) != 0; // offline or fetched on access
                     Entry e;
-                    if (!known.TryGetValue(f.FullName, out e) || e.Time != time)
-                        e = new Entry { Path = f.FullName, Name = f.Name, IsDir = f is DirectoryInfo, Time = time, Cloud = ((int)a & 0x441000) != 0 }; // offline or fetched on access
+                    if (!known.TryGetValue(f.FullName, out e) || e.Time != time || e.Cloud != cloud)
+                        e = new Entry { Path = f.FullName, Name = f.Name, IsDir = f is DirectoryInfo, Time = time, Cloud = cloud };
                     list.Add(e);
                 }
             }
@@ -162,18 +163,19 @@ namespace MacDock
             catch (Exception ex) { DockLog.Swallowed(ex); }
         }
 
-        static Bitmap IconOf(Entry e, int px)
+        // An online-only item gets its type's icon: reading its own would download it and hold up every other icon.
+        internal static Bitmap IconOf(Entry e, int px)
         {
             string x = System.IO.Path.GetExtension(e.Path).ToLowerInvariant(), type = null;
             bool plain = true;
-            if (e.IsDir) { try { plain = (File.GetAttributes(e.Path) & (FileAttributes.ReadOnly | FileAttributes.System)) == 0; } catch (Exception ex) { DockLog.Swallowed(ex); } } // those may have an icon of their own
-            if (e.IsDir ? plain : !ownIcon.Contains(x)) type = px + "|" + (e.IsDir ? "folder" : x);
+            if (e.IsDir && !e.Cloud) { try { plain = (File.GetAttributes(e.Path) & (FileAttributes.ReadOnly | FileAttributes.System)) == 0; } catch (Exception ex) { DockLog.Swallowed(ex); } } // those may have an icon of their own
+            if (e.Cloud || (e.IsDir ? plain : !ownIcon.Contains(x))) type = px + "|" + (e.Cloud ? "online|" : "") + (e.IsDir ? "folder" : x);
             Bitmap b;
             if (type != null && types.TryGetValue(type, out b)) return b;
             b = null;
             try
             {
-                Bitmap src = DownloadsFan.IconFor(e.Path, e.Name, e.IsDir);
+                Bitmap src = e.Cloud ? DownloadsFan.TypeIcon(e.Path, e.Name, e.IsDir) : DownloadsFan.IconFor(e.Path, e.Name, e.IsDir);
                 b = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
                 using (Graphics g = Graphics.FromImage(b)) using (var ia = new ImageAttributes())
                 {
@@ -343,6 +345,7 @@ namespace MacDock
                 page.Cols = cols; page.View = view;
             }
             else { page.Cols = Math.Max(1, (int)((goalW - 2 * pad) / cellW)); page.View = goalH - head - foot; } // not read yet: the panel stays as it is
+            if (!now) { Rectangle was = Around(Panel); if (was.Contains(pointer())) held = was; }
             goalW = page.Cols * cellW + 2 * pad; goalH = head + page.View + foot;
             goalX = Math.Max(0, Math.Min(Width - goalW, anchorX - goalW / 2));
             page.Scroll = Math.Max(0, Math.Min(MaxScroll(page), page.Scroll));
@@ -350,6 +353,18 @@ namespace MacDock
             Run();
         }
         int goalX, goalW, goalH;
+
+        // The panel can shrink away from a pointer that rests on it (a smaller folder). Where it was counts as the panel until the
+        // pointer is on it again, so a grid opened by hovering doesn't close under a hand that hasn't moved.
+        Rectangle held;
+        Func<Point> pointer = () => { NativeMethods.POINT q; NativeMethods.GetCursorPos(out q); return new Point(q.X, q.Y); };
+        Rectangle Around(Rectangle p) { p.Offset(home); p.Inflate(S(10), S(10)); return p; }
+        internal static bool Near(Rectangle panel, bool still, ref Rectangle held, Point p)
+        {
+            bool on = panel.Contains(p);
+            if (on ? still : !held.Contains(p)) held = Rectangle.Empty;
+            return on || held.Contains(p);
+        }
 
         Rectangle Panel { get { int h = (int)Math.Round(panelH.Value); return new Rectangle((int)Math.Round(panelX.Value), Height - gap - h, (int)Math.Round(panelW.Value), h); } }
         static Rectangle Inside(Rectangle p, int head, int foot) { return new Rectangle(p.X, p.Y + head, p.Width, Math.Max(0, p.Height - head - foot)); }
@@ -360,10 +375,20 @@ namespace MacDock
 
         void Go(Page to, int direction)
         {
+            Gone();
             leaving = page; page = to; dir = direction; hover = press = OnNothing;
             slide.Snap(Motion.Reduced ? 0 : 1);
-            if (Motion.Reduced) leaving = null;
+            if (Motion.Reduced) Gone();
             Arrange(false);
+        }
+
+        // The page that slid out. One that was left with Back keeps only its first pictures, for the next visit.
+        void Gone()
+        {
+            Page p = leaving; leaving = null;
+            if (p == null || p.Items == null || path.Exists(x => x.Items == p.Items)) return;
+            if (wantOf == p.Items) { wanted = new Entry[0]; wantOf = null; }
+            Trim(p.Items, 0, Keep);
         }
 
         void Enter(Entry e) { Page p = PageFor(e.Path); path.Add(p); Go(p, 1); }
@@ -408,7 +433,7 @@ namespace MacDock
             bool opens = Ease(ref open, closing ? 0 : 1, closing ? 34 : 26, 0.004, dt), late = fresh && !opens; // pictures wait until it is open
             if (closing && !opens) { closeDone = true; Close(); return; }
             bool busy = Ease(ref slide, 0, 20, 0.002, dt);
-            if (slide.Value == 0) leaving = null;
+            if (slide.Value == 0) Gone();
             busy |= Ease(ref panelX, goalX, 24, 0.3, dt) | Ease(ref panelW, goalW, 24, 0.3, dt) | Ease(ref panelH, goalH, 24, 0.3, dt);
             double want = MaxScroll(page) > 0 && (hover == OnBar || press == OnBar || (DateTime.UtcNow - barUsed).TotalMilliseconds < 900) ? 1 : 0;
             bool waits = want == 1 && bar == 1; // shown for a moment longer: nothing to draw until it fades
@@ -435,14 +460,14 @@ namespace MacDock
             else if ((DateTime.UtcNow - looked).TotalMilliseconds > 800) { looked = DateTime.UtcNow; Load(page, true); }
             if (fresh && !vsync.Active && !scroll.Active) { fresh = false; Render(); }
 
-            NativeMethods.POINT q; NativeMethods.GetCursorPos(out q);
-            var sp = new Point(q.X, q.Y);
+            Point sp = pointer();
             bool down = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
             if (menuOpen || dragging || press == OnBar) { wasDown = down; leftSince = DateTime.MaxValue; return; }
-            Rectangle at = Panel; at.Offset(home); at.Inflate(S(10), S(10));
-            bool near = Pinned || at.Contains(sp) || open.Value < 1 || keepOpen(sp);
+            Rectangle p = Panel, at = Around(p);
+            bool near = Near(at, p.Width == goalW && p.Height == goalH && p.X == goalX, ref held, sp) | Pinned || open.Value < 1 || keepOpen(sp);
             if (near) leftSince = DateTime.MaxValue;
             else if (leftSince == DateTime.MaxValue) leftSince = DateTime.UtcNow;
+            if (down && !wasDown && near && !Pinned && !at.Contains(sp) && !keepOpen(sp) && !Stray(PointOnGrid(sp))) { Close(); return; } // a click beside it
             if (!near && ((down && !wasDown) || (DateTime.UtcNow - leftSince).TotalMilliseconds > 250)) { Close(); return; }
             wasDown = down;
             if (!Pinned && (Win32.GetAsyncKeyState(0x1B) & 0x8000) != 0) Close();
@@ -464,6 +489,14 @@ namespace MacDock
             int i = y / cellH * page.Cols + x / cellW;
             return i < page.Items.Count ? i : OnNothing;
         }
+
+        // The rest of a double-click whose first click changed the page: at the same spot, in the double-click time. It would land on
+        // whatever the new page has there. A click elsewhere, or a later one, counts.
+        Point turnedAt; int turnedTime; bool turned;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetMessageTime(); // when it was clicked, not when it got here
+        bool Stray(Point c) { return turned && SameClick(unchecked(GetMessageTime() - turnedTime), c.X - turnedAt.X, c.Y - turnedAt.Y, SystemInformation.DoubleClickTime, S(6)); }
+        internal static bool SameClick(int ms, int dx, int dy, int doubleClickMs, int slop) { return ms >= 0 && ms <= doubleClickMs && Math.Abs(dx) <= slop && Math.Abs(dy) <= slop; }
+        Point PointOnGrid(Point screen) { return new Point(screen.X - home.X, screen.Y - home.Y); }
 
         void Point_(Point c)
         {
@@ -496,6 +529,7 @@ namespace MacDock
             if (closing || dragging) return;
             if (e.Button == MouseButtons.XButton1) { Back(); return; }
             if (e.Button != MouseButtons.Left) return;
+            if (Stray(e.Location)) { press = OnNothing; return; }
             press = HitAt(e.Location); pressAt = e.Location;
             if (press == OnBar)
             {
@@ -514,8 +548,10 @@ namespace MacDock
             if (e.Button == MouseButtons.Right) { if (hit >= 0) ItemMenu(page.Items[hit]); return; }
             if (e.Button != MouseButtons.Left) return;
             press = OnNothing;
-            if (was == OnBar || was != hit) { barUsed = DateTime.UtcNow; Run(); Render(); return; }
+            if (was == OnNothing || was != hit || was == OnBar) { barUsed = DateTime.UtcNow; Run(); Render(); return; }
+            Page before = page;
             Click(hit);
+            if (page != before) { turned = true; turnedAt = e.Location; turnedTime = GetMessageTime(); }
         }
 
         void Click(int hit)
@@ -724,7 +760,7 @@ namespace MacDock
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            timer.Stop(); vsync.Sleep(); quit = true; wake.Set();
+            timer.Stop(); vsync.Sleep(); quit = true; wake.Set(); Gone();
             foreach (Page p in path) if (p.Items != null) Trim(p.Items, 0, Keep);
             base.OnFormClosed(e);
             if (closed != null) closed();

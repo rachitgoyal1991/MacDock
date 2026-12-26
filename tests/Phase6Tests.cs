@@ -198,5 +198,72 @@ namespace MacDock.Tests
             }
             finally { System.IO.Directory.Delete(dir, true); }
         }
+
+        [Test]
+        public static void RecycleBinFailureIsNotACancel()
+        {
+            Assert.Equal(CaptureCleanup.Sent.Done, CaptureCleanup.Outcome(0, false), "moved");
+            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(1223, true), "the warning was cancelled");
+            Assert.Equal(CaptureCleanup.Sent.Cancelled, CaptureCleanup.Outcome(0, true), "stopped");
+            Assert.Equal(CaptureCleanup.Sent.Failed, CaptureCleanup.Outcome(0x20, false), "open in another app");
+            string file = System.IO.Path.GetTempFileName();
+            try
+            {
+                var got = CaptureCleanup.Sent.Done;
+                using (System.IO.File.Open(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+                {
+                    var t = new System.Threading.Thread(() => got = CaptureCleanup.ToBin(file, System.Drawing.Point.Empty));
+                    t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join();
+                }
+                Assert.Equal(CaptureCleanup.Sent.Failed, got, "a locked file");
+                Assert.True(System.IO.File.Exists(file), "and it is still there");
+            }
+            finally { System.IO.File.Delete(file); }
+        }
+
+        [Test]
+        public static void FolderGridIgnoresTheRestOfADoubleClick()
+        {
+            Assert.True(FolderGrid.SameClick(180, 3, -2, 500, 6), "the second click of a double-click");
+            Assert.True(!FolderGrid.SameClick(180, 40, 0, 500, 6), "a quick click on something else");
+            Assert.True(!FolderGrid.SameClick(700, 0, 0, 500, 6), "a later click at the same spot");
+        }
+
+        [Test]
+        public static void FolderGridStaysWhenItShrinksFromThePointer()
+        {
+            var big = new System.Drawing.Rectangle(0, 0, 700, 500); var small = new System.Drawing.Rectangle(200, 350, 300, 150);
+            var held = big; var p = new System.Drawing.Point(100, 100);
+            Assert.True(FolderGrid.Near(big, false, ref held, p), "about to shrink");
+            Assert.True(FolderGrid.Near(small, true, ref held, p), "the pointer has not moved");
+            Assert.True(FolderGrid.Near(small, true, ref held, new System.Drawing.Point(180, 300)), "on its way to the panel");
+            Assert.True(FolderGrid.Near(small, true, ref held, new System.Drawing.Point(300, 400)), "on the panel");
+            Assert.True(!FolderGrid.Near(small, true, ref held, p), "and off it again: closes as usual");
+            held = big;
+            Assert.True(!FolderGrid.Near(small, true, ref held, new System.Drawing.Point(900, 100)), "moved away");
+            Assert.True(!FolderGrid.Near(small, true, ref held, p), "and does not come back by passing over the old place");
+        }
+
+        [Test]
+        public static void FolderGridNeverReadsOnlineOnlyFiles()
+        {
+            // The files don't exist, so an icon can only have come from the type.
+            var a = new FolderGrid.Entry { Path = @"C:\no such folder\one.exe", Name = "one.exe", Cloud = true };
+            var b = new FolderGrid.Entry { Path = @"C:\no such folder\two.exe", Name = "two.exe", Cloud = true };
+            var icon = FolderGrid.IconOf(a, 60);
+            Assert.True(!ShellIcons.IsBlank(icon), "an icon");
+            Assert.True(object.ReferenceEquals(icon, FolderGrid.IconOf(b, 60)), "the same one for every online-only .exe");
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "macdock-grid-" + System.Guid.NewGuid().ToString("N")), exe = System.IO.Path.Combine(dir, "tool.exe");
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                System.IO.File.WriteAllText(exe, "x"); System.IO.File.SetAttributes(exe, System.IO.FileAttributes.Offline);
+                var list = FolderGrid.Read(dir, null);
+                Assert.True(list[0].Cloud, "online-only");
+                System.IO.File.SetAttributes(exe, System.IO.FileAttributes.Normal);
+                Assert.True(!FolderGrid.Read(dir, list)[0].Cloud, "downloaded since: gets its own icon");
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
     }
 }

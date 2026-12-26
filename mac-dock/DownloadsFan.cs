@@ -220,9 +220,14 @@ namespace MacDock
             if (b != null && !ShellIcons.IsBlank(b)) return b;
             Program.Log("FAN icon fallback: " + path + (b == null ? " (null)" : " (blank)"));
             try { Bitmap f = ShellIcons.Load(path, 96); if (f != null && !ShellIcons.IsBlank(f)) return f; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            return TypeIcon(path, name, isDir);
+        }
+
+        // By type only (the file itself may be unreadable, online-only or a broken shortcut): .zip, .exe, folder... Never opens it.
+        internal static Bitmap TypeIcon(string path, string name, bool isDir)
+        {
             try
             {
-                // By type only (the file itself may be unreadable, offline or a broken shortcut): .zip, .exe, folder...
                 string key = isDir ? "folder" : (Path.GetExtension(path).Length > 0 ? Path.GetExtension(path) : "file");
                 Bitmap g = DockForm.LoadShellIcon(key, 0x10 /*SHGFI_USEFILEATTRIBUTES*/, isDir ? 0x10u : 0x80u);
                 if (g != null && !ShellIcons.IsBlank(g)) return g;
@@ -598,15 +603,7 @@ namespace MacDock
                 MenuEntry.Item("Copy Path", null, () => { try { Clipboard.SetText(path); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }),
                 MenuEntry.Sep(),
                 isDir ? MenuEntry.Item("Copy Name", null, () => { try { Clipboard.SetText(name); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }) : MenuEntry.Item("Send with LocalSend", null, () => LocalSendPopup.Open(new[] { path })),
-                MenuEntry.Item("Move to Recycle Bin", null, () =>
-                {
-                    try
-                    {
-                        if (isDir) Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                        else Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                    }
-                    catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                })
+                MenuEntry.Item("Move to Recycle Bin", null, () => ToBin(path, name, at))
             };
             // Same frosted popup as the dock's own menu; it is shown after the fan, so it stacks above it.
             MenuPopup menu = null;
@@ -619,6 +616,19 @@ namespace MacDock
             Action raise = () => { try { if (!menu.IsDisposed && menu.IsHandleCreated) Native.SetWindowPos(menu.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
             raise();
             over.BeginInvoke(raise);
+        }
+
+        // Off the UI thread: a large folder takes a while, and Windows may have to ask first.
+        static void ToBin(string path, string name, Point at)
+        {
+            var t = new Thread(() =>
+            {
+                CaptureCleanup.Sent sent;
+                try { sent = CaptureCleanup.ToBin(path, at); } catch (Exception ex) { Program.Log(ex); sent = CaptureCleanup.Sent.Failed; }
+                if (sent == CaptureCleanup.Sent.Failed) UpdateToast.Notify("Recycle Bin", "Couldn't move “" + name + "” to the Recycle Bin. It may be open in another app.", 6);
+            }) { IsBackground = true };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
         }
 
         internal static void Open(string path)

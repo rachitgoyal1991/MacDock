@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace MacDock
@@ -21,7 +22,8 @@ namespace MacDock
             var log = new List<string>();
             var at0 = new Point(wa.Left + wa.Width / 2, wa.Bottom - 100);
             // Without a scale it is made as the Dock makes it: the profile (--test-profile) has "grid" in data\fanstyle.txt.
-            var f = scale > 0 ? new FolderGrid(folder, at0, p => true, () => { }, scale) : (FolderGrid)FolderPopup.For(folder, at0, p => true, () => { });
+            bool column = true; // the pointer counts as on the Dock icon
+            var f = scale > 0 ? new FolderGrid(folder, at0, p => column, () => { }, scale) : (FolderGrid)FolderPopup.For(folder, at0, p => column, () => { });
             f.Pinned = true;
             Action<string> shot = n =>
             {
@@ -69,7 +71,26 @@ namespace MacDock
             at(700, () => shot("12-empty"));
             at(10, () => f.OnMouseDown(new MouseEventArgs(MouseButtons.XButton1, 1, 0, 0, 0)));
             at(700, () => log.Add("mouse back button: " + f.page.Title));
-            at(10, () => f.Close());
+            // The second click of a double-click on a folder: "Nest" has only folders, so nothing is opened if it does get through.
+            Point spot = Point.Empty;
+            Func<string, int> find = n => f.page.Items.FindIndex(e => e.Name == n);
+            at(10, () => { spot = cell(find("Nest")); click(spot); });
+            at(300, () => click(spot));
+            at(300, () => log.Add("double-click on a folder: in " + f.page.Title + ", " + (f.path.Count == 2 ? "OK" : "WRONG")));
+            at(500, () => { click(cell(0)); });
+            at(900, () => { log.Add("a later click: in " + f.page.Title + ", " + (f.path.Count == 3 ? "OK" : "WRONG")); f.Back(); });
+            at(600, () => f.Back());
+            // A page left with Back lets its pictures go.
+            List<Entry> many = null;
+            at(900, () => f.Enter(f.page.Items[find("Many")]));
+            at(700, () => { many = f.page.Items; f.page.Scroll = f.MaxScroll(f.page); f.Render(); });
+            at(700, () => { log.Add("pictures in Many: " + many.Count(e => e.Icon != null)); f.Back(); });
+            at(1000, () => { int n = many.Count(e => e.Icon != null); log.Add("after Back: " + n + ", " + (n <= Keep ? "OK" : "WRONG")); });
+            // Opened by hovering: the pointer rests where the panel no longer is.
+            at(10, () => { Point c = cell(find("Projects")); f.pointer = () => new Point(f.home.X + c.X, f.home.Y + c.Y); column = false; f.Pinned = false; f.Enter(f.page.Items[find("Projects")]); });
+            at(1100, () => log.Add("pointer still, panel gone from under it " + !f.Around(f.Panel).Contains(f.pointer()) + ": " + (!f.closing && !f.IsDisposed ? "stays, OK" : "closed, WRONG")));
+            at(10, () => f.pointer = () => new Point(f.home.X - 300, f.home.Y));
+            at(450, () => { log.Add("pointer away: " + (f.closing || f.IsDisposed ? "closes, OK" : "stays, WRONG")); f.Close(); });
             at(50, () => { if (!f.IsDisposed) shot("11-closing"); });
             at(400, () => { log.Add("closed: " + f.IsDisposed); File.WriteAllLines(Path.Combine(outDir, "times.txt"), log); Application.ExitThread(); });
             var t = new System.Windows.Forms.Timer { Interval = steps.Peek().Key };
