@@ -22,14 +22,13 @@ namespace MacDock
         // Rewrite for each release, headline features first: icon (see Symbol), tint, title, one short line.
         static readonly string[][] Items =
         {
-            new[] { "launch", "0A84FF", "App Switcher", "Alt+Tab shows your apps in one row." },
-            new[] { "switches", "32ADE6", "Liquid Glass", "A clearer Dock and Control Center." },
-            new[] { "photo", "30D158", "Show Desktop", "Click beside the Dock; windows slide down." },
+            new[] { "widgets-line", "0A84FF", "Folder Grid", "See a whole folder, right from the Dock." },
+            new[] { "reminders", "30D158", "Safer deletes", "Asks before a file is gone for good." },
+            new[] { "siri", "8E8E93", "Sharper pointers", "Mac cursors, crisp on every display." },
+            new[] { "pill", "7D7AFF", "A Dock that fits", "Icons shrink when the Dock is full." },
+            new[] { "launch", "32ADE6", "App Switcher", "Alt+Tab shows your apps in one row." },
+            new[] { "photo", "FF9F0A", "Show Desktop", "Click beside the Dock; windows slide down." },
             new[] { "touch", "BF5AF2", "Hot Corners", "Push the pointer into a corner to act." },
-            new[] { "widgets-line", "FF9F0A", "Two displays", "The Dock follows the pointer across." },
-            new[] { "reminders", "FF453A", "Badges", "Unread counts, and icons that bounce." },
-            new[] { "pill", "7D7AFF", "Drag to remove", "Pull an icon off the Dock to unpin it." },
-            new[] { "siri", "8E8E93", "Mac pointer", "Mac-style cursors, with a switch." },
         };
 
         const int BaseW = 600, BaseH = 626, RowH = 58, ListTop = 190, ListH = 6 * RowH + 22;
