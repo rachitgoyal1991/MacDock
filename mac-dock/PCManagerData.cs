@@ -137,7 +137,7 @@ namespace MacDock
                     {
                         if (!Old(f, j.MinAgeHours) || Protected(f.FullName) || j.YourCall && Blocked(f.FullName) || !j.ToBin && !j.Cache && Personal(f.FullName)) continue;
                         long n = f.Length; Current = f.Name;
-                        if (j.ToBin) { RecycleBin.Delete(new[] { f.FullName }); if (File.Exists(f.FullName)) continue; } else f.Delete();
+                        if (j.ToBin) { if (!RecycleBin.Quiet(f.FullName)) continue; } else f.Delete();
                         freed += n;
                         if (each != null) each(n);
                     }

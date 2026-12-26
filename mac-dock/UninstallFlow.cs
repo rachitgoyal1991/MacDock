@@ -170,7 +170,7 @@ namespace MacDock
                 if (live != null) return new Uninstaller.Result { Message = "Close " + live + " first: it is still running from that folder." };
                 if (NeedsAdmin(folder)) { elevated.Add("folder"); elevated.Add(folder); }
                 else if (Uninstaller.Recycle(folder)) done.Add("Moved to the Recycle Bin: " + folder);
-                else return new Uninstaller.Result { Message = "Windows could not move the whole folder (a file may be in use or protected): " + folder };
+                else return new Uninstaller.Result { Message = "Windows could not move the whole folder (cancelled, or a file is in use or protected): " + folder };
             }
             foreach (string s in shortcuts)
             {

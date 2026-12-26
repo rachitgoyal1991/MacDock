@@ -124,8 +124,7 @@ namespace MacDock
                     // not one that is open elsewhere
                     using (File.Open(f.Path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
                     Current = Path.GetFileName(f.Path);
-                    RecycleBin.Delete(new[] { f.Path });
-                    if (File.Exists(f.Path)) continue;
+                    if (!RecycleBin.Quiet(f.Path)) continue; // too big for the bin: stays
                     moved += f.Size; each(f.Size);
                 }
                 catch (IOException) { }
@@ -267,8 +266,8 @@ namespace MacDock
 
         void TrashFound(PcScan s, PcFile f)
         {
-            if (Busy || !Sure("Move to Recycle Bin?", Path.GetFileName(f.Path) + " (" + Size_(f.Size) + "). If it is too big for the Recycle Bin it is deleted for good.", "Move to Bin")) return;
-            Work("Moving…", () => RecycleBin.Delete(new[] { f.Path }), () => { if (File.Exists(f.Path)) return; s.Large.Remove(f); removed.Insert(0, DateTime.Now.ToString("HH:mm") + "  " + Path.GetFileName(f.Path) + "  ·  to Recycle Bin"); status = "Moved " + Size_(f.Size) + " to the Recycle Bin."; Animate(); });
+            if (Busy || !Sure("Move to Recycle Bin?", Path.GetFileName(f.Path) + " (" + Size_(f.Size) + "). If it is too big for the Recycle Bin, Windows asks before deleting it for good.", "Move to Bin")) return;
+            ToBin(f, () => s.Large.Remove(f));
         }
     }
 }
