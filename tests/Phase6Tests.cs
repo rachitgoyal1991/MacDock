@@ -156,5 +156,47 @@ namespace MacDock.Tests
             Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(228, 100), pivot, true, 150, 28, 14, 17, 0), "straight left of the icon, below the name");
             Assert.False(DownloadsFan.InLabel(new System.Drawing.Point(140, 50), pivot, true, 150, 28, 14, 17, 0), "past its far end");
         }
+
+        [Test]
+        public static void FolderGridFitsItsItems()
+        {
+            int cols, view;
+            FolderGrid.Fit(2, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(3, cols, "a few items: a small panel"); Assert.Equal(112, view, "one row");
+            FolderGrid.Fit(12, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(5, cols, "a dozen"); Assert.Equal(3 * 112, view, "all rows in view");
+            FolderGrid.Fit(5000, 728, 600, 104, 112, out cols, out view);
+            Assert.Equal(7, cols, "a large folder"); Assert.Equal(492, view, "part of the next row shows that it scrolls");
+            FolderGrid.Fit(5000, 420, 300, 104, 112, out cols, out view);
+            Assert.Equal(4, cols, "a narrow screen"); Assert.Equal(300, view, "a low screen");
+        }
+
+        [Test]
+        public static void FolderGridReadsEverythingNewestFirst()
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "macdock-grid-" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir, "sub"));
+            try
+            {
+                for (int i = 0; i < 25; i++)
+                {
+                    string f = System.IO.Path.Combine(dir, "f" + i + ".txt"); System.IO.File.WriteAllText(f, "x");
+                    System.IO.File.SetLastWriteTimeUtc(f, new System.DateTime(2090, 1, 1).AddDays(i));
+                }
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "half.crdownload"), "x");
+                string hid = System.IO.Path.Combine(dir, "hidden.txt"); System.IO.File.WriteAllText(hid, "x"); System.IO.File.SetAttributes(hid, System.IO.FileAttributes.Hidden);
+                var list = FolderGrid.Read(dir, null);
+                Assert.Equal(26, list.Count, "every file and folder, no hidden or unfinished ones");
+                Assert.Equal("f24.txt", list[0].Name, "newest first");
+                Assert.True(list[25].IsDir, "the folder is the oldest");
+                Assert.True(object.ReferenceEquals(list, FolderGrid.Read(dir, list)), "nothing changed: the same list");
+                System.IO.File.Delete(System.IO.Path.Combine(dir, "f3.txt"));
+                var next = FolderGrid.Read(dir, list);
+                Assert.Equal(25, next.Count, "one deleted");
+                Assert.True(object.ReferenceEquals(list[0], next[0]), "the others keep their pictures");
+                Assert.True(FolderGrid.Read(System.IO.Path.Combine(dir, "missing"), null) == null, "a folder that can't be read");
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
     }
 }

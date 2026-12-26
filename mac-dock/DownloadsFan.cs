@@ -13,12 +13,12 @@ using System.Windows.Forms;
 
 namespace MacDock
 {
-    sealed partial class DownloadsFan : Form
+    sealed partial class DownloadsFan : FolderPopup
     {
         const int MaxItems = 10, IconUnits = 60, StepUnits = 66, WinUnits = 900, ArrowUnits = 26; // at 100 %
         // In pixels of the screen the fan is on. Per fan, not shared: the last one may still be closing on another screen.
         readonly float us;
-        readonly int IconSize, Step, WinW, LabelH, CellW, GPad;
+        readonly int IconSize, Step, WinW, LabelH;
         int S(int v) { return Dpi.S(v, us); }
 
         // The screen's scale, or less where ten items and the arrow button would not fit above the dock (but never under 100 %).
@@ -67,8 +67,6 @@ namespace MacDock
         static readonly Dictionary<string, Loaded> cache = new Dictionary<string, Loaded>(StringComparer.OrdinalIgnoreCase);
         volatile List<FanItem> arrived;
         volatile bool loading;
-        const int Cols = 5;
-        int CellH { get { return IconSize + S(34); } }
         int StepFor { get { return style == "list" ? S(64) : Step; } }
         Bitmap ThumbOf(FanItem it) { Bitmap b; return it.Thumbs.TryGetValue(IconSize, out b) ? b : null; }
 
@@ -89,7 +87,7 @@ namespace MacDock
         // folder icon, and at startup) so the fan usually has everything ready the moment it opens.
         // Picture thumbnails are made for one screen scale at a time; opening on a screen with another scale adds that size.
         // "shown": the list an open fan already uses; it gets its thumbnails even when a newer list replaces it in the cache.
-        public static void Prefetch(string folder, float scale) { Prefetch(folder, scale, null); }
+        public static new void Prefetch(string folder, float scale) { Prefetch(folder, scale, null); }
         static void Prefetch(string folder, float scale, Loaded shown)
         {
             int px = Dpi.S(IconUnits, scale);
@@ -117,7 +115,7 @@ namespace MacDock
                             list.Add(new FanItem { Path = f.FullName, Name = f.Name, IsDir = f is DirectoryInfo });
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                    foreach (FanItem it in list) it.Icon = IconFor(it);
+                    foreach (FanItem it in list) it.Icon = IconFor(it.Path, it.Name, it.IsDir);
                     var ld = new Loaded { Stamp = stamp, List = list };
                     lock (cache)
                     {
@@ -146,17 +144,17 @@ namespace MacDock
         {
             t0 = clk.ElapsedTicks; this.keepOpen = keepOpen; this.closed = closed;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            style = GetStyle();
+            style = GetStyle() == "list" ? "list" : "fan"; // the grid is a window of its own (FolderGrid.cs)
             labelsLeft = true;
 
             Rectangle area = Screen.FromPoint(anchorTopCenter).WorkingArea;
             us = ScaleFor(Dpi.Of(new Rectangle(anchorTopCenter, new Size(1, 1))), area, anchorTopCenter.Y);
-            IconSize = S(IconUnits); Step = S(StepUnits); WinW = S(WinUnits); CellW = S(104); GPad = S(14);
+            IconSize = S(IconUnits); Step = S(StepUnits); WinW = S(WinUnits);
             font = Typography.Text(Dpi.Points(9.5f, us));
             LabelH = Math.Max(S(24), TextRenderer.MeasureText("Ay", font).Height + S(8));
 
             // The window is sized for a full stack up front, so it can appear before any file has been read.
-            int height = style == "grid" ? 2 * CellH + GPad * 2 + S(12) : MaxItems * StepFor + IconSize + S(40);
+            int height = MaxItems * StepFor + IconSize + S(40);
             int left = Math.Max(area.Left, Math.Min(anchorTopCenter.X - S(580), area.Right - WinW));
             int top = Math.Max(area.Top, anchorTopCenter.Y - height);
             Bounds = new Rectangle(left, top, WinW, anchorTopCenter.Y - top);
@@ -172,40 +170,26 @@ namespace MacDock
             Log("ctor done " + ((clk.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms cached=" + (hit != null));
         }
 
-        // Places the icons: the Dock's curved fan, a straight list, or a grid panel.
+        // Places the icons: the Dock's curved fan or a straight list.
         void Layout()
         {
-            int n = Math.Max(1, items.Count), height = Height;
-            bool grid = style == "grid";
-            int step = StepFor, rowsN = (n + Cols - 1) / Cols;
-            int pw = Math.Min(Cols, n) * CellW + GPad * 2;
-            panel = new Rectangle(Math.Max(S(6), Math.Min(WinW - pw - S(6), origin.X - pw / 2)), height - rowsN * CellH - GPad * 2 - S(6), pw, rowsN * CellH + GPad * 2);
+            int height = Height, step = StepFor;
             for (int i = 0; i < items.Count; i++)
             {
                 items[i].Hot = 0;
-                if (grid)
-                {
-                    int r = i / Cols, c = i % Cols;
-                    int cx = panel.Left + GPad + c * CellW + CellW / 2;
-                    int ty = panel.Bottom - GPad - (r + 1) * CellH;
-                    items[i].Rect = new Rectangle(cx - IconSize / 2, ty + S(2), IconSize, IconSize);
-                }
-                else
-                {
-                    // Newest (index 0) sits lowest, closest to the dock; the stack bends to the right.
-                    double curve = style == "list" ? 0 : 2.5;
-                    int cx = origin.X + (int)(Math.Pow(i, 1.6) * curve * us);
-                    cx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), cx));
-                    int cy = height - IconSize / 2 - S(6) - i * step;
-                    items[i].Rect = new Rectangle(cx - IconSize / 2, cy - IconSize / 2, IconSize, IconSize);
-                    // Labels lean along the arc: flat near the dock, tilting up toward the top (about 17 degrees at the 10th item).
-                    double dx = style == "list" ? 0 : 1.6 * curve * Math.Pow(Math.Max(i, 0.01), 0.6);
-                    items[i].Angle = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * i);
-                    items[i].Label = FitName(items[i].Name, (items[i].Rect.Left - S(24)) / Math.Cos(items[i].Angle * Math.PI / 180) - S(22));
-                }
+                // Newest (index 0) sits lowest, closest to the dock; the stack bends to the right.
+                double curve = style == "list" ? 0 : 2.5;
+                int cx = origin.X + (int)(Math.Pow(i, 1.6) * curve * us);
+                cx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), cx));
+                int cy = height - IconSize / 2 - S(6) - i * step;
+                items[i].Rect = new Rectangle(cx - IconSize / 2, cy - IconSize / 2, IconSize, IconSize);
+                // Labels lean along the arc: flat near the dock, tilting up toward the top (about 17 degrees at the 10th item).
+                double dx = style == "list" ? 0 : 1.6 * curve * Math.Pow(Math.Max(i, 0.01), 0.6);
+                items[i].Angle = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * i);
+                items[i].Label = FitName(items[i].Name, (items[i].Rect.Left - S(24)) / Math.Cos(items[i].Angle * Math.PI / 180) - S(22));
             }
             moreRect = Rectangle.Empty;
-            if (!grid && items.Count > 0)
+            if (items.Count > 0)
             {
                 // "Open in Explorer" button on the next slot above the stack (the Dock's "More in Finder" arrow circle).
                 int i = items.Count;
@@ -219,36 +203,35 @@ namespace MacDock
 
         bool labelsLeft;
         string style;
-        Rectangle panel;
 
         static string StyleFile { get { return AppPaths.Setting("fanstyle.txt"); } }
         public static string GetStyle()
         {
-            try { string s = File.ReadAllText(StyleFile).Trim().ToLowerInvariant(); if (s == "grid" || s == "list") return s; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            if (File.Exists(StyleFile)) try { string s = File.ReadAllText(StyleFile).Trim().ToLowerInvariant(); if (s == "grid" || s == "list") return s; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             return "fan";
         }
         public static void SetStyle(string s) { try { SettingsStore.WriteText(StyleFile, s); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
 
         // Never blank: the shell icon, then the shell's image factory, then the generic icon for the file type (or folder), then a lettered tile.
-        static Bitmap IconFor(FanItem it)
+        internal static Bitmap IconFor(string path, string name, bool isDir)
         {
             Bitmap b = null;
-            try { b = DockForm.LoadShellIcon(it.Path, 0, 0); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            try { b = DockForm.LoadShellIcon(path, 0, 0); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             if (b != null && !ShellIcons.IsBlank(b)) return b;
-            Program.Log("FAN icon fallback: " + it.Path + (b == null ? " (null)" : " (blank)"));
-            try { Bitmap f = ShellIcons.Load(it.Path, 96); if (f != null && !ShellIcons.IsBlank(f)) return f; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            Program.Log("FAN icon fallback: " + path + (b == null ? " (null)" : " (blank)"));
+            try { Bitmap f = ShellIcons.Load(path, 96); if (f != null && !ShellIcons.IsBlank(f)) return f; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             try
             {
                 // By type only (the file itself may be unreadable, offline or a broken shortcut): .zip, .exe, folder...
-                string key = it.IsDir ? "folder" : (Path.GetExtension(it.Path).Length > 0 ? Path.GetExtension(it.Path) : "file");
-                Bitmap g = DockForm.LoadShellIcon(key, 0x10 /*SHGFI_USEFILEATTRIBUTES*/, it.IsDir ? 0x10u : 0x80u);
+                string key = isDir ? "folder" : (Path.GetExtension(path).Length > 0 ? Path.GetExtension(path) : "file");
+                Bitmap g = DockForm.LoadShellIcon(key, 0x10 /*SHGFI_USEFILEATTRIBUTES*/, isDir ? 0x10u : 0x80u);
                 if (g != null && !ShellIcons.IsBlank(g)) return g;
             }
             catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            return ShellIcons.Generic(it.Name, 96);
+            return ShellIcons.Generic(name, 96);
         }
 
-        static bool IsImage(string p)
+        internal static bool IsImage(string p)
         {
             string e = Path.GetExtension(p).ToLowerInvariant();
             return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp" || e == ".gif"
@@ -272,13 +255,13 @@ namespace MacDock
             return t.Clone(new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1), t.PixelFormat);
         }
 
-        static Bitmap MakeThumb(string path, int px)
+        internal static Bitmap MakeThumb(string path, int px)
         {
             // The shell's cached thumbnail decodes outside GDI+. Decoding big images with GDI+ on this background thread held GDI+'s
             // process-wide lock for seconds and froze every dock paint (the "folder click hangs" stall).
             try
             {
-                using (Bitmap t0 = ShellIcons.LoadThumb(path, px))
+                using (Bitmap t0 = ShellIcons.LoadPicture(path, px))
                 {
                     Bitmap trimmed = null;
                     try
@@ -324,12 +307,6 @@ namespace MacDock
                 return bmp;
             }
         }
-
-        protected override CreateParams CreateParams
-        {
-            get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x80 | 0x08000000; return cp; }
-        }
-        protected override bool ShowWithoutActivation { get { return true; } }
 
         // Startup warm-up: build one fan off screen (window handle, JIT, first GDI+ draw) so the first real folder click opens instantly.
         public static void Warm(string folder)
@@ -379,6 +356,8 @@ namespace MacDock
             return 0;
         }
 
+        public override void Reveal() { Show(); }
+
         public new void Show()
         {
             Log("Show after ctor " + ((clk.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms");
@@ -393,7 +372,7 @@ namespace MacDock
 
         // 0..1 progress of item i's fan-out (staggered), with a little overshoot.
         // 0..1 how far open the fan is (drives the dock tile's fade and scale, so both move together).
-        public double Presence
+        public override double Presence
         {
             get
             {
@@ -542,7 +521,7 @@ namespace MacDock
         }
 
         // Rendered before the animation clock starts, so no frame of the fan-out pays for text.
-        void PrepareLabels() { if (style != "grid") foreach (FanItem it in items) Sprite(it, false); }
+        void PrepareLabels() { foreach (FanItem it in items) Sprite(it, false); }
 
         // The items outlive the window (folder cache), their GDI surfaces must not.
         void FreeSprites()
@@ -559,9 +538,7 @@ namespace MacDock
         bool Hits(int i, Point c, int slack)
         {
             Rectangle r = items[i].Rect;
-            if (style == "grid") r = new Rectangle(r.Left - S(22), r.Top - S(4), r.Width + S(44), r.Height + S(28));
             if (Rectangle.Inflate(r, slack, slack).Contains(c)) return true;
-            if (style == "grid") return false;
             int gap = S(labelsLeft ? 14 : 10);
             var pivot = new Point(labelsLeft ? r.Left - gap : r.Right + gap, r.Top + (r.Height - LabelH) / 2 - LabelLift(i) + LabelH / 2);
             return InLabel(c, pivot, labelsLeft, LabelWidth(items[i]), LabelH, gap, labelsLeft ? items[i].Angle : -items[i].Angle, slack);
@@ -598,26 +575,29 @@ namespace MacDock
         }
 
         DateTime closeStart = DateTime.MinValue; bool closeDone;
-        public bool Pinned; // opened by a click: stays until the arrow tile (or the folder) is clicked
         bool wasRDown = true, menuOpen, dragging;
         int pressIdx = -1;
         Point pressPt;
 
         void ShowItemMenu(FanItem it, Point at)
         {
-            string path = it.Path;
-            bool isDir = it.IsDir;
             menuOpen = true;
+            ItemMenu(this, it.Path, it.Name, it.IsDir, at, () => { menuOpen = false; if (!IsDisposed && !Pinned) BeginInvoke((Action)(() => Close())); });
+        }
+
+        // The right-click menu of a file or folder, above the popup it is in.
+        internal static void ItemMenu(Form over, string path, string name, bool isDir, Point at, Action done)
+        {
             var list = new List<MenuEntry>
             {
-                MenuEntry.Item(it.Name.Length > 28 ? it.Name.Substring(0, 25) + "..." : it.Name, null, null), // header
+                MenuEntry.Item(name.Length > 28 ? name.Substring(0, 25) + "..." : name, null, null), // header
                 MenuEntry.Sep(),
                 MenuEntry.Item("Open", null, () => Open(path)),
                 MenuEntry.Item("Quick Look", null, () => QuickLook.Show(path)),
                 MenuEntry.Item("Show in Folder", null, () => { ThreadPool.QueueUserWorkItem(_ => { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); }),
                 MenuEntry.Item("Copy Path", null, () => { try { Clipboard.SetText(path); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }),
                 MenuEntry.Sep(),
-                isDir ? MenuEntry.Item("Copy Name", null, () => { try { Clipboard.SetText(it.Name); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }) : MenuEntry.Item("Send with LocalSend", null, () => LocalSendPopup.Open(new[] { path })),
+                isDir ? MenuEntry.Item("Copy Name", null, () => { try { Clipboard.SetText(name); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }) : MenuEntry.Item("Send with LocalSend", null, () => LocalSendPopup.Open(new[] { path })),
                 MenuEntry.Item("Move to Recycle Bin", null, () =>
                 {
                     try
@@ -630,18 +610,18 @@ namespace MacDock
             };
             // Same frosted popup as the dock's own menu; it is shown after the fan, so it stacks above it.
             MenuPopup menu = null;
-            menu = new MenuPopup(list, at, 0, () => { menuOpen = false; if (!IsDisposed && !Pinned) BeginInvoke((Action)(() => Close())); });
+            menu = new MenuPopup(list, at, 0, done);
             menu.launchpadGlass = true;
-            Rectangle area = Screen.FromPoint(at).Bounds;
-            menu.Top = Math.Max(area.Top + S(4), at.Y - menu.Height - S(8));
+            Rectangle area = Screen.FromPoint(at).Bounds; float us = Dpi.Of(new Rectangle(at, new Size(1, 1)));
+            menu.Top = Math.Max(area.Top + Dpi.S(4, us), at.Y - menu.Height - Dpi.S(8, us));
             menu.Show();
             // Force the menu above the fan inside the topmost band.
             Action raise = () => { try { if (!menu.IsDisposed && menu.IsHandleCreated) Native.SetWindowPos(menu.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
             raise();
-            BeginInvoke(raise);
+            over.BeginInvoke(raise);
         }
 
-        static void Open(string path)
+        internal static void Open(string path)
         {
             if (CaptureOpen.FromDock(path)) return;
             // ShellExecute can block for ~1s (Explorer handshake); never run it on the UI thread or the fan's close animation and the dock freeze.
@@ -671,19 +651,6 @@ namespace MacDock
                 g.InterpolationMode = Animating ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBicubic; // cheaper filtering while moving keeps every frame under the refresh interval
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center, Trimming = StringTrimming.None, FormatFlags = StringFormatFlags.NoWrap };
-                if (style == "grid" && items.Count > 0)
-                {
-                    double pp = Math.Max(0, Math.Min(1, Progress(0)));
-                    int pa = (int)(235 * Math.Min(1, pp * 2));
-                    // The panel grows out of the dock icon.
-                    float k = (float)(0.2 + 0.8 * Math.Min(1, pp));
-                    var pr2 = new RectangleF(origin.X + (panel.Left - origin.X) * k, panel.Bottom - panel.Height * k, panel.Width * k, panel.Height * k);
-                    using (GraphicsPath gp = Layered.RoundedRect(pr2, S(18)))
-                    {
-                        using (var b = new SolidBrush(Color.FromArgb(pa * 250 / 255, 28, 28, 34))) g.FillPath(b, gp);
-                        using (var pen = new Pen(Color.FromArgb(pa / 3, 255, 255, 255), us)) g.DrawPath(pen, gp);
-                    }
-                }
                 for (int n = items.Count - 1; n >= 0; n--) // far ones first so near ones overlap them; hovered one is drawn last (on top)
                 {
                     int i = n;
@@ -731,21 +698,7 @@ namespace MacDock
                         g.Restore(rotSaved);
                     }
 
-                    if (style == "grid")
-                    {
-                        if (pr > 0.5)
-                        {
-                            int la = (int)(255 * Math.Min(1, (pr - 0.5) / 0.5));
-                            var gf = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                            var lr = new Rectangle(r.Left + r.Width / 2 - S(48), r.Bottom + S(3), S(96), S(20));
-                            if (hot)
-                                using (GraphicsPath gp = Layered.RoundedRect(lr, S(6)))
-                                using (var hb = new SolidBrush(Color.FromArgb(la * 150 / 255, 10, 110, 230))) g.FillPath(hb, gp);
-                            using (var tb = new SolidBrush(Color.FromArgb(la, 250, 250, 252)))
-                                g.DrawStringAA(it.Name, font, tb, lr, gf);
-                        }
-                    }
-                    else if (pr > 0.55)
+                    if (pr > 0.55)
                     {
                         int lw = LabelWidth(it);
                         int la = (int)(255 * Math.Min(1, (pr - 0.55) / 0.45));
@@ -816,7 +769,7 @@ namespace MacDock
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!closeDone && !IsDisposed && IsHandleCreated && Visible && items.Count > 0 && style != "grid" && e.CloseReason == CloseReason.UserClosing)
+            if (!closeDone && !IsDisposed && IsHandleCreated && Visible && items.Count > 0 && e.CloseReason == CloseReason.UserClosing)
             {
                 if (closeStart == DateTime.MinValue) { closeStart = DateTime.UtcNow; hover = -1; moreHot = false; for (int k = 0; k < items.Count; k++) items[k].Hot = 0; }
                 e.Cancel = true; return;
