@@ -359,6 +359,22 @@ namespace MacDock.Tests
             }
         }
 
+        [Test]
+        public static void AFailedSendFreesThePeerForTheNextTry()
+        {
+            using (var from = new TempDir()) using (var to = new TempDir()) using (var peer = new Peer(to.Path, null))
+            {
+                File.WriteAllText(from.File("a.txt"), "a");
+                var me = new LocalSendNode("me", from.Path); bool ok;
+                using (new FileStream(from.File("a.txt"), FileMode.Open, FileAccess.Read, FileShare.None)) // open in another app
+                    Assert.True(me.SendFiles(peer.Address, new[] { from.File("a.txt") }, null, null, out ok).StartsWith("Could not send to Peer"), "reported");
+                Assert.False(ok, "not sent");
+                Assert.Equal(0, Sessions(peer.Node).Count, "the peer is not left waiting");
+                me.SendFiles(peer.Address, new[] { from.File("a.txt") }, null, null, out ok);
+                Assert.True(ok, "the next try works");
+            }
+        }
+
         // ---------- Esc while recording ----------
 
         [Test]
@@ -391,7 +407,8 @@ namespace MacDock.Tests
                 try
                 {
                     Assert.Throws<IOException>(() => File.WriteAllText(f, "x"), "nothing writes over a damaged file");
-                    SettingsStore.PutBack(f, copy);
+                    var reader = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    using (new Timer(_ => reader.Dispose(), null, 200, Timeout.Infinite)) SettingsStore.PutBack(f, copy); // waits for a short read to end
                     Assert.Equal("@size 50", File.ReadAllText(f), "the good copy is back");
                     Assert.Equal(64L, new FileInfo(f + ".damaged").Length, "the damaged file is kept");
                     Assert.True(File.Exists(copy), "so is the copy");

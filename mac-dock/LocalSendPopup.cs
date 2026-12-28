@@ -138,8 +138,9 @@ namespace MacDock
             if (n == null) { message = LocalSend.Status; Invalidate(); return; }
             List<LsPeer> now = n.Peers();
             string k = string.Join("|", now.Select(p => p.Fingerprint + p.Alias));
+            peers = now; // also when it looks the same: a device can come back with another address
             if (k == key) return;
-            key = k; peers = now; hoverRow = -1;
+            key = k; hoverRow = -1;
             ApplyLayout(); Invalidate();
         }
 

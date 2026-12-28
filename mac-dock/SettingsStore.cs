@@ -146,7 +146,17 @@ namespace MacDock
         internal static void PutBack(string file, string copy)
         {
             string tmp = file + ".tmp";
-            Replace(file, () => { File.Copy(copy, tmp, true); File.Replace(tmp, file, file + ".damaged"); });
+            Replace(file, () =>
+            {
+                File.Copy(copy, tmp, true);
+                for (int attempt = 1; ; attempt++)
+                    try
+                    {
+                        if (File.Exists(file)) File.Replace(tmp, file, file + ".damaged"); else File.Move(tmp, file);
+                        return;
+                    }
+                    catch (IOException) { if (attempt >= 40) throw; System.Threading.Thread.Sleep(50); } // a reader holds it for a moment
+            });
         }
 
         static void Protect()

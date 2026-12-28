@@ -484,15 +484,12 @@ namespace MacDock
             }
             catch (Exception ex)
             {
-                if (cancel != null && cancel.Requested) // the closed socket shows up as any kind of error
-                {
-                    Log("send: cancelled");
-                    if (session != null) TellCancelled(baseUrl, session, peer);
-                    return "Sending cancelled";
-                }
+                bool cancelled = cancel != null && cancel.Requested; // the closed socket shows up as any kind of error
+                Log(cancelled ? "send: cancelled" : "send: FAILED " + ex);
+                if (session != null) TellCancelled(baseUrl, session, peer); // also after a failure: a device still waiting would call itself busy at the next try
+                if (cancelled) return "Sending cancelled";
                 string detail = ex.Message;
                 if (ex.InnerException != null) detail += " (" + ex.InnerException.Message + ")";
-                Log("send: FAILED " + ex);
                 return "Could not send to " + peer.Alias + ": " + detail;
             }
         }
@@ -895,12 +892,12 @@ namespace MacDock
             catch { return -1; } // a network share or an odd path: don't refuse on a guess
         }
 
-        // Free means no such file or folder, and no other upload on its way there.
+        // Free means no such file or folder, and no other upload on its way there. The ".part" is looked at first: it may be renamed meanwhile.
         static string UniquePath(string p)
         {
-            if (!Exists(p) && !Exists(p + ".part")) return p;
+            if (!Exists(p + ".part") && !Exists(p)) return p;
             string dir = Path.GetDirectoryName(p), name = Path.GetFileNameWithoutExtension(p), ext = Path.GetExtension(p);
-            for (int i = 1; ; i++) { string c = Path.Combine(dir, name + " (" + i + ")" + ext); if (!Exists(c) && !Exists(c + ".part")) return c; }
+            for (int i = 1; ; i++) { string c = Path.Combine(dir, name + " (" + i + ")" + ext); if (!Exists(c + ".part") && !Exists(c)) return c; }
         }
 
         public static string FormatSize(long b)
