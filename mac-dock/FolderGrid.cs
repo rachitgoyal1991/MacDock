@@ -1,5 +1,5 @@
-// A folder in the Dock as a grid (its "Grid" view): everything in it, newest first, in a panel that scrolls. A folder in
-// it opens in the same panel, with a button back. Only the rows in view are drawn; their icons and thumbnails are loaded on
+// A folder in the Dock as a grid (its "Grid" view): everything in it, in a panel that scrolls. A folder in it opens in
+// the same panel, with a button back. Opened by a click it also takes the keyboard (FolderGridKeys.cs). Only the rows in view are drawn; their icons and thumbnails are loaded on
 // a background thread as they come near, and let go again far from view, so a folder with thousands of files opens at once.
 
 using System;
@@ -70,16 +70,16 @@ namespace MacDock
 
         const int IconUnits = 60, Keep = 40, MostCols = 7; // Keep: items whose pictures stay in memory while the folder is closed
         sealed class Listing { public List<Entry> List; public DateTime Stamp; public int Used; public bool Pictures; }
-        static readonly Dictionary<string, Listing> cache = new Dictionary<string, Listing>(StringComparer.OrdinalIgnoreCase); // by icon size and folder
+        static readonly Dictionary<string, Listing> cache = new Dictionary<string, Listing>(StringComparer.OrdinalIgnoreCase); // by icon size, order and folder
         static readonly HashSet<string> inflight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly ConcurrentDictionary<string, Bitmap> types = new ConcurrentDictionary<string, Bitmap>(); // icons shared by every file of a type
         static readonly HashSet<string> ownIcon = new HashSet<string> { ".exe", ".lnk", ".url", ".ico", ".cur", ".ani", ".scr", ".website", ".appref-ms", ".library-ms" };
 
-        static string Key(string folder, int px) { return px + "|" + folder.TrimEnd('\\'); }
+        static string Key(string folder, int px, string sort) { return px + "|" + sort + "|" + folder.TrimEnd('\\'); }
 
-        // The folder's items, newest first. Items that are still the same are the same objects as before, with their pictures.
+        // The folder's items in the order asked for. Items that are still the same are the same objects as before, with their pictures.
         // Null when the folder can't be read.
-        internal static List<Entry> Read(string folder, List<Entry> before)
+        internal static List<Entry> Read(string folder, List<Entry> before, string sort = FolderSort.Date)
         {
             var known = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             if (before != null) foreach (Entry e in before) known[e.Path] = e;
@@ -101,23 +101,23 @@ namespace MacDock
                         e = new Entry { Path = f.FullName, Name = f.Name, IsDir = f is DirectoryInfo, Time = time, Cloud = cloud };
                     list.Add(e);
                 }
+                list.Sort((p, q) => FolderSort.Compare(p, q, sort));
             }
             catch (Exception ex) { DockLog.Swallowed(ex); return null; }
-            list.Sort((p, q) => p.Time != q.Time ? q.Time.CompareTo(p.Time) : string.Compare(p.Name, q.Name, StringComparison.CurrentCultureIgnoreCase));
             return before != null && list.SequenceEqual(before) ? before : list;
         }
 
-        static List<Entry> Cached(string folder, int px)
+        static List<Entry> Cached(string folder, int px, string sort)
         {
-            lock (cache) { Listing l; if (!cache.TryGetValue(Key(folder, px), out l)) return null; l.Used = Environment.TickCount; return l.List; }
+            lock (cache) { Listing l; if (!cache.TryGetValue(Key(folder, px, sort), out l)) return null; l.Used = Environment.TickCount; return l.List; }
         }
 
-        static void Store(string folder, int px, List<Entry> list, DateTime stamp)
+        static void Store(string folder, int px, string sort, List<Entry> list, DateTime stamp)
         {
             lock (cache)
             {
                 Listing l;
-                if (!cache.TryGetValue(Key(folder, px), out l)) cache[Key(folder, px)] = l = new Listing();
+                if (!cache.TryGetValue(Key(folder, px, sort), out l)) cache[Key(folder, px, sort)] = l = new Listing();
                 if (l.List != list) l.Pictures = false;
                 l.List = list; l.Stamp = stamp; l.Used = Environment.TickCount;
                 while (cache.Count > 12) cache.Remove(cache.OrderByDescending(p => unchecked(Environment.TickCount - p.Value.Used)).First().Key);
@@ -130,7 +130,7 @@ namespace MacDock
         public static new void Prefetch(string folder, float scale)
         {
             int px = Dpi.S(IconUnits, scale);
-            string key = Key(folder, px);
+            string sort = FolderSort.Of(folder), key = Key(folder, px, sort);
             lock (inflight) if (!inflight.Add(key)) return;
             var t = new Thread(() =>
             {
@@ -139,10 +139,10 @@ namespace MacDock
                     AppInfo.Probe(folder);
                     DateTime stamp = StampOf(folder);
                     Listing l; lock (cache) cache.TryGetValue(key, out l);
-                    if (l != null && l.Stamp == stamp && l.Pictures) return;
-                    List<Entry> list = Read(folder, l == null ? null : l.List);
+                    if (l != null && l.Stamp == stamp && l.Pictures && l.List.Take(Keep).All(e => e.Icon != null && !e.WantsThumb)) return; // another order may have let them go
+                    List<Entry> list = Read(folder, l == null ? null : l.List, sort);
                     if (list == null) return;
-                    Store(folder, px, list, stamp);
+                    Store(folder, px, sort, list, stamp);
                     foreach (Entry e in list.Take(Keep)) if (e.Icon == null) Fill(e, px);
                     foreach (Entry e in list.Take(Keep)) if (e.WantsThumb) Fill(e, px);
                     lock (cache) if (cache.TryGetValue(key, out l) && l.List == list) l.Pictures = true;
@@ -299,6 +299,7 @@ namespace MacDock
             vsync = new VsyncDriver(this, Frame);
             scroll = new SmoothScroll(this, () => page.Scroll, v => { page.Scroll = v; barUsed = DateTime.UtcNow; }, () => MaxScroll(page), () => page.View, () => { Run(); Render(); });
             timer.Tick += (s, e) => Poll();
+            sort = FolderSort.Of(folder);
             page = PageFor(folder); path.Add(page);
             Arrange(true);
         }
@@ -308,7 +309,7 @@ namespace MacDock
         Page PageFor(string folder)
         {
             string name = System.IO.Path.GetFileName(folder.TrimEnd('\\'));
-            var p = new Page { Folder = folder, Title = name.Length > 0 ? name : folder, Items = Cached(folder, icon) };
+            var p = new Page { Folder = folder, Title = name.Length > 0 ? name : folder, Items = Cached(folder, icon, sort) };
             Load(p);
             return p;
         }
@@ -318,16 +319,16 @@ namespace MacDock
         void Load(Page p, bool onlyIfChanged = false)
         {
             if (p.Busy) return;
-            List<Entry> before = p.Items;
+            List<Entry> before = p.Items; string by = sort;
             p.Busy = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 DateTime stamp = StampOf(p.Folder);
                 if (onlyIfChanged && stamp.Ticks == Interlocked.Read(ref p.Stamp)) { p.Busy = false; return; }
                 Interlocked.Exchange(ref p.Stamp, stamp.Ticks);
-                List<Entry> now = Read(p.Folder, before);
+                List<Entry> now = Read(p.Folder, before, by);
                 p.Failed = now == null;
-                if (now != null) Store(p.Folder, icon, now, stamp);
+                if (now != null) Store(p.Folder, icon, by, now, stamp);
                 p.Arrived = now ?? new List<Entry>();
                 p.Busy = false;
             });
@@ -450,11 +451,20 @@ namespace MacDock
         void Poll()
         {
             if (IsDisposed || closing) return;
+            KeysPoll();
+            if (IsDisposed || closing) return;
+            if (FolderSort.Of(path[0].Folder) != sort) Resort();
             List<Entry> got = page.Arrived;
             if (got != null)
             {
                 page.Arrived = null;
-                if (got != page.Items || page.Failed) { page.Items = got; hover = press = OnNothing; Arrange(false); fresh = true; }
+                if (got != page.Items || page.Failed) 
+                {
+                    int was = hover; if (keyed && was >= 0) pick = page.Items[was].Path;
+                    int top = was < 0 ? 0 : was / page.Cols * cellH; bool seen = was < 0 || (top + cellH > scroll.Goal && top < scroll.Goal + page.View);
+                    page.Items = got; hover = press = OnNothing; Arrange(false); fresh = true;
+                    if (keyed && seen) Choose(IndexOf(pick, was)); else if (keyed) hover = IndexOf(pick, was); // scrolled away from it: stay there
+                }
             }
             else if (page.Items == null && !waitShown && (DateTime.UtcNow - page.Since).TotalMilliseconds > 250) { waitShown = true; fresh = true; }
             else if ((DateTime.UtcNow - looked).TotalMilliseconds > 800) { looked = DateTime.UtcNow; Load(page, true); }
@@ -510,6 +520,8 @@ namespace MacDock
         {
             base.OnMouseMove(e);
             if (closing || menuOpen) return;
+            if (keyed && e.Location == mouseAt) return; // only what is under a resting pointer moved
+            keyed = false; mouseAt = e.Location;
             if (press == OnBar) { DragBar(e.Y); return; }
             Point_(e.Location);
             if (press < 0 || e.Button != MouseButtons.Left || dragging || (Math.Abs(e.X - pressAt.X) <= S(6) && Math.Abs(e.Y - pressAt.Y) <= S(6))) return;
@@ -521,7 +533,7 @@ namespace MacDock
             if (!Pinned) Close();
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!closing && press != OnBar) Point_(new Point(-1, -1)); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!closing && press != OnBar && !keyed) Point_(new Point(-1, -1)); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -545,13 +557,14 @@ namespace MacDock
             base.OnMouseUp(e);
             if (closing || dragging) return;
             int hit = HitAt(e.Location), was = press;
-            if (e.Button == MouseButtons.Right) { if (hit >= 0) ItemMenu(page.Items[hit]); return; }
+            if (e.Button == MouseButtons.Right) { if (hit >= 0) ItemMenu(page.Items[hit]); else if (hit == OnNothing && Panel.Contains(e.Location)) SortMenu(); return; }
             if (e.Button != MouseButtons.Left) return;
             press = OnNothing;
+            if (was == OnNothing && hit == OnNothing) TakeFocus();
             if (was == OnNothing || was != hit || was == OnBar) { barUsed = DateTime.UtcNow; Run(); Render(); return; }
             Page before = page;
             Click(hit);
-            if (page != before) { turned = true; turnedAt = e.Location; turnedTime = GetMessageTime(); }
+            if (page != before) { turned = true; turnedAt = e.Location; turnedTime = GetMessageTime(); TakeFocus(); }
         }
 
         void Click(int hit)
@@ -703,7 +716,7 @@ namespace MacDock
                 var c = new Rectangle(x0 + i % pg.Cols * cellW, v.Y + i / pg.Cols * cellH - off, cellW, cellH);
                 if (live && (i == hover || i == press))
                     using (GraphicsPath hp = Layered.RoundedRect(new RectangleF(c.X + S(3), c.Y + S(2), c.Width - S(6), c.Height - S(4)), S(10)))
-                    using (var b = new SolidBrush(Color.FromArgb(i == press ? 56 : 34, 255, 255, 255))) g.FillPath(b, hp);
+                    using (var b = new SolidBrush(Color.FromArgb(i == press || keyed ? 56 : 34, 255, 255, 255))) g.FillPath(b, hp);
                 Bitmap img = e.Thumb ?? IconGlass.Of(e.Icon);
                 if (img != null) g.DrawImage(img, new Rectangle(c.X + (cellW - icon) / 2, c.Y + S(9), icon, icon)); else lacking = true;
                 if (e.Label == null) e.Label = NamePicture(e.Name);
@@ -752,7 +765,7 @@ namespace MacDock
         {
             if (!closeDone && !IsDisposed && IsHandleCreated && Visible && !Motion.Reduced && e.CloseReason == CloseReason.UserClosing)
             {
-                if (!closing) { closing = true; hover = press = OnNothing; Run(); }
+                if (!closing) { closing = true; hover = press = OnNothing; GiveBack(); Run(); }
                 e.Cancel = true; return;
             }
             base.OnFormClosing(e);
@@ -760,6 +773,7 @@ namespace MacDock
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            GiveBack();
             timer.Stop(); vsync.Sleep(); quit = true; wake.Set(); Gone();
             foreach (Page p in path) if (p.Items != null) Trim(p.Items, 0, Keep);
             base.OnFormClosed(e);

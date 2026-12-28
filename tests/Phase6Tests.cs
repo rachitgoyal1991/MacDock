@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Forms;
 namespace MacDock.Tests
 {
     static class BadgeTests
@@ -235,6 +236,30 @@ namespace MacDock.Tests
                 Assert.Equal(RecycleBin.Sent.ForGood, RecycleBin.Send(net), "agreed to"); Assert.True(!System.IO.File.Exists(file), "and gone");
             }
             finally { RecycleBin.Agree = before; System.IO.File.Delete(file); }
+        }
+
+        [Test]
+        public static void FolderGridSorts()
+        {
+            Func<string, bool, long, FolderGrid.Entry> make = (n, dir, time) => new FolderGrid.Entry { Path = n, Name = n, IsDir = dir, Time = time };
+            var list = new System.Collections.Generic.List<FolderGrid.Entry> { make("photo 10.png", false, 3), make("Zebra", true, 1), make("photo 2.png", false, 2), make("Bill.pdf", false, 4) };
+            Func<string, string> by = s => { list.Sort((p, q) => FolderSort.Compare(p, q, s)); return string.Join(",", list.ConvertAll(e => e.Name).ToArray()); };
+            Assert.Equal("Bill.pdf,photo 2.png,photo 10.png,Zebra", by(FolderSort.Name), "by name, 2 before 10");
+            Assert.Equal("Bill.pdf,photo 10.png,photo 2.png,Zebra", by(FolderSort.Date), "newest first");
+            Assert.Equal("Zebra,Bill.pdf,photo 2.png,photo 10.png", by(FolderSort.Kind), "folders, then by type");
+        }
+
+        [Test]
+        public static void FolderGridKeysMoveTheHighlight()
+        {
+            // 17 items in rows of 5: the last row has 2.
+            Func<Keys, int, int> to = (k, at) => FolderGrid.Next(k, at, 17, 5, 2);
+            Assert.Equal(0, to(Keys.Down, -1), "the first key chooses the first item");
+            Assert.Equal(5, to(Keys.Right, 4), "on to the next row"); Assert.Equal(16, to(Keys.Right, 16), "the end"); Assert.Equal(0, to(Keys.Left, 0), "the start");
+            Assert.Equal(7, to(Keys.Down, 2), "a row down"); Assert.Equal(16, to(Keys.Down, 13), "nothing right below: the last item"); Assert.Equal(15, to(Keys.Down, 15), "already in the last row");
+            Assert.Equal(2, to(Keys.Up, 7), "a row up"); Assert.Equal(3, to(Keys.Up, 3), "already in the first row");
+            Assert.Equal(12, to(Keys.PageDown, 2), "a page down"); Assert.Equal(16, to(Keys.PageDown, 12), "the last row"); Assert.Equal(2, to(Keys.PageUp, 7), "the first row, same column");
+            Assert.Equal(-1, to(Keys.A, 3), "another key"); Assert.Equal(-1, FolderGrid.Next(Keys.Down, -1, 0, 5, 2), "an empty folder");
         }
 
         [Test]

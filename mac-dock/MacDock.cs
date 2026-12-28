@@ -178,6 +178,7 @@ namespace MacDock
 #if SELFTEST
             if (AppPaths.TestProfile != null && args.Length == 4 && args[2] == "--pcmanager-shot") { Environment.ExitCode = PCManagerApp.Shot(args[3]); return; }
             if (AppPaths.TestProfile != null && args.Length == 4 && args[2] == "--launchpad-shot") { Environment.ExitCode = MissionControl.Shot(args[3]); return; }
+            { int gk = Array.IndexOf(args, "--grid-keys-test"); if (gk >= 0) { Environment.ExitCode = FolderGrid.TestKeys(args[gk + 1], int.Parse(args[gk + 2]), args[gk + 3]); return; } }
             { int gt = Array.IndexOf(args, "--grid-test"); if (gt >= 0) { Environment.ExitCode = FolderGrid.Test(args[gt + 1], int.Parse(args[gt + 2]), args[gt + 3], args.Length > gt + 4 ? int.Parse(args[gt + 4]) / 100f : 0); return; } }
             if (AppPaths.TestProfile != null && !args.Contains("--fan-bench")) { Environment.ExitCode = WidgetTest.Run(); return; } // widgets alone, on their own files
 #endif
@@ -3251,6 +3252,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             {
                 // Clicking a folder stack opens its fan (or folds it back when it is already open); "Open in Explorer" sits at the fan's top.
                 bool wasOpen = preview is FolderPopup && previewItem != null && previewItem.Key == it.Key;
+                // A grid that opened under the pointer stays, and takes the keyboard; the next click folds it back.
+                var grid = preview as FolderGrid;
+                if (wasOpen && grid != null && !grid.Pinned && !grid.Closing) { grid.Pinned = true; return; }
                 Program.Mark = "Activate:closing-preview"; if (preview != null) preview.Close(); Program.Mark = "Activate:preview-closed";
                 if (!wasOpen) { ShowPreview(it); if (preview is FolderPopup) ((FolderPopup)preview).Pinned = true; }
                 return;
@@ -3759,6 +3763,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 click.Checked = SetCfg.GetBool("fan-click", false);
                 view.Add(click);
                 list.Add(MenuEntry.Menu("View As", "grid", view));
+                if (cur == "grid") list.Add(MenuEntry.Menu("Sort By", "sort", FolderSort.Menu(Environment.ExpandEnvironmentVariables(it.Target))));
             }
             if (looks.Count > 0) list.Add(MenuEntry.Menu("Customize", "pencil", looks));
             Wallpapers.AddNext(list);

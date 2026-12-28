@@ -104,6 +104,10 @@ namespace MacDock
                 case "grid": // square.grid.2x2
                     for (int i = 0; i < 4; i++) Box(g, p, i % 2 == 0 ? -8 : 1.4f, i < 2 ? -8 : 1.4f, 6.6f, 6.6f, 2);
                     break;
+                case "sort": // arrow.up.arrow.down
+                    Line(g, p, -4, 8, -4, -8); Line(g, p, -7.5f, -4.5f, -4, -8, -0.5f, -4.5f);
+                    Line(g, p, 4, -8, 4, 8); Line(g, p, 0.5f, 4.5f, 4, 8, 7.5f, 4.5f);
+                    break;
                 case "photo":
                     Box(g, p, -8.5f, -7, 17, 14, 3);
                     g.DrawEllipse(p, -5, -3.8f, 3, 3);

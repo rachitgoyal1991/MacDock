@@ -605,6 +605,11 @@ namespace MacDock
                 isDir ? MenuEntry.Item("Copy Name", null, () => { try { Clipboard.SetText(name); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }) : MenuEntry.Item("Send with LocalSend", null, () => LocalSendPopup.Open(new[] { path })),
                 MenuEntry.Item("Move to Recycle Bin", null, () => ThreadPool.QueueUserWorkItem(_ => RecycleBin.Delete(path)))
             };
+            PopMenu(over, list, at, done);
+        }
+
+        internal static void PopMenu(Form over, List<MenuEntry> list, Point at, Action done)
+        {
             // Same frosted popup as the dock's own menu; it is shown after the fan, so it stacks above it.
             MenuPopup menu = null;
             menu = new MenuPopup(list, at, 0, done);

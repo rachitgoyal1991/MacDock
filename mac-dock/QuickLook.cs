@@ -100,6 +100,9 @@ namespace MacDock
         static List<string> picked;          // the whole Explorer selection, when more than one
 
         public static void Show(string path) { Show(path, null); }
+        internal static void ShowFrom(string path, Point from) { origin = from; Show(path); }
+        internal static Form Shown { get { return window != null && !window.IsDisposed && window.Visible && window.WindowState != FormWindowState.Minimized ? window : null; } }
+        internal static bool Opened; // the last one closed because its file was opened in an app
 
         public static void Show(string path, List<string> together)
         {
@@ -112,7 +115,7 @@ namespace MacDock
             if (old != null) old.Leave(window);
             window.Show();
             window.Activate();
-            WinUtil.Focus(window.Handle);
+            if (Native.GetForegroundWindow() != window.Handle) WinUtil.Focus(window.Handle); // its Alt tap would open our own window menu, which eats the next keys
         }
 
         static Point origin;                 // where the next window grows from
@@ -507,7 +510,7 @@ namespace MacDock
 
         void OpenIt()
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); Close(); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); QuickLook.Opened = true; Close(); }
             catch (Exception ex) { Program.Log(ex); }
         }
 

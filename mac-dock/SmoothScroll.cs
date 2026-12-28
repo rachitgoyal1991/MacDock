@@ -33,11 +33,31 @@ namespace MacDock
         {
             if (max() <= 0 || delta == 0) return;
             if (Motion.Reduced) { set(Math.Max(0, Math.Min(max(), get() - delta * unit))); redraw(); return; }
+            Ready();
+            kin.Wheel(delta, unit);
+            Wake();
+        }
+
+        // Where it is heading, or rests.
+        public float Goal { get { return Active && Math.Abs(get() - last) <= 0.5f ? (float)kin.Goal : get(); } }
+
+        // Glides to an offset (the keyboard).
+        public void To(float goal)
+        {
+            goal = Math.Max(0, Math.Min(max(), goal));
+            if (goal == Goal) return;
+            if (Motion.Reduced) { set(goal); redraw(); return; }
+            Ready();
+            kin.Glide(goal);
+            Wake();
+        }
+
+        void Ready()
+        {
             if (drive == null) drive = new VsyncDriver(owner, Step);
             if (!drive.Active || Math.Abs(get() - last) > 0.5f) { kin.Jump(get()); last = get(); }
-            kin.Wheel(delta, unit);
-            if (!drive.Active) { clock.Reset(); frames = 0; paintSum = paintMax = 0; drive.Wake(); }
         }
+        void Wake() { if (!drive.Active) { clock.Reset(); frames = 0; paintSum = paintMax = 0; drive.Wake(); } }
 
         void Step()
         {
