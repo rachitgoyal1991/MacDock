@@ -220,23 +220,6 @@ namespace MacDock
 
     sealed partial class IslandForm
     {
-        // A due reminder waits while the panel or a notification is up, then peeks once with a sound.
-        void CheckReminders()
-        {
-            if (!IslandNotes.On || mode == Mode.Panel || mode == Mode.Notif || mode == Mode.Toast || IslandEntry.IsOpen || IslandSheet.IsOpen || !Visible) return;
-            DateTime now = DateTime.Now;
-            foreach (IslandNote n in IslandNotes.Items)
-            {
-                if (n.Alerted || n.Due == DateTime.MinValue || n.Due > now) continue;
-                n.Alerted = true;
-                IslandNotes.Save();
-                AlertSounds.Reminder();
-                string t = n.Text.Length > 22 ? n.Text.Substring(0, 21) + "…" : n.Text;
-                ShowToast(t, TimeText.Of(n.Due, "h:mm tt"), SysBlue, 5, -1, 6, null, () => ExpandCard("reminders"));
-                break;
-            }
-        }
-
         static int RemindersH { get { return (int)(92 * Ds); } }
         static Font reminderCount;
         System.Windows.Forms.Timer lingerTimer;

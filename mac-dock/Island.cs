@@ -154,6 +154,8 @@ namespace MacDock
             timer.Tick += Perf.Tick("island.tick", SlowTick);
             timer.Start();
 
+            StartAlerts();
+
             vd = new VsyncDriver(this, Step); // per-monitor vblank pacing (follows the monitor the island is on)
         }
 
@@ -223,6 +225,8 @@ namespace MacDock
             if (disposing)
             {
                 timer.Dispose();
+                alertTimer.Dispose();
+                TimerStore.Flush(true);
                 if (surface != null) surface.Dispose();
                 DropContentCache();
             }

@@ -95,6 +95,15 @@ namespace MacDock
             if (gone.Text.Trim().Length > 0) { gone.Deleted = DateTime.UtcNow; trash.Add(gone); } // an empty note just goes
             Save();
         }
+        // Text from elsewhere (a removed sticky) straight into Recently Deleted; the current note stays. False when there is none.
+        public static bool Bin(string text, string format)
+        {
+            if ((text ?? "").Trim().Length == 0) return false;
+            Load();
+            trash.Add(new NoteItem { Text = text.Replace("\r\n", "\n").Replace("\n", "\r\n"), Format = format ?? "", Deleted = DateTime.UtcNow });
+            Save();
+            return true;
+        }
         public static void Restore(NoteItem n) { Load(); trash.RemoveAll(i => i.Id == n.Id); items.Add(n); current = n.Id; Save(); }
 
         static void Load()

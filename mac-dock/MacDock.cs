@@ -285,6 +285,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     try { dock.BeginInvoke((Action)(() => Application.Exit())); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }) { IsBackground = true }.Start();
                 var bar = new TopBar();
+                TimerStore.Load(); // before the Island's first look at the timers
                 var island = new IslandForm();
                 var spotlight = new Spotlight();
                 try { Icon logo = DockForm.LogoIcon(); dock.Icon = logo; bar.Icon = logo; island.Icon = logo; } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
