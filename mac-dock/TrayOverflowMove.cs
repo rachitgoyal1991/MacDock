@@ -48,6 +48,8 @@ namespace MacDock
                 if (!IsWindowVisible(h)) return true;
                 cls.Length = 0; GetClassName(h, cls, cls.Capacity);
                 if (Array.IndexOf(OverflowClasses, cls.ToString()) < 0) return true;
+                int cloaked;
+                if (NativeMethods.DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // DWMWA_CLOAKED: not on screen
                 found = h; return false;
             }, IntPtr.Zero);
             return found;

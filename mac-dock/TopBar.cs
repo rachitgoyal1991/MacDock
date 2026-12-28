@@ -959,12 +959,13 @@ namespace MacDock
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
 
-        // The group that holds the window, or the window a dialog belongs to; null when neither is listed.
+        // The group that holds the window, or the window a dialog belongs to; null when neither is listed. A Store app that is
+        // still starting is listed under the frame host, together with other apps: that is no group to name or quit.
         internal static string GroupOf(Dictionary<string, List<IntPtr>> running, IntPtr window, IntPtr owner)
         {
             foreach (IntPtr h in new[] { window, owner })
                 foreach (KeyValuePair<string, List<IntPtr>> app in running)
-                    if (h != IntPtr.Zero && app.Value.Contains(h)) return app.Key;
+                    if (h != IntPtr.Zero && app.Value.Contains(h) && !app.Key.EndsWith(@"\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return app.Key;
             return null;
         }
         static string GroupOf(Dictionary<string, List<IntPtr>> running, IntPtr window) { return GroupOf(running, window, GetAncestor(window, 3)); } // GA_ROOTOWNER
@@ -1772,7 +1773,7 @@ namespace MacDock
             foreach (KeyValuePair<string, List<IntPtr>> app in running)
             {
                 if (string.Equals(app.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (IntPtr h in app.Value) NativeMethods.ShowWindowAsync(h, 6);
+                foreach (IntPtr h in app.Value) if (h != win) NativeMethods.ShowWindowAsync(h, 6);
             }
         }
 

@@ -54,6 +54,7 @@ namespace MacDock
                     {
                         if (on) return true;
                         Thread.Sleep(1500);
+                        if (SetSys.BatterySaverLevel() >= 100) return true; // switched on again meanwhile
                         if (!Live) return true; // still running: it was switched on by hand, which only Windows can undo
                     }
                 }

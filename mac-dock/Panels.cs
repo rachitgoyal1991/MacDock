@@ -2301,8 +2301,13 @@ namespace MacDock
                 lock (radioGate) try { ok = change(); } catch (Exception ex) { Program.Log(ex); }
                 if (!ok) UpdateToast.Notify("Control Center", "Couldn't change " + name + "." + Radios.Refused, 6);
                 if (ask != System.Threading.Volatile.Read(ref radioAsk)) return; // a later click is still at work and refreshes
-                if (panel != null) Background(panel, () => ControlRows(panel));
-                else try { ControlRows(null); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } // what the next opening shows first
+                try
+                {
+                    List<PanelRow> rows = ControlRows(panel); // also what the next opening shows first
+                    if (panel == null || panel.IsDisposed || ask != System.Threading.Volatile.Read(ref radioAsk)) return; // clicked again while reading: these are out of date
+                    panel.BeginInvoke(new Action(() => panel.SetRows(rows)));
+                }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
             });
         }
 

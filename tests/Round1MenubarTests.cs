@@ -19,6 +19,8 @@ namespace MacDock.Tests
             Assert.Equal(@"shell:AppsFolder\Chrome._crx_abc", TopBar.GroupOf(running, new IntPtr(3), new IntPtr(1)), "the window comes before its owner");
             Assert.Equal(@"shell:AppsFolder\Chrome._crx_abc", TopBar.GroupOf(running, new IntPtr(9), new IntPtr(3)), "a dialog of a web app");
             Assert.Equal<string>(null, TopBar.GroupOf(running, new IntPtr(9), IntPtr.Zero), "not listed yet");
+            running[@"C:\Windows\System32\ApplicationFrameHost.exe"] = new List<IntPtr> { new IntPtr(4), new IntPtr(5) };
+            Assert.Equal<string>(null, TopBar.GroupOf(running, new IntPtr(4), new IntPtr(4)), "a Store app still starting is not grouped with others");
         }
 
         [Test]
