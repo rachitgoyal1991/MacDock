@@ -45,8 +45,20 @@ namespace MacDock
         internal static string WindowTitle(string title, string appName)
         {
             if (string.IsNullOrWhiteSpace(title)) return appName;
-            title = title.Trim();
-            return title.Length > 46 ? title.Substring(0, 45).TrimEnd() + "…" : title;
+            title = Typography.Safe(title).Trim();
+            if (title.Length <= 46) return title;
+            return title.Substring(0, char.IsHighSurrogate(title[44]) ? 44 : 45).TrimEnd() + "…"; // never half an emoji
+        }
+
+        static readonly string[] browsers = { "msedge", "chrome", "brave", "vivaldi", "opera", "chromium" };
+
+        internal static bool IsBrowser(string running) { return OnDisk(running) && Array.IndexOf(browsers, FileName(running)) >= 0; }
+
+        // A web app installed as a Store package ("<package>!App") that runs in an ordinary browser: the browser's windows are listed with its own.
+        internal static bool InsideBrowser(string target, string running)
+        {
+            string id = Pwa.IdOfTarget(target);
+            return id != null && id.IndexOf('!') > 0 && IsBrowser(running) && !IsStoreFile(running);
         }
 
         // Starting these again opens another window. Most other apps only come to the front, so they get no New Window.
@@ -65,6 +77,7 @@ namespace MacDock
         // The file to point out in Explorer: the pinned one, else the running program. Null when there is none to show.
         internal static string FileToShow(string target, string exe)
         {
+            if (InsideBrowser(target, exe)) return null; // the browser's file, not the web app's
             string file = target == null ? null : Environment.ExpandEnvironmentVariables(target).Replace('/', '\\');
             if (!OnDisk(file)) file = exe;
             return OnDisk(file) && !IsStoreFile(file) ? file : null; // Explorer can't open the Store apps' folder
@@ -83,6 +96,7 @@ namespace MacDock
         {
             // A Start-menu web shortcut isn't listed by itself, and its process may hold any of the browser's windows.
             if (running == null) return Pwa.IdOfTarget(target) != null;
+            if (InsideBrowser(target, running)) return true;
             return otherWindows > 0 && Pwa.IsWebAppId(Pwa.IdOfTarget(running));
         }
 
@@ -120,7 +134,8 @@ namespace MacDock
             string name = ItemNames.Display(it.Target, it.Label);
             Item target = it;
             string running = null;
-            List<IntPtr> live = it.Handles == null ? new List<IntPtr>() : it.Handles.Where(h => NativeMethods.IsWindow(h)).ToList();
+            if (it.Kind == Kind.App) running = MatchRunning(DockScan.RunningCopy(), it.Target);
+            List<IntPtr> live = OwnWindows(it, running);
 
             if (it.Kind == Kind.Folder)
             {
@@ -129,7 +144,6 @@ namespace MacDock
             }
             if (it.Kind == Kind.App)
             {
-                running = MatchRunning(DockScan.RunningCopy(), it.Target);
                 if (live.Count >= 2) list.Add(MenuEntry.Menu("Windows", null, WindowList(live, name)));
                 if (live.Count > 0 && !IsSettingsGear(it) && DockMenu.HasNewWindow(it.Target, running)) list.Add(MenuEntry.Item("New Window", null, () => OpenNewWindow(target)));
             }
@@ -152,6 +166,14 @@ namespace MacDock
                 if (it.Kind == Kind.App && DockMenu.CanForceQuit(running)) list.Add(MenuEntry.Item("Force Quit...", null, () => BeginInvoke((Action)(() => ForceQuit(target)))));
             }
             if (list.Count > before) list.Add(MenuEntry.Sep());
+        }
+
+        // The item's windows that are still open, without those of the browser a web app runs in.
+        static List<IntPtr> OwnWindows(Item it, string running)
+        {
+            if (it.Handles == null) return new List<IntPtr>();
+            string id = DockMenu.InsideBrowser(it.Target, running) ? Pwa.IdOfTarget(it.Target) : null;
+            return it.Handles.Where(h => NativeMethods.IsWindow(h) && (id == null || string.Equals(Pwa.AumidOfWindow(h), id, StringComparison.OrdinalIgnoreCase))).ToList();
         }
 
         List<MenuEntry> WindowList(List<IntPtr> windows, string name)
@@ -203,7 +225,16 @@ namespace MacDock
 
         static void ShowInExplorer(string file)
         {
-            ThreadPool.QueueUserWorkItem(_ => { try { using (Process.Start("explorer.exe", "/select,\"" + file + "\"")) { } } catch (Exception ex) { Program.Log(ex); } });
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    // Explorer would open Documents instead.
+                    if (!File.Exists(file) && !Directory.Exists(file)) { UpdateToast.Notify("Couldn't show “" + Path.GetFileName(file) + "”", "The file was moved or deleted."); return; }
+                    using (Process.Start("explorer.exe", "/select,\"" + file + "\"")) { }
+                }
+                catch (Exception ex) { Program.Log(ex); }
+            });
         }
 
         static void CloseWindows(IEnumerable<IntPtr> windows)
@@ -220,21 +251,20 @@ namespace MacDock
         void ForceQuit(Item it)
         {
             string name = ItemNames.Display(it.Target, it.Label), running = MatchRunning(DockScan.RunningCopy(), it.Target);
-            List<IntPtr> live = it.Handles.Where(h => NativeMethods.IsWindow(h)).ToList();
+            List<IntPtr> live = OwnWindows(it, running);
             if (live.Count == 0) return;
             HashSet<uint> pids = PidsOf(live, running);
             List<IntPtr> others = OtherWindows(live, pids, running);
-            if (DockMenu.OnlyCloseWindows(it.Target, running, others.Count))
-            {
-                Program.Log("FORCECLOSE " + name + ": closing its windows only, the process is shared");
-                if (live.Any(h => NativeMethods.IsHungAppWindow(h))) UpdateToast.Notify("“" + name + "” isn't responding", "It runs inside the browser. Force quit the browser to end it.", 6);
-                CloseWindows(live);
-                return;
-            }
+            if (DockMenu.OnlyCloseWindows(it.Target, running, others.Count)) { CloseShared(name, live); return; }
+            List<string> also = NamesOf(others);
+            also.AddRange(items.Where(x => x.Kind == Kind.App && x.Handles.Count > 0 && DockMenu.InsideBrowser(x.Target, running)).Select(x => ItemNames.Display(x.Target, x.Label)));
+            // A pinned "--app=" shortcut stands for the whole browser: its windows can't be told apart.
+            if (it.Target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && DockMenu.IsBrowser(running) && Pwa.IsWebApp(it.Target, it.Label))
+                also.Insert(0, ItemNames.Display(running, DefaultLabel(Kind.App, running)));
 
             const string yes = "Force Quit";
             using (Bitmap picture = PictureOf(it))
-            using (var ask = new MacAlert("Force quit “" + name + "”?", DockMenu.ForceQuitText(NamesOf(others)), picture, new[] { yes, "Cancel" }, 1, 0)) // Cancel is the default
+            using (var ask = new MacAlert("Force quit “" + name + "”?", DockMenu.ForceQuitText(also), picture, new[] { yes, "Cancel" }, 1, 0)) // Cancel is the default
             {
                 var owner = new NativeWindow(); // of its own: left to itself WinForms picks the active window, which may be closing
                 owner.CreateHandle(new CreateParams());
@@ -246,6 +276,8 @@ namespace MacDock
             if (live.Count == 0) return; // it closed by itself meanwhile
             bool failed = pids.Count == 0;
             pids.IntersectWith(PidsOf(live, running)); // Windows reuses numbers: only processes that still own its windows
+            // The browser may have opened a window in a web app's process while the question was up.
+            if (DockMenu.OnlyCloseWindows(it.Target, running, OtherWindows(live, pids, running).Count)) { CloseShared(name, live); return; }
             Program.Log("FORCECLOSE " + name + " pids=" + string.Join(",", pids));
             foreach (uint pid in pids)
             {
@@ -262,6 +294,13 @@ namespace MacDock
                 catch (Win32Exception ex) { Program.Log("FORCECLOSE pid=" + pid + ": " + ex.Message); failed = true; }
             }
             if (failed) UpdateToast.Notify("Couldn't force quit “" + name + "”", "Windows didn't allow it. It may be running as administrator.", 6);
+        }
+
+        static void CloseShared(string name, List<IntPtr> windows)
+        {
+            Program.Log("FORCECLOSE " + name + ": closing its windows only, the process is shared");
+            if (windows.Any(h => NativeMethods.IsHungAppWindow(h))) UpdateToast.Notify("“" + name + "” isn't responding", "It runs inside the browser. Force quit the browser to end it.", 6);
+            CloseWindows(windows);
         }
 
         static Bitmap PictureOf(Item it)
