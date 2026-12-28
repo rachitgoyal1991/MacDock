@@ -163,7 +163,7 @@ namespace MacDock
         {
             Rectangle rc = r.Rect;
             DateTime n = DateTime.Now;
-            string time = n.ToString("h:mm:ss tt"), date = n.ToString("dddd, d MMMM");
+            string time = TimeText.Of(n, "h:mm:ss tt"), date = n.ToString("dddd, d MMMM");
             if (compact)
             {
                 float d = Sx(52);
@@ -190,7 +190,7 @@ namespace MacDock
             DrawCalendarText(g, ClockCities.Offset(t), small, muted, new RectangleF(x, rc.Top + Sx(24), rc.Right - x - right, Sx(17)), StringAlignment.Near);
             if (!clockEdit)
             {
-                DrawCalendarText(g, t.ToString("h:mm tt"), clockTime, text, new RectangleF(rc.Right - Sx(110), rc.Top, Sx(104), rc.Height), StringAlignment.Far);
+                DrawCalendarText(g, TimeText.Of(t, "h:mm tt"), clockTime, text, new RectangleF(rc.Right - Sx(110), rc.Top, Sx(104), rc.Height), StringAlignment.Far);
                 return;
             }
             // chevron.up, minus.circle.fill
@@ -217,7 +217,7 @@ namespace MacDock
             DateTime n = DateTime.Now;
             float radius = 29 * s, cx = r.Left + 18 + radius;
             ClockCities.Face(c.G, cx, r.Top + 8 * s + radius, radius, n, false, c.Alpha);
-            CardText(c, n.ToString("h:mm tt"), boldFont, Color.White, cx - radius - 10 * s, r.Top + 69 * s, radius * 2 + 20 * s, 18 * s, StringAlignment.Center);
+            CardText(c, TimeText.Of(n, "h:mm tt"), boldFont, Color.White, cx - radius - 10 * s, r.Top + 69 * s, radius * 2 + 20 * s, 18 * s, StringAlignment.Center);
             float x = r.Left + 34 + radius * 2, w = r.Right - 18 - x, y = r.Top + 10 * s;
             List<string> cities = ClockCities.All();
             if (cities.Count == 0) CardText(c, "Click to add cities", bodyFont, Secondary, x, r.Top + 36 * s, w, 20 * s);
@@ -226,7 +226,7 @@ namespace MacDock
                 DateTime t = ClockCities.In(city);
                 ClockCities.Face(c.G, x + 10 * s, y + 12 * s, 10 * s, t, false, c.Alpha);
                 CardText(c, city, nameFont, Color.White, x + 24 * s, y + 2 * s, w - 106 * s, 20 * s);
-                CardText(c, t.ToString("h:mm tt"), bodyFont, Secondary, r.Right - 18 - 84 * s, y + 2 * s, 84 * s, 20 * s, StringAlignment.Far);
+                CardText(c, TimeText.Of(t, "h:mm tt"), bodyFont, Secondary, r.Right - 18 - 84 * s, y + 2 * s, 84 * s, 20 * s, StringAlignment.Far);
                 y += 25 * s;
             }
         }
@@ -280,7 +280,7 @@ namespace MacDock
                 float s = S.Ds, left = p.Left + 18, w = p.Width - 36, y = p.Top + 4 * s;
                 DateTime n = DateTime.Now;
                 ClockCities.Face(g, left + 50 * s, y + 50 * s, 50 * s, n, true, a);
-                S.Say(g, n.ToString("h:mm tt"), S.Huge, S.White(a), new RectangleF(left + 116 * s, y + 18 * s, w - 116 * s, 46 * s));
+                S.Say(g, TimeText.Of(n, "h:mm tt"), S.Huge, S.White(a), new RectangleF(left + 116 * s, y + 18 * s, w - 116 * s, 46 * s));
                 S.Say(g, n.ToString("dddd, d MMMM"), S.Row, S.Gray(a), new RectangleF(left + 118 * s, y + 66 * s, w - 118 * s, 20 * s));
                 y += 112 * s;
                 var field = new RectangleF(left, y, w, 32 * s);
@@ -316,7 +316,7 @@ namespace MacDock
                         if (whole) S.Button(g, new RectangleF(row.Right - 62 * s, by, 54 * s, bh), "Add", ClockCities.Orange, a, () => Pick(city));
                         continue;
                     }
-                    S.Say(g, t.ToString("h:mm tt"), S.Row, S.White(a), new RectangleF(row.Right - 160 * s, row.Top, 80 * s, row.Height), StringAlignment.Far);
+                    S.Say(g, TimeText.Of(t, "h:mm tt"), S.Row, S.White(a), new RectangleF(row.Right - 160 * s, row.Top, 80 * s, row.Height), StringAlignment.Far);
                     if (!whole) continue;
                     S.Button(g, new RectangleF(row.Right - 72 * s, by, 30 * s, bh), "↑", Color.White, a, () => { ClockCities.MoveUp(city); S.Changed(); });
                     S.Button(g, new RectangleF(row.Right - 38 * s, by, 30 * s, bh), "−", Color.FromArgb(255, 69, 58), a, () => { ClockCities.Remove(city); S.Changed(); });

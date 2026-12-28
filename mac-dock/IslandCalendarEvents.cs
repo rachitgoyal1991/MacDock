@@ -174,7 +174,7 @@ namespace MacDock
             if (!LocalEvents.Parse(ev.Alerted, out start)) return;
             AlertSounds.Reminder();
             string title = ev.Title.Length > 22 ? ev.Title.Substring(0, 21) + "…" : ev.Title;
-            ShowToast(title, ev.AllDay ? start.ToString("ddd d MMM") : start.ToString(start.Date == DateTime.Today ? "t" : "ddd h:mm tt"), LocalEvents.Colours[Math.Abs(ev.Colour) % LocalEvents.Colours.Length], 5, -1, 12, null, null);
+            ShowToast(title, ev.AllDay ? start.ToString("ddd d MMM") : TimeText.Of(start, start.Date == DateTime.Today ? "h:mm tt" : "ddd h:mm tt"), LocalEvents.Colours[Math.Abs(ev.Colour) % LocalEvents.Colours.Length], 5, -1, 12, null, null);
         }
     }
 
@@ -379,7 +379,7 @@ namespace MacDock
             S.Say(g, name, S.Row, S.White(a), new RectangleF(x + 14, y, 100 * s, r.Height));
             var chip = new RectangleF(x + w - 14 - 190 * s, y + 7 * s, 190 * s, 26 * s);
             S.Round(g, chip, 7 * s, S.Fill(a));
-            S.Say(g, value.ToString(allDay ? "ddd, d MMM yyyy" : "d MMM yyyy,  h:mm tt"), S.Caption, picker == which || !white ? IslandSheet.A(Tint, a) : S.White(a), chip, StringAlignment.Center);
+            S.Say(g, TimeText.Of(value, allDay ? "ddd, d MMM yyyy" : "d MMM yyyy,  h:mm tt"), S.Caption, picker == which || !white ? IslandSheet.A(Tint, a) : S.White(a), chip, StringAlignment.Center);
             Hit(area, r, () => { picker = picker == which ? 0 : which; pickerMonth = new DateTime(value.Year, value.Month, 1); S.Changed(); });
             y += r.Height;
             if (picker != which) return y;
@@ -410,7 +410,7 @@ namespace MacDock
             if (!allDay)
             {
                 float half = (w - 38) / 2;
-                Stepper(g, area, new RectangleF(x + 14, y + 4 * s, half, 28 * s), "Hour  " + value.ToString("h tt"), () => set(value.Date.AddHours((value.Hour + 23) % 24).AddMinutes(value.Minute)), () => set(value.Date.AddHours((value.Hour + 1) % 24).AddMinutes(value.Minute)), a);
+                Stepper(g, area, new RectangleF(x + 14, y + 4 * s, half, 28 * s), "Hour  " + TimeText.Of(value, "h tt"), () => set(value.Date.AddHours((value.Hour + 23) % 24).AddMinutes(value.Minute)), () => set(value.Date.AddHours((value.Hour + 1) % 24).AddMinutes(value.Minute)), a);
                 Stepper(g, area, new RectangleF(x + 24 + half, y + 4 * s, half, 28 * s), "Minute  " + value.Minute.ToString("00"), () => set(value.Date.AddHours(value.Hour).AddMinutes((value.Minute / 5 * 5 + 55) % 60)), () => set(value.Date.AddHours(value.Hour).AddMinutes((value.Minute / 5 * 5 + 5) % 60)), a);
                 y += 36 * s;
             }

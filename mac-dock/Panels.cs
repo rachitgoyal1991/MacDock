@@ -2226,7 +2226,6 @@ namespace MacDock
             return (seconds / 3600) + " h " + (seconds % 3600) / 60 + " min";
         }
 
-        static int prevSaverLevel = 0; // threshold to restore when Battery Saver is switched off
         static List<PanelRow> BatteryRows()
         {
             SystemInfo.UpdateFast();
@@ -2253,11 +2252,7 @@ namespace MacDock
                 else if (saverLvl >= 0)
                 {
                     rows.Add(PanelRow.MenuLine());
-                    rows.Add(PanelRow.Title("Low Power Mode", SetSys.BatterySaverOn() || saverLvl >= 100, on => Task.Run(() =>
-                    {
-                        if (on) { int cur = SetSys.BatterySaverLevel(); if (cur >= 0 && cur < 100) prevSaverLevel = cur; SetSys.SetBatterySaverLevel(100); }
-                        else SetSys.SetBatterySaverLevel(prevSaverLevel);
-                    })));
+                    rows.Add(PanelRow.Title("Low Power Mode", SetSys.BatterySaverOn() || saverLvl >= 100, on => Task.Run(() => BatterySaver.Set(on))));
                     if (saverLvl >= 100 && !SetSys.BatterySaverOn()) rows.Add(PanelRow.Info("Starts", "when unplugged"));
                 }
             }
@@ -2292,7 +2287,31 @@ namespace MacDock
         }
 
 
-        static PanelRow RadioTile(string title, string kind, bool? on, string glyph, string settings)
+        static readonly object radioGate = new object();
+        static int radioAsk;
+
+        // Switches radios one request at a time, then shows in Control Center what Windows really did: another tile may have
+        // changed too, and a refused change goes back.
+        static void SwitchRadios(GlassPanel panel, string name, Func<bool> change)
+        {
+            int ask = System.Threading.Interlocked.Increment(ref radioAsk);
+            Task.Run(() =>
+            {
+                bool ok = false;
+                lock (radioGate) try { ok = change(); } catch (Exception ex) { Program.Log(ex); }
+                if (!ok) UpdateToast.Notify("Control Center", "Couldn't change " + name + "." + Radios.Refused, 6);
+                if (ask != System.Threading.Volatile.Read(ref radioAsk)) return; // a later click is still at work and refreshes
+                try
+                {
+                    List<PanelRow> rows = ControlRows(panel); // also what the next opening shows first
+                    if (panel == null || panel.IsDisposed || ask != System.Threading.Volatile.Read(ref radioAsk)) return; // clicked again while reading: these are out of date
+                    panel.BeginInvoke(new Action(() => panel.SetRows(rows)));
+                }
+                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+            });
+        }
+
+        static PanelRow RadioTile(string title, string kind, bool? on, string glyph, GlassPanel panel)
         {
             if (on == null) return PanelRow.Tile(title, "Not available", glyph, false, true, null);
             PanelRow tile = PanelRow.Tile(title, on.Value ? "On" : "Off", glyph, on.Value, true, null);
@@ -2302,7 +2321,7 @@ namespace MacDock
                 tile.Active = !tile.Active;
                 tile.Sub = tile.Active ? "On" : "Off";
                 bool want = tile.Active;
-                Task.Run(() => DeviceFeed.SetRadio(kind, want));
+                SwitchRadios(panel, title, () => Radios.Set(kind, want));
             };
             return tile;
         }
@@ -2335,27 +2354,25 @@ namespace MacDock
             return rows;
         }
 
-        // Battery saver: state comes from Windows' power status; there is no public toggle, so a click opens its Settings page.
         static PanelRow BatterySaverTile()
         {
             // Windows has no direct switch. Setting the "turn on at" level to 100% makes it engage whenever the PC runs on
-            // battery (immediately if already unplugged); 0 turns that off. The tile reads the real state plus that setting.
-            bool live = SetSys.BatterySaverOn();
-            bool armed = SetSys.BatterySaverLevel() >= 100;
-            PanelRow tile = PanelRow.Tile("Battery", live ? "Saver on" : armed ? "Saver armed" : "Saver off", "saver", live || armed, true, null);
+            // battery (immediately if already unplugged); off puts the user's own level back (BatterySaver.Set).
+            bool live = BatterySaver.Live, on = BatterySaver.IsOn;
+            PanelRow tile = PanelRow.Tile("Battery", live ? "Saver on" : on ? "Saver armed" : "Saver off", "saver", on, true, null);
             tile.KeepOpen = true;
             tile.Click = () =>
             {
                 tile.Active = !tile.Active;
                 tile.Sub = tile.Active ? "Saver on" : "Saver off";
                 bool want = tile.Active;
-                Task.Run(() => SetSys.SetBatterySaverLevel(want ? 100 : 0));
+                Task.Run(() => BatterySaver.Set(want));
             };
             return tile;
         }
 
         // Airplane mode = every radio off. Uses the same Radio API as Windows' own switch for Wi-Fi and Bluetooth.
-        static PanelRow AirplaneTile(bool? wifi, bool? bt)
+        static PanelRow AirplaneTile(bool? wifi, bool? bt, GlassPanel panel)
         {
             if (!wifi.HasValue && !bt.HasValue) return PanelRow.Tile("Airplane", "Not available", "airplane", false, true, Open("ms-settings:network-airplanemode"));
             bool on = wifi != true && bt != true;
@@ -2366,11 +2383,7 @@ namespace MacDock
                 tile.Active = !tile.Active;
                 tile.Sub = tile.Active ? "On" : "Off";
                 bool air = tile.Active;
-                Task.Run(() =>
-                {
-                    if (wifi.HasValue) DeviceFeed.SetRadio("WiFi", !air);
-                    if (bt.HasValue) DeviceFeed.SetRadio("Bluetooth", !air);
-                });
+                SwitchRadios(panel, "Airplane mode", () => Radios.SetAirplane(air));
             };
             return tile;
         }

@@ -125,7 +125,7 @@ namespace MacDock
             { SiriWeather(say); return; }
 
             // time and date
-            if (Regex.IsMatch(s, @"^(what time is it|what's the time|what is the time|time)$")) { say("It's " + DateTime.Now.ToString("h:mm tt") + "."); return; }
+            if (Regex.IsMatch(s, @"^(what time is it|what's the time|what is the time|time)$")) { say("It's " + TimeText.Of(DateTime.Now, "h:mm tt") + "."); return; }
             if (Regex.IsMatch(s, @"^(what's the date|what is the date|what day is it|date|today's date)( today)?$")) { say("Today is " + DateTime.Now.ToString("dddd, d MMMM yyyy") + "."); return; }
 
             // apps

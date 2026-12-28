@@ -150,7 +150,7 @@ namespace MacDock
             public Func<CcState, PanelRow[]> Build;
         }
 
-        sealed class CcState { public bool? Wifi, Bluetooth; public string Ssid; }
+        sealed class CcState { public bool? Wifi, Bluetooth; public string Ssid; public GlassPanel Panel; }
 
         static readonly List<CcTile> CcCatalog = BuildCcCatalog();
 
@@ -160,13 +160,13 @@ namespace MacDock
             var l = new List<CcTile>();
             l.Add(new CcTile { Id = "wifi", Build = s =>
             {
-                PanelRow w = RadioTile("Wi-Fi", "WiFi", s.Wifi, "wifi", "ms-settings:network-wifi");
+                PanelRow w = RadioTile("Wi-Fi", "WiFi", s.Wifi, "wifi", s.Panel);
                 if (s.Wifi == true && !string.IsNullOrWhiteSpace(s.Ssid)) w.Sub = Typography.Safe(s.Ssid.Trim());
                 w.Extra = Go("wifi");
                 return new[] { w };
             } });
             l.Add(new CcTile { Id = "now", Build = s => new[] { new PanelRow { Kind = RowKind.Media, Text = "Now Playing" } } });
-            l.Add(new CcTile { Id = "bluetooth", Build = s => { PanelRow b = RadioTile("Bluetooth", "Bluetooth", s.Bluetooth, "bluetooth", "ms-settings:bluetooth"); b.Extra = Go("bluetooth"); return new[] { b }; } });
+            l.Add(new CcTile { Id = "bluetooth", Build = s => { PanelRow b = RadioTile("Bluetooth", "Bluetooth", s.Bluetooth, "bluetooth", s.Panel); b.Extra = Go("bluetooth"); return new[] { b }; } });
             l.Add(new CcTile { Id = "localsend", Build = s => new[] { PanelRow.Tile("LocalSend", "", "localsend", false, false, Go("localsend")) } });
             l.Add(new CcTile { Id = "stage", Build = s => new[] {
                 round("stage", "Stage", () => WinUtil.Combo(WinUtil.VK_LWIN, 0x09)),
@@ -180,7 +180,7 @@ namespace MacDock
             l.Add(new CcTile { Id = "nightlight", Build = s => new[] { NightLightTile() } });
             l.Add(new CcTile { Id = "project", Build = s => new[] { PanelRow.Tile("Project", "", "project", false, false, () => WinUtil.Combo(WinUtil.VK_LWIN, (byte)'P')) } });
             l.Add(new CcTile { Id = "saver", Build = s => new[] { BatterySaverTile() } });
-            l.Add(new CcTile { Id = "airplane", Build = s => new[] { AirplaneTile(s.Wifi, s.Bluetooth) } });
+            l.Add(new CcTile { Id = "airplane", Build = s => new[] { AirplaneTile(s.Wifi, s.Bluetooth, s.Panel) } });
             l.Add(new CcTile { Id = "shot", Build = s => new[] { CaptureTile(false) } });
             l.Add(new CcTile { Id = "rec", Build = s => new[] { CaptureTile(true) } });
             l.Add(new CcTile { Id = "dark", Build = s => new[] { DarkModeTile() } });
@@ -290,7 +290,7 @@ namespace MacDock
         {
             List<CcItem> items = CcLayout.Load();
             Func<string, bool> has = id => items.Any(i => i.Id == id);
-            var st = new CcState();
+            var st = new CcState { Panel = panel };
             int brightness;
             if (quick)
             {

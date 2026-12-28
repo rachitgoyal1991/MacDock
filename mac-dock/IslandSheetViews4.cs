@@ -151,7 +151,7 @@ namespace MacDock
                     S.Round(g, new RectangleF(cx - bar / 2, bottom - h, bar, h), Math.Min(bar, h) / 2.5f, IslandSheet.A(d.Bars[i] == 0 ? Color.FromArgb(40, 255, 255, 255) : SysIndigo, a));
                     if (week || i % 6 == 0)
                     {
-                        string label = week ? DateTime.Today.AddDays(i - 6).ToString("ddd") : DateTime.Today.AddHours(i).ToString("h tt");
+                        string label = week ? DateTime.Today.AddDays(i - 6).ToString("ddd") : TimeText.Of(DateTime.Today.AddHours(i), "h tt");
                         var at = week ? new RectangleF(cx - slot / 2, bottom + 2 * s, slot, 16 * s) : new RectangleF(cx - bar / 2, bottom + 2 * s, slot * 6, 16 * s);
                         S.Say(g, label, S.Small, S.Gray(a), at, week ? StringAlignment.Center : StringAlignment.Near);
                     }
