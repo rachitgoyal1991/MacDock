@@ -4216,6 +4216,24 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
         // A web app's icon, only resized.
         internal static Bitmap Unstyled(Bitmap icon) { return ScaleIcon(icon); }
 
+        // The shell hands every caller the same icon list, so two threads would release it under each other
+        // ("separated from its underlying RCW") and the icon would fall back to a small one or the logo.
+        static readonly object jumboGate = new object();
+
+        static IntPtr JumboIcon(int index)
+        {
+            lock (jumboGate)
+            {
+                Guid iid = typeof(NativeMethods.IImageList).GUID;
+                NativeMethods.IImageList list;
+                if (NativeMethods.SHGetImageList(SHIL_JUMBO, ref iid, out list) != 0) return IntPtr.Zero;
+                IntPtr icon = IntPtr.Zero;
+                try { list.GetIcon(index, ILD_TRANSPARENT, ref icon); }
+                finally { Marshal.ReleaseComObject(list); }
+                return icon;
+            }
+        }
+
         // Pulls the 256px shell icon so it stays sharp when zoomed.
         internal static Bitmap LoadShellIcon(string path, uint extraFlags, uint attrs)
         {
@@ -4224,13 +4242,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             {
                 var info = new NativeMethods.SHFILEINFO();
                 IntPtr ok = NativeMethods.SHGetFileInfo(path, attrs, ref info, (uint)Marshal.SizeOf(info), SHGFI_SYSICONINDEX | extraFlags);
-                Guid iid = typeof(NativeMethods.IImageList).GUID;
-                NativeMethods.IImageList list;
-                if (ok != IntPtr.Zero && NativeMethods.SHGetImageList(SHIL_JUMBO, ref iid, out list) == 0)
+                if (ok != IntPtr.Zero)
                 {
-                    IntPtr hIcon = IntPtr.Zero;
-                    list.GetIcon(info.iIcon, ILD_TRANSPARENT, ref hIcon);
-                    Marshal.ReleaseComObject(list);
+                    IntPtr hIcon = JumboIcon(info.iIcon);
                     if (hIcon != IntPtr.Zero)
                     {
                         Bitmap big;
@@ -4271,13 +4285,9 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             try
             {
                 int idx = RecycleBin.IconIndex(full);
-                Guid iid = typeof(NativeMethods.IImageList).GUID;
-                NativeMethods.IImageList list;
-                if (idx >= 0 && NativeMethods.SHGetImageList(SHIL_JUMBO, ref iid, out list) == 0)
+                if (idx >= 0)
                 {
-                    IntPtr hIcon = IntPtr.Zero;
-                    list.GetIcon(idx, ILD_TRANSPARENT, ref hIcon);
-                    Marshal.ReleaseComObject(list);
+                    IntPtr hIcon = JumboIcon(idx);
                     if (hIcon != IntPtr.Zero)
                     {
                         Bitmap big = ShellIcons.FromHIcon(hIcon);

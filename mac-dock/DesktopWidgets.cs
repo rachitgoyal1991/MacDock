@@ -374,7 +374,7 @@ namespace MacDock
             return c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd";
         }
 
-        static void SettleAll() { if (Hidden) return; foreach (DeskWindow w in windows) Settle(w.Handle); }
+        static void SettleAll() { if (Hidden) return; foreach (DeskWindow w in windows.ToArray()) if (!w.IsDisposed) Settle(w.Handle); }
         public static void SettleOne(IntPtr h) { Settle(h); }
 
         static void Settle(IntPtr me)
