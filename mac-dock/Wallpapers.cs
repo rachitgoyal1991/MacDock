@@ -371,7 +371,7 @@ namespace MacDock
             if (System.Threading.Interlocked.Exchange(ref started, 1) == 0)
             {
                 WpAuto.Watch();
-                clock = new System.Threading.Timer(_ => Sync(), null, 60000, 60000);
+                clock = new System.Threading.Timer(_ => { Sync(); AutoTheme.Check(); }, null, 60000, 60000);
                 // A monitor plugged in, moved or switched to another rate.
                 Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => ThreadPool.QueueUserWorkItem(x => { try { WpLayer.LogRates(); } catch (Exception ex) { Program.Log(ex); } });
                 ThreadPool.QueueUserWorkItem(x => { try { WpLayer.LogRates(); } catch (Exception ex) { Program.Log(ex); } });

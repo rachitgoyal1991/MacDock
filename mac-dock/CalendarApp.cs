@@ -600,7 +600,7 @@ namespace MacDock
                 {
                     int y = (int)(top + i * hour - hourScroll);
                     g.DrawLine(pen, b.X + gutter, y, b.Right, y);
-                    Say(g, DateTime.Today.AddHours(i).ToString("h tt"), Typography.Label(), Soft, new Rectangle(b.X, y - P(9), gutter - P(6), P(18)), TextFormatFlags.Right);
+                    Say(g, TimeText.H24 ? i.ToString("00") + ":00" : DateTime.Today.AddHours(i).ToString("h tt"), Typography.Label(), Soft, new Rectangle(b.X, y - P(9), gutter - P(6), P(18)), TextFormatFlags.Right);
                 }
                 for (int c = 0; c < cols; c++) g.DrawLine(pen, b.X + gutter + c * cw, top, b.X + gutter + c * cw, b.Bottom);
             }
