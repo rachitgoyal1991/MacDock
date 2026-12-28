@@ -314,7 +314,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     }
                     catch (Exception ex) { Program.Log(ex); }
                 };
-                Microsoft.Win32.PowerModeChangedEventHandler onPower = (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) reassert(); };
+                Microsoft.Win32.PowerModeChangedEventHandler onPower = (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) { reassert(); AutoTheme.Check(); } };
                 Microsoft.Win32.SessionSwitchEventHandler onSession = (s, e) =>
                 {
                     if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock || e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLogon || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect || e.Reason == Microsoft.Win32.SessionSwitchReason.RemoteConnect) reassert();
@@ -364,6 +364,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     SettingsForm.PrewarmSoon(9000);
                     TaskMgr.PrewarmFonts(6000);
                     PcAuto.Start();
+                    AutoTheme.Check();
                     QuickLook.Start();
                     { var obT = new Timer { Interval = 2500 }; obT.Tick += (s4, e4) => { obT.Stop(); obT.Dispose(); OnboardingForm.ShowIfFirstRun(); }; obT.Start(); } // first-run tour, after the dock is up
                     foreach (int ms in new[] { 1500, 3000, 4500, 6000, 8000, 10000, 13000, 16000, 20000, 25000, 30000 }) { var st = new Timer { Interval = ms }; st.Tick += (s2, e2) => { ((Timer)s2).Stop(); MemTrim.Now(true); }; st.Start(); startupTrims.Add(st); }

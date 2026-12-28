@@ -1495,45 +1495,30 @@ namespace MacDock
 
         // ----- backup & restore -----
 
-        static void WriteBackup(string zipPath)
-        {
-            if (File.Exists(zipPath)) File.Delete(zipPath);
-            using (ZipArchive z = ZipFile.Open(zipPath, ZipArchiveMode.Create))
-            {
-                if (File.Exists(AppPaths.Config)) z.CreateEntryFromFile(AppPaths.Config, "dock.txt");
-                if (File.Exists(AppPaths.IconMap)) z.CreateEntryFromFile(AppPaths.IconMap, "iconmap.txt");
-                if (Directory.Exists(AppPaths.IconsDir))
-                    foreach (string f in Directory.GetFiles(AppPaths.IconsDir, "*", SearchOption.AllDirectories))
-                        z.CreateEntryFromFile(f, "icons/" + f.Substring(AppPaths.IconsDir.Length).TrimStart('\\', '/').Replace('\\', '/'));
-            }
-        }
-
         void DoBackup()
         {
+            string path;
             using (var d = new MacSaveDialog())
             {
                 d.Title = "Back up MacDock settings";
                 d.Filter = "Zip archive (*.zip)|*.zip";
                 d.FileName = "MacDock-backup-" + DateTime.Now.ToString("yyyyMMdd") + ".zip";
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    WriteBackup(d.FileName);
-                    MacBox.Show("Backup saved to\n" + d.FileName, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                catch (Exception ex) { MacBox.Show("Backup failed:\n" + ex.Message, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                path = d.FileName;
             }
-        }
-
-        static string SafeDestination(string name)
-        {
-            name = name.Replace('\\', '/');
-            if (name == "dock.txt") return AppPaths.Config;
-            if (name == "iconmap.txt") return AppPaths.IconMap;
-            if (!name.StartsWith("icons/", StringComparison.OrdinalIgnoreCase) || name.EndsWith("/")) return null;
-            string full = Path.GetFullPath(Path.Combine(AppPaths.IconsDir, name.Substring(6)));
-            string root = Path.GetFullPath(AppPaths.IconsDir).TrimEnd('\\') + "\\";
-            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null; // never write outside the icons folder
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string error = null;
+                List<string> big = null;
+                try { big = SettingsBackup.Write(path, AppPaths.DataDir, false); }
+                catch (Exception ex) { Program.Log(ex); error = ex.Message; }
+                OnUi(() =>
+                {
+                    if (error != null) { MacBox.Show("Backup failed:\n" + error, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    MacBox.Show("Backup saved to\n" + path + "\n\nIt includes your notes, reminders, calendar events, pinned clipboard items and Screen Time, so keep it somewhere private."
+                        + (big.Count > 0 ? "\n\nToo big to include: " + string.Join(", ", big.Take(5)) : ""), "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            });
         }
 
         void InstallIconPack(string source)
@@ -1548,40 +1533,35 @@ namespace MacDock
 
         void DoRestore()
         {
+            string path;
             using (var d = new MacOpenDialog())
             {
                 d.Title = "Restore MacDock settings";
                 d.Filter = "Zip archive (*.zip)|*.zip";
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    var plan = new List<KeyValuePair<ZipArchiveEntry, string>>();
-                    using (ZipArchive z = ZipFile.OpenRead(d.FileName))
-                    {
-                        foreach (ZipArchiveEntry en in z.Entries)
-                        {
-                            string dest = SafeDestination(en.FullName);
-                            if (dest != null) plan.Add(new KeyValuePair<ZipArchiveEntry, string>(en, dest));
-                        }
-                        if (plan.Count == 0) { MacBox.Show("That zip has no MacDock settings (dock.txt, iconmap.txt or icons/).", "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-
-                        string safety = Path.Combine(AppPaths.DataDir, "backups", "before-restore-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
-                        Directory.CreateDirectory(Path.GetDirectoryName(safety));
-                        WriteBackup(safety);
-
-                        foreach (var item in plan)
-                        {
-                            Directory.CreateDirectory(Path.GetDirectoryName(item.Value));
-                            item.Key.ExtractToFile(item.Value, true);
-                        }
-                        HotkeyHook.Reload();
-                        if (MacBox.Show("Restored " + plan.Count + " file(s). Your previous files were saved to\n" + safety + "\n\nRestart MacDock now to apply everything?", "MacDock", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                            SetUi.RestartApp();
-                        else ApplyTheme(SetUi.WantDark());
-                    }
-                }
-                catch (Exception ex) { MacBox.Show("Restore failed:\n" + ex.Message, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                path = d.FileName;
             }
+            using (Bitmap logo = DockForm.Logo())
+            using (var ask = new MacAlert("Restore settings from this backup?", "It replaces your current settings, and the notes, reminders and lists it contains. A copy of what you have now is kept. MacDock restarts to finish.", logo, new[] { "Restore", "Cancel" }, 0, -1))
+            {
+                ask.ShowDialog(this);
+                if (ask.Answer != "Restore") return;
+            }
+            string safety = Path.Combine(AppPaths.DataDir, "backups", "before-restore-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string error = null;
+                int n = 0;
+                try { n = SettingsBackup.Stage(path, AppPaths.DataDir, safety); }
+                catch (Exception ex) { Program.Log(ex); error = ex.Message; }
+                OnUi(() =>
+                {
+                    if (error != null) { MacBox.Show("Restore failed:\n" + error, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (n == 0) { MacBox.Show("That zip has no MacDock settings.", "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    MacBox.Show("MacDock restarts now to restore " + n + (n == 1 ? " file" : " files") + ". Your previous settings were saved to\n" + safety, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    SetUi.RestartApp();
+                });
+            });
         }
 
         static Action Confirm(string question, Action action)

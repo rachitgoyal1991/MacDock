@@ -1,4 +1,4 @@
-// Keeps copies of the person's settings across updates. Nothing is ever put back: a damaged file stays as it is. Everything they choose lives in
+// Keeps copies of the person's settings across updates. Nothing is ever put back unasked: a damaged file stays as it is. Everything they choose lives in
 // AppPaths.DataDir (never in the install folder). backups\good holds the last readable copy of every settings file (to look at or copy by hand);
 // backups\before-update-* holds the files as they were when a new build first started.
 
@@ -87,6 +87,7 @@ namespace MacDock
         // Once, by the running dock, before anything reads a setting.
         public static void Start()
         {
+            PutBack();
             try
             {
                 FirstInstall();
@@ -99,7 +100,22 @@ namespace MacDock
             catch (Exception e) { Program.Log("Settings backup: " + e.Message); }
         }
 
-        static bool IsSetting(string file)
+        // A backup chosen in Settings before this start.
+        static void PutBack()
+        {
+            try
+            {
+                System.Collections.Generic.List<string> failed = SettingsBackup.Apply(AppPaths.DataDir);
+                if (failed.Count == 0) return;
+                var show = new System.Threading.Thread(() => MacBox.Show("These files couldn't be restored from the backup:\n" + string.Join("\n", failed.Take(8)) + "\n\nRestore the backup again to retry.",
+                    "MacDock", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning)) { IsBackground = true };
+                show.SetApartmentState(System.Threading.ApartmentState.STA);
+                show.Start();
+            }
+            catch (Exception e) { Program.Log("Settings restore: " + e.Message); }
+        }
+
+        internal static bool IsSetting(string file)
         {
             string name = Path.GetFileName(file).ToLowerInvariant(), ext = Path.GetExtension(name);
             if (ext != ".txt" && ext != ".json" && ext != ".ics") return false;
