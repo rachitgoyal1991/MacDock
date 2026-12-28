@@ -542,6 +542,20 @@ namespace MacDock
             }
         }
 
+        // What the all-day row has no room for: "+2", or null when everything shows.
+        internal static string MoreAllDay(int events, bool holiday)
+        {
+            int hidden = events + (holiday ? 1 : 0) - 1;
+            return hidden > 0 ? "+" + hidden : null;
+        }
+
+        void AllDayMenu(List<CalEvent> allDay, string holiday, Point at)
+        {
+            var rows = allDay.Select(ev => Row(Typography.Safe(string.IsNullOrEmpty(ev.Title) ? "Event" : ev.Title.Length > 40 ? ev.Title.Substring(0, 39) + "…" : ev.Title), () => Pick(ev))).ToList();
+            if (!string.IsNullOrEmpty(holiday)) rows.Add(Row(holiday, null));
+            ShowMenu(rows, at);
+        }
+
         void TimeView(Graphics g, Rectangle b, int cols)
         {
             DateTime first = cols == 1 ? day : WeekStart;
@@ -565,9 +579,16 @@ namespace MacDock
                 string holiday = showHolidays && Holidays.On ? Holidays.NameOn(d) : null;
                 if (allDay.Count > 0)
                 {
+                    string more = MoreAllDay(allDay.Count, !string.IsNullOrEmpty(holiday));
+                    var badge = new Rectangle(strip.Right - P(26), strip.Y, P(26), strip.Height);
                     Pill(g, strip, Color.FromArgb(70, ColourOf(allDay[0])), P(5));
-                    Say(g, allDay[0].Title + (allDay.Count > 1 ? "  +" + (allDay.Count - 1) : ""), Typography.Label(), Ink, Rectangle.Inflate(strip, -P(5), 0));
+                    Say(g, allDay[0].Title, Typography.Label(), Ink, Rectangle.FromLTRB(strip.X + P(5), strip.Y, more == null ? strip.Right - P(5) : badge.X, strip.Bottom));
                     EventHit(allDay[0], strip);
+                    if (more != null) // after EventHit: the last area under the pointer wins
+                    {
+                        Say(g, more, Typography.Label(), Ink, badge, TextFormatFlags.HorizontalCenter);
+                        Hit("am" + c, badge, () => AllDayMenu(allDay, holiday, PointToScreen(new Point(badge.X, badge.Bottom))));
+                    }
                 }
                 else if (!string.IsNullOrEmpty(holiday)) { Pill(g, strip, Color.FromArgb(50, Red), P(5)); Say(g, holiday, Typography.Label(), Red, Rectangle.Inflate(strip, -P(5), 0)); }
             }

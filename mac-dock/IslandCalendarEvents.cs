@@ -86,6 +86,7 @@ namespace MacDock
             lock (gate)
             {
                 Load();
+                if (e.Alerted == null) e.Alerted = AlreadyPassed(e, DateTime.Now);
                 int at = items.FindIndex(x => x.Id == e.Id);
                 if (at < 0) items.Add(e); else items[at] = e;
                 Save();
@@ -131,50 +132,50 @@ namespace MacDock
             return l;
         }
 
-        // The alerts that have come due (each once). An all-day event counts as starting at 9:00.
-        public static List<LocalEvent> Due(DateTime now)
+        // An all-day event counts as starting at 9:00.
+        static DateTime AlertAt(LocalEvent e, DateTime start) { return (e.AllDay ? start.Date.AddHours(9) : start).AddMinutes(-e.Alert); }
+
+        // The first occurrence whose alert has come due and was not announced, or null. A late alert (the PC was asleep) still
+        // counts until the event has ended, and for an hour at least.
+        internal static LocalEvent FirstDue(List<LocalEvent> events, DateTime now, out DateTime start)
         {
-            var due = new List<LocalEvent>();
+            foreach (LocalEvent e in events)
+            {
+                if (e.Alert < 0) continue;
+                foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
+                {
+                    DateTime at = AlertAt(e, o.Key);
+                    if (at > now || (o.Value <= now && now - at > TimeSpan.FromHours(1)) || string.CompareOrdinal(Text(o.Key), e.Alerted ?? "") <= 0) continue;
+                    start = o.Key;
+                    return e;
+                }
+            }
+            start = DateTime.MinValue;
+            return null;
+        }
+
+        // For an event just added or moved: the last occurrence whose alert time is already over, so it does not ring at once.
+        internal static string AlreadyPassed(LocalEvent e, DateTime now)
+        {
+            string last = null;
+            if (e.Alert >= 0)
+                foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
+                    if (AlertAt(e, o.Key) <= now) last = Text(o.Key);
+            return last;
+        }
+
+        public static LocalEvent NextDue(DateTime now, out DateTime start) { lock (gate) return FirstDue(Load(), now, out start); }
+
+        // Its alert is being shown: never again for this occurrence.
+        public static void Announced(string id, DateTime start)
+        {
             lock (gate)
             {
-                bool changed = false;
-                foreach (LocalEvent e in Load())
-                {
-                    if (e.Alert < 0) continue;
-                    foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
-                    {
-                        DateTime at = (e.AllDay ? o.Key.Date.AddHours(9) : o.Key).AddMinutes(-e.Alert);
-                        string key = Text(o.Key);
-                        if (at > now || now - at > TimeSpan.FromHours(1) || string.CompareOrdinal(key, e.Alerted ?? "") <= 0) continue;
-                        e.Alerted = key; changed = true; due.Add(e);
-                    }
-                }
-                if (changed) Save();
+                LocalEvent e = Load().Find(x => x.Id == id);
+                if (e == null) return;
+                e.Alerted = Text(start);
+                Save();
             }
-            return due;
-        }
-    }
-
-    sealed partial class IslandForm
-    {
-        DateTime lastEventCheck;
-        readonly Queue<LocalEvent> eventAlerts = new Queue<LocalEvent>();
-
-        // Called from the cards' timer; the toast waits while the island is busy.
-        void CheckEventAlerts()
-        {
-            if ((DateTime.Now - lastEventCheck).TotalSeconds >= 15)
-            {
-                lastEventCheck = DateTime.Now;
-                foreach (LocalEvent e in LocalEvents.Due(DateTime.Now)) eventAlerts.Enqueue(e);
-            }
-            if (eventAlerts.Count == 0 || !Enabled || !Visible || mode == Mode.Panel || mode == Mode.Notif || mode == Mode.Toast || IslandEntry.IsOpen || IslandSheet.IsOpen) return;
-            LocalEvent ev = eventAlerts.Dequeue();
-            DateTime start;
-            if (!LocalEvents.Parse(ev.Alerted, out start)) return;
-            AlertSounds.Reminder();
-            string title = ev.Title.Length > 22 ? ev.Title.Substring(0, 21) + "…" : ev.Title;
-            ShowToast(title, ev.AllDay ? start.ToString("ddd d MMM") : start.ToString(start.Date == DateTime.Today ? "t" : "ddd h:mm tt"), LocalEvents.Colours[Math.Abs(ev.Colour) % LocalEvents.Colours.Length], 5, -1, 12, null, null);
         }
     }
 

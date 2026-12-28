@@ -55,13 +55,21 @@ namespace MacDock
         internal static readonly List<ExtraTimer> extraTimers = new List<ExtraTimer>();
         static readonly Queue<int> extraDone = new Queue<int>(); // minutes of the ones the Island has not announced yet
 
+        internal static void AddExtra(int minutes)
+        {
+            if (extraTimers.Count >= 3) return;
+            extraTimers.Add(new ExtraTimer { Minutes = minutes, End = DateTime.Now.AddMinutes(minutes) });
+            TimerStore.Changed();
+        }
+        internal static void RemoveExtra(ExtraTimer t) { if (extraTimers.Remove(t)) TimerStore.Changed(); }
+
         internal static void CheckExtraTimers()
         {
             for (int i = extraTimers.Count - 1; i >= 0; i--)
             {
                 if (DateTime.Now < extraTimers[i].End) continue;
                 extraDone.Enqueue(extraTimers[i].Minutes);
-                extraTimers.RemoveAt(i);
+                RemoveExtra(extraTimers[i]);
                 AlertSounds.Timer();
             }
         }
@@ -79,7 +87,7 @@ namespace MacDock
 
         void TickExtraTimers()
         {
-            if (!MultiTimerOn) { extraTimers.Clear(); return; }
+            if (!MultiTimerOn) { if (extraTimers.Count > 0) { extraTimers.Clear(); TimerStore.Changed(); } return; }
             CheckExtraTimers();
             while (extraDone.Count > 0) ShowToast("Timer done", extraDone.Dequeue() + " min", SysOrange, 5, -1, 8, null, null);
         }
@@ -119,7 +127,7 @@ namespace MacDock
                 CardText(c, "Lap " + n + "  " + last.ToString("0.0") + " s", nameFont, Secondary, r.Left + 82 * s, r.Top + 28 * s, r.Width - 240 * s, 22 * s);
             }
             CardButton(c, right, r.Top + 39 * s, w, 22 * s, swRunning ? "Stop" : "Start", () => { if (!swOn) laps.Clear(); SwToggle(); });
-            if (swRunning) CardButton(c, right - w - 6, r.Top + 39 * s, w, 22 * s, "Lap", () => { laps.Add(SwElapsed); if (laps.Count > 99) laps.RemoveAt(0); });
+            if (swRunning) CardButton(c, right - w - 6, r.Top + 39 * s, w, 22 * s, "Lap", Sw.Lap);
             else if (swOn) CardButton(c, right - w - 6, r.Top + 39 * s, w, 22 * s, "Reset", SwReset);
 
             // The strip: running timers on the left (tap to cancel), quick adds on the right.
@@ -127,7 +135,7 @@ namespace MacDock
             foreach (ExtraTimer t in extraTimers)
             {
                 ExtraTimer timer_ = t;
-                CardButton(c, x + tw, cy, tw, 22 * s, Clock(Math.Max(0, (t.End - DateTime.Now).TotalSeconds)) + " ×", () => extraTimers.Remove(timer_));
+                CardButton(c, x + tw, cy, tw, 22 * s, Clock(Math.Max(0, (t.End - DateTime.Now).TotalSeconds)) + " ×", () => RemoveExtra(timer_));
                 x += tw + 6;
             }
             if (extraTimers.Count >= 3) return;
@@ -136,7 +144,7 @@ namespace MacDock
             {
                 int min = m;
                 if (ax - 38 * s < x) break;
-                CardButton(c, ax, cy, 38 * s, 22 * s, "+" + m, () => extraTimers.Add(new ExtraTimer { Minutes = min, End = DateTime.Now.AddMinutes(min) }));
+                CardButton(c, ax, cy, 38 * s, 22 * s, "+" + m, () => AddExtra(min));
                 ax -= 38 * s + 6;
             }
         }

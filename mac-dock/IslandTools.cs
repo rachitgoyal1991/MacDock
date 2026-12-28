@@ -109,7 +109,6 @@ namespace MacDock
             if (c != calcKey) { calcKey = c; SetKey(HkCalc, c); }
             string q = SiriOn ? (SetCfg.Get("hotkey-island-siri") ?? DefaultSiriKey) : "";
             if (q != siriKey) { siriKey = q; SetKey(HkSiri, q); }
-            CheckReminders();
             SmartRotate();
         }
 

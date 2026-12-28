@@ -619,7 +619,7 @@ namespace MacDock
                 Pill(g, hits, new RectangleF(270, 482, 100, 34), "+ 1 min", false, () => s.Length = Math.Min(24 * 3600, s.Length + 60));
                 return;
             }
-            Pill(g, hits, new RectangleF(210, 416, 100, 32), "Lap", false, () => { if (s.Running) s.Laps.Add(s.Elapsed); });
+            Pill(g, hits, new RectangleF(210, 416, 100, 32), "Lap", false, s.Lap);
             for (int k = 0; k < Math.Min(3, s.Laps.Count); k++) Lap(g, 458 + k * 30, s.Laps.Count - k, s.Laps[s.Laps.Count - 1 - k]);
         }
 

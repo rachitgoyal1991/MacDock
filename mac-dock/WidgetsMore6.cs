@@ -57,7 +57,7 @@ namespace MacDock
         public override string Category { get { return "Productivity"; } }
 
         sealed class Alarm { public bool On; public int Minute, Days; public string Text; } // Days: bit 0 = Sunday; 0 = once
-        List<Alarm> list; bool deleting; DateTime checkedTo = DateTime.MinValue, snoozeAt = DateTime.MinValue; string snoozeText;
+        List<Alarm> list; bool deleting; DateTime checkedTo = DateTime.MinValue;
 
         List<Alarm> All
         {
@@ -107,7 +107,7 @@ namespace MacDock
                 if (a.Days == 0) { a.On = false; Save(); }
                 Ring(Time(a.Minute) + (a.Text.Length > 0 ? "  " + a.Text : ""));
             }
-            if (snoozeAt != DateTime.MinValue && now >= snoozeAt) { snoozeAt = DateTime.MinValue; Ring(snoozeText); }
+            if (TimerStore.SnoozeAt != DateTime.MinValue && now >= TimerStore.SnoozeAt) { string what = TimerStore.SnoozeText; TimerStore.Snooze(DateTime.MinValue, null); Ring(what); }
             RingTick();
         }
 
@@ -117,7 +117,7 @@ namespace MacDock
             {
                 DateTime now = DateTime.Now;
                 DateTime? t = All.Select(a => Next(a, now)).Where(x => x != null).OrderBy(x => x).FirstOrDefault();
-                if (snoozeAt != DateTime.MinValue && (t == null || snoozeAt < t)) t = snoozeAt;
+                if (TimerStore.SnoozeAt != DateTime.MinValue && (t == null || TimerStore.SnoozeAt < t)) t = TimerStore.SnoozeAt;
                 return t == null ? "" : t.Value.ToString("t", CultureInfo.CurrentCulture);
             }
         }
@@ -141,7 +141,7 @@ namespace MacDock
             {
                 string what = ringing;
                 l.Add(WidgetRow.Big("Alarm", Cut(Clean(what), 34)));
-                l.Add(WidgetRow.Buttons(B("Stop", () => ringing = null), B("Snooze 9 min", () => { snoozeText = what; snoozeAt = DateTime.Now.AddMinutes(9); ringing = null; })));
+                l.Add(WidgetRow.Buttons(B("Stop", () => ringing = null), B("Snooze 9 min", () => { TimerStore.Snooze(DateTime.Now.AddMinutes(9), what); ringing = null; })));
                 return l;
             }
             if (All.Count == 0) l.Add(WidgetRow.Line("No alarms", ""));
@@ -256,7 +256,7 @@ namespace MacDock
             l.Add(WidgetRow.Title("Stopwatch"));
             l.Add(WidgetRow.Big(Clock(Run, true), Sw.Running ? "Running" : Sw.Active ? "Paused" : "Ready"));
             l.Add(WidgetRow.Buttons(B(Sw.Running ? "Pause" : "Start", Sw.Toggle),
-                B(Sw.Running ? "Lap" : "Reset", () => { if (Sw.Running) Sw.Laps.Add(Sw.Elapsed); else Sw.Reset(); })));
+                B(Sw.Running ? "Lap" : "Reset", () => { if (Sw.Running) Sw.Lap(); else Sw.Reset(); })));
             for (int i = Sw.Laps.Count - 1; i >= Math.Max(0, Sw.Laps.Count - 4); i--) l.Add(WidgetRow.Line("Lap " + (i + 1), Clock(TimeSpan.FromSeconds(Sw.Laps[i]), true)));
             l.Add(WidgetRow.Title("Timer"));
             if (Counting)
@@ -269,7 +269,7 @@ namespace MacDock
             {
                 IslandForm.ExtraTimer extra = each;
                 var row = WidgetRow.Entry(null, extra.Minutes + " min timer", Clock(Up(TimeSpan.FromSeconds(Math.Max(0, (extra.End - DateTime.Now).TotalSeconds))), false),
-                    () => IslandForm.extraTimers.Remove(extra));
+                    () => IslandForm.RemoveExtra(extra));
                 row.Side = "Cancel";
                 l.Add(row);
             }

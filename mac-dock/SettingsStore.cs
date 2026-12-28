@@ -104,7 +104,7 @@ namespace MacDock
             string name = Path.GetFileName(file).ToLowerInvariant(), ext = Path.GetExtension(name);
             if (ext != ".txt" && ext != ".json" && ext != ".ics") return false;
             // Downloaded caches and live state are not settings.
-            return !(name.StartsWith("desktop-widget-") || name.StartsWith("quick-notes.bad-") || name == "fx-rates.json" || name == "island-live.txt");
+            return !(name.StartsWith("desktop-widget-") || name.StartsWith("quick-notes.bad-") || name == "fx-rates.json" || name == "island-live.txt" || name == "timers.json");
         }
 
         // False for what a crash or a full disk leaves behind: zero bytes, a block of zeros, half a JSON file.

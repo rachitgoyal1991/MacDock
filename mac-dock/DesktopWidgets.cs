@@ -229,10 +229,24 @@ namespace MacDock
 
         public static void Remove(DeskWindow w)
         {
-            file.Widgets.Remove(w.Item);
+            if (file.Widgets.Remove(w.Item)) KeepStickies(w.Item.Cards ?? new List<DeskItem> { w.Item });
             windows.Remove(w);
             Save();
             w.Vanish();
+        }
+
+        // A removed sticky's text lives nowhere else, so it goes to Recently Deleted in Notes.
+        internal static bool KeepSticky(DeskItem i)
+        {
+            if (i.Type != "stickies") return false;
+            string paper, text, format;
+            DeskArt.StickyRead(i, out paper, out text, out format);
+            return QuickNotes.Bin(text, format);
+        }
+
+        public static void KeepStickies(List<DeskItem> gone)
+        {
+            if (gone.FindAll(KeepSticky).Count > 0) UpdateToast.Notify("Sticky note removed", "Its text is in Notes, under Recently Deleted.");
         }
 
         public static void Resize(DeskWindow w, int size)
