@@ -25,6 +25,26 @@ namespace MacDock
         public DateTime Seen = DateTime.UtcNow;
     }
 
+    // Stops a send from another thread. Closing the socket ends whatever it is waiting for: the connection, the other
+    // person's answer or a slow write.
+    sealed class LsCancel
+    {
+        readonly object gate = new object();
+        TcpClient on;
+        volatile bool requested;
+        public bool Requested { get { return requested; } }
+
+        public void Cancel()
+        {
+            TcpClient c;
+            lock (gate) { requested = true; c = on; }
+            if (c != null) try { c.Close(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+        }
+
+        internal void Use(TcpClient c) { lock (gate) { on = c; Check(); } }
+        internal void Check() { if (requested) throw new OperationCanceledException(); }
+    }
+
     // Native implementation of the LocalSend v2 protocol (https://github.com/localsend/localsend/blob/main/documents/protocol.md):
     // UDP multicast + subnet-scan discovery, an HTTPS server for receiving, and an HTTPS client for sending.
     sealed class LocalSendNode
@@ -39,6 +59,7 @@ namespace MacDock
         public string Fingerprint;
         public Func<string, int, string, bool> Confirm;    // (sender alias, file count, summary) -> accept?
         public Action<string, string[]> Received;           // (sender alias, saved paths)
+        public Action<string> Stopped;                      // (file name) an incoming file that did not arrive whole
         public Action<string> Log = s => { };
 
         readonly Dictionary<string, LsPeer> peers = new Dictionary<string, LsPeer>();
@@ -50,17 +71,27 @@ namespace MacDock
         UdpClient udp;
         volatile bool stopped;
 
-        class Session { public string Sender, Remote; public DateTime Created = DateTime.UtcNow; public Dictionary<string, SFile> Files = new Dictionary<string, SFile>(); public List<string> Saved = new List<string>(); public int Done; }
+        class Session
+        {
+            public string Sender, Remote, Dir;
+            public DateTime LastActivity = DateTime.UtcNow;
+            public int Active, Done;     // uploads in progress, files finished
+            public volatile bool Ended;  // cancelled or dropped: an upload still running must not save its file
+            public Dictionary<string, SFile> Files = new Dictionary<string, SFile>();
+            public Dictionary<string, string> Tops = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // sent folder -> its folder here
+            public List<string> Saved = new List<string>();
+        }
 
         // Limits for what other devices on the network can make us do.
         const int MaxConnections = 16;            // requests served at once
         const int MaxSessions = 4;                // accepted transfers in progress
         const int MaxJsonBytes = 1 << 20;         // register / prepare-upload bodies
-        static readonly TimeSpan SessionLife = TimeSpan.FromHours(2);
+        static readonly TimeSpan SessionIdle = TimeSpan.FromMinutes(5); // a sender that went away without cancelling
         readonly Semaphore serving = new Semaphore(MaxConnections, MaxConnections);
         int asking; // 1 while a "wants to send you files" prompt is open: one prompt at a time
         class SFile { public string Name, Token; public long Size; }
         readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
+        readonly object naming = new object(); // held while a free name is picked and taken
 
         public LocalSendNode(int port, string alias, string saveDir, string certPath)
         {
@@ -68,6 +99,9 @@ namespace MacDock
             cert = LoadCert(certPath); ClientCert = cert;
             Fingerprint = Hex(SHA256.Create().ComputeHash(cert.RawData));
         }
+
+        // No certificate and no sockets: tests talk to Answer directly.
+        internal LocalSendNode(string alias, string saveDir) { Alias = alias; SaveDir = saveDir; Fingerprint = ""; }
 
         // ---------- certificate ----------
         // The private key is stored encrypted for this Windows user (DPAPI) in "<path>.dpapi". A plain .pfx left by an older
@@ -274,10 +308,10 @@ namespace MacDock
         // pin: the peer's announced fingerprint. LocalSend peers use self-signed certificates, so trust comes from the
         // fingerprint: the TLS certificate's SHA-256 must match it, or anyone on the network could pose as that device.
         // seen: the fingerprint of the certificate the peer presented (for /register, before we know who it is).
-        static string HttpCall(string url, string method, string contentType, Stream body, long len, int timeoutMs, string pin = null)
+        static string HttpCall(string url, string method, string contentType, Stream body, long len, int timeoutMs, string pin = null, LsCancel cancel = null, Action<long> sent = null)
         {
             string seen;
-            return HttpCall(url, method, contentType, body, len, timeoutMs, pin, out seen);
+            return HttpCall(url, method, contentType, body, len, timeoutMs, pin, out seen, cancel, sent);
         }
 
         internal static bool PinMatches(string pin, X509Certificate c)
@@ -287,13 +321,14 @@ namespace MacDock
             return string.Equals(Hex(SHA256.Create().ComputeHash(c.GetRawCertData())), pin, StringComparison.OrdinalIgnoreCase);
         }
 
-        static string HttpCall(string url, string method, string contentType, Stream body, long len, int timeoutMs, string pin, out string seen)
+        static string HttpCall(string url, string method, string contentType, Stream body, long len, int timeoutMs, string pin, out string seen, LsCancel cancel = null, Action<long> sent = null)
         {
             seen = null;
             string seenCert = null;
             var u = new Uri(url);
             using (var tc = new TcpClient())
             {
+                if (cancel != null) cancel.Use(tc);
                 var ar = tc.BeginConnect(u.Host, u.Port, null, null);
                 if (!ar.AsyncWaitHandle.WaitOne(Math.Min(timeoutMs, 10000))) throw new TimeoutException("connect timed out");
                 tc.EndConnect(ar);
@@ -317,7 +352,7 @@ namespace MacDock
                     + (contentType != null ? "Content-Type: " + contentType + "\r\n" : "") + "Content-Length: " + len + "\r\n\r\n";
                 byte[] hb = Encoding.ASCII.GetBytes(head);
                 st.Write(hb, 0, hb.Length);
-                if (body != null) body.CopyTo(st, 81920);
+                if (body != null) CopyBody(body, st, cancel, sent);
                 st.Flush();
                 var ms = new MemoryStream();
                 var buf = new byte[16384];
@@ -352,6 +387,19 @@ namespace MacDock
             }
         }
 
+        // sent gets the bytes written so far.
+        internal static void CopyBody(Stream from, Stream to, LsCancel cancel, Action<long> sent)
+        {
+            var buf = new byte[81920]; long done = 0; int n;
+            while ((n = from.Read(buf, 0, buf.Length)) > 0)
+            {
+                if (cancel != null) cancel.Check();
+                to.Write(buf, 0, n);
+                done += n;
+                if (sent != null) sent(done);
+            }
+        }
+
         static string Post(string url, string body, int timeoutMs)
         {
             byte[] b = Encoding.UTF8.GetBytes(body);
@@ -362,20 +410,31 @@ namespace MacDock
         // Returns a human readable result; throws nothing.
         public string SendFiles(LsPeer peer, string[] paths, Action<string> progress)
         {
+            bool ok;
+            return SendFiles(peer, paths, progress, null, out ok);
+        }
+
+        // ok: the files were sent. cancel may be null.
+        public string SendFiles(LsPeer peer, string[] paths, Action<string> progress, LsCancel cancel, out bool ok)
+        {
+            ok = false;
+            string baseUrl = null, session = null;
             try
             {
                 if (peer.Protocol != "https")
                     return peer.Alias + " uses unencrypted LocalSend, so the files could be read by anyone on this network. Turn on Encryption in LocalSend's settings on that device, then try again.";
-                string baseUrl = peer.Protocol + "://" + peer.Ip + ":" + peer.Port + Api;
+                baseUrl = peer.Protocol + "://" + peer.Ip + ":" + peer.Port + Api;
                 var files = new Dictionary<string, object>();
                 var byId = new Dictionary<string, string>();
                 int n = 0;
                 var names = new Dictionary<string, string>();
+                var sizes = new Dictionary<string, long>();
                 foreach (KeyValuePair<string, string> item in Expand(paths))
                 {
+                    if (cancel != null) cancel.Check();
                     var fi = new FileInfo(item.Key);
                     string id = "f" + (n++);
-                    byId[id] = item.Key; names[id] = item.Value;
+                    byId[id] = item.Key; names[id] = item.Value; sizes[id] = fi.Length;
                     files[id] = new Dictionary<string, object>
                     {
                         { "id", id }, { "fileName", item.Value }, { "size", fi.Length }, { "fileType", Mime(fi.Extension) }
@@ -386,7 +445,7 @@ namespace MacDock
                 string reply;
                 Log("send: prepare-upload -> " + baseUrl + " files=" + byId.Count);
                 byte[] pb = Encoding.UTF8.GetBytes(json.Serialize(body));
-                try { reply = HttpCall(baseUrl + "prepare-upload", "POST", "application/json", new MemoryStream(pb), pb.Length, 120000, peer.Fingerprint); }
+                try { reply = HttpCall(baseUrl + "prepare-upload", "POST", "application/json", new MemoryStream(pb), pb.Length, 120000, peer.Fingerprint, cancel); }
                 catch (Exception ex)
                 {
                     Log("send: prepare-upload failed: " + ex.GetType().Name + " " + ex.Message + (ex.InnerException != null ? " / " + ex.InnerException.Message : ""));
@@ -397,29 +456,58 @@ namespace MacDock
                 }
                 if (string.IsNullOrWhiteSpace(reply)) return "Nothing to send (" + peer.Alias + " has no use for these files).";
                 var resp = json.DeserializeObject(reply) as Dictionary<string, object>;
-                string session = Str(resp, "sessionId");
+                session = Str(resp, "sessionId");
                 var tokens = resp["files"] as Dictionary<string, object>;
                 int sent = 0;
+                long before = 0, total = sizes.Where(z => tokens.ContainsKey(z.Key)).Sum(z => z.Value);
+                var since = Stopwatch.StartNew();
                 foreach (KeyValuePair<string, string> kv in byId)
                 {
                     object tok; if (!tokens.TryGetValue(kv.Key, out tok)) continue; // receiver skipped this file
                     var fi = new FileInfo(kv.Value);
-                    if (progress != null) progress("Sending " + names[kv.Key] + " (" + (sent + 1) + "/" + tokens.Count + ")");
+                    string name = names[kv.Key]; int at = sent + 1; long start = before;
+                    if (progress != null) progress(SendingText(name, at, tokens.Count, start, total));
+                    Action<long> step = done =>
+                    {
+                        if (progress == null || since.ElapsedMilliseconds < 200) return; // 5 times a second is plenty
+                        since.Restart();
+                        progress(SendingText(name, at, tokens.Count, start + done, total));
+                    };
                     string url = baseUrl + "upload?sessionId=" + Uri.EscapeDataString(session) + "&fileId=" + Uri.EscapeDataString(kv.Key) + "&token=" + Uri.EscapeDataString(tok.ToString());
                     using (FileStream f = new FileStream(kv.Value, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        HttpCall(url, "POST", Mime(fi.Extension), f, fi.Length, 600000, peer.Fingerprint);
+                        HttpCall(url, "POST", Mime(fi.Extension), f, fi.Length, 600000, peer.Fingerprint, cancel, step);
                     Log("send: uploaded " + fi.Name);
-                    sent++;
+                    sent++; before += sizes[kv.Key];
                 }
+                ok = true;
                 return "Sent " + sent + (sent == 1 ? " file" : " files") + " to " + peer.Alias + ".";
             }
             catch (Exception ex)
             {
+                if (cancel != null && cancel.Requested) // the closed socket shows up as any kind of error
+                {
+                    Log("send: cancelled");
+                    if (session != null) TellCancelled(baseUrl, session, peer);
+                    return "Sending cancelled";
+                }
                 string detail = ex.Message;
                 if (ex.InnerException != null) detail += " (" + ex.InnerException.Message + ")";
                 Log("send: FAILED " + ex);
                 return "Could not send to " + peer.Alias + ": " + detail;
             }
+        }
+
+        // So the other device stops waiting for the rest.
+        void TellCancelled(string baseUrl, string session, LsPeer peer)
+        {
+            try { HttpCall(baseUrl + "cancel?sessionId=" + Uri.EscapeDataString(session), "POST", "application/json", null, 0, 5000, peer.Fingerprint); }
+            catch (Exception ex) { Log("send: cancel not delivered: " + ex.Message); }
+        }
+
+        // The percentage comes first, so a long name never cuts it off.
+        internal static string SendingText(string name, int at, int count, long done, long total)
+        {
+            return "Sending " + (total > 0 ? Math.Min(100, done * 100 / total) + "%: " : "") + name + (count > 1 ? " (" + at + "/" + count + ")" : "");
         }
 
         // Files go as they are; a folder becomes all files inside it, named "Folder/sub/file" (LocalSend rebuilds the tree).
@@ -491,19 +579,25 @@ namespace MacDock
             using (var ssl = new SslStream(c.GetStream(), false))
             {
                 ssl.AuthenticateAsServer(cert, false, SslProtocols.Tls12, false);
-                Req rq = ReadRequest(ssl);
-                if (rq == null) return;
-                rq.Remote = remote;
-                int code = 404; string body = "{}";
-                try { Handle(rq, out code, out body); }
-                catch (Exception ex) { Log("handle: " + ex.Message); code = 500; body = "{\"message\":\"error\"}"; }
-                byte[] payload = Encoding.UTF8.GetBytes(body ?? "");
-                string head = "HTTP/1.1 " + code + " " + (code == 200 ? "OK" : code == 204 ? "No Content" : "Error") + "\r\nContent-Type: application/json\r\nContent-Length: " + (code == 204 ? 0 : payload.Length) + "\r\nConnection: close\r\n\r\n";
-                byte[] hb = Encoding.ASCII.GetBytes(head);
-                ssl.Write(hb, 0, hb.Length);
-                if (code != 204) ssl.Write(payload, 0, payload.Length);
-                ssl.Flush();
+                Answer(ssl, remote);
             }
+        }
+
+        // One request and its reply.
+        internal void Answer(Stream s, string remote)
+        {
+            Req rq = ReadRequest(s);
+            if (rq == null) return;
+            rq.Remote = remote;
+            int code = 404; string body = "{}";
+            try { Handle(rq, out code, out body); }
+            catch (Exception ex) { Log("handle: " + ex.Message); code = 500; body = "{\"message\":\"error\"}"; }
+            byte[] payload = Encoding.UTF8.GetBytes(body ?? "");
+            string head = "HTTP/1.1 " + code + " " + (code == 200 ? "OK" : code == 204 ? "No Content" : "Error") + "\r\nContent-Type: application/json\r\nContent-Length: " + (code == 204 ? 0 : payload.Length) + "\r\nConnection: close\r\n\r\n";
+            byte[] hb = Encoding.ASCII.GetBytes(head);
+            s.Write(hb, 0, hb.Length);
+            if (code != 204) s.Write(payload, 0, payload.Length);
+            s.Flush();
         }
 
         static Req ReadRequest(Stream s)
@@ -602,7 +696,7 @@ namespace MacDock
 
                 lock (gate)
                 {
-                    foreach (string old in sessions.Where(s => DateTime.UtcNow - s.Value.Created > SessionLife).Select(s => s.Key).ToList()) sessions.Remove(old);
+                    foreach (string old in sessions.Where(s => Expired(s.Value.Active, s.Value.LastActivity, DateTime.UtcNow)).Select(s => s.Key).ToList()) End(old);
                     if (sessions.Count >= MaxSessions) { code = 409; body = "{\"message\":\"Blocked by another session\"}"; return; }
                 }
                 var sess = new Session { Sender = sender, Remote = rq.Remote };
@@ -612,7 +706,7 @@ namespace MacDock
                 {
                     var f = kv.Value as Dictionary<string, object>;
                     if (f == null) continue;
-                    string name = SafeName(Str(f, "fileName") ?? kv.Key);
+                    string name = SafeRelative(Str(f, "fileName") ?? kv.Key);
                     long size = 0; long.TryParse(Str(f, "size") ?? "0", out size);
                     if (size < 0) { code = 400; body = "{\"message\":\"Request body malformed\"}"; return; }
                     total += size;
@@ -631,7 +725,12 @@ namespace MacDock
                 if (!ok) { code = 403; body = "{\"message\":\"Rejected\"}"; return; }
 
                 string id = Guid.NewGuid().ToString("N");
-                lock (gate) sessions[id] = sess;
+                sess.Dir = SaveDir; sess.LastActivity = DateTime.UtcNow; // the prompt may have been open for a while
+                lock (naming)
+                {
+                    OwnFolders(sess);
+                    lock (gate) sessions[id] = sess;
+                }
                 var tokens = sess.Files.ToDictionary(k => k.Key, k => (object)k.Value.Token);
                 body = json.Serialize(new Dictionary<string, object> { { "sessionId", id }, { "files", tokens } });
                 return;
@@ -642,32 +741,17 @@ namespace MacDock
                 string sid, fid, tok;
                 rq.Query.TryGetValue("sessionId", out sid); rq.Query.TryGetValue("fileId", out fid); rq.Query.TryGetValue("token", out tok);
                 Session sess = null; SFile f = null;
-                lock (gate) { if (sid != null) sessions.TryGetValue(sid, out sess); }
-                if (sess == null || fid == null || !sess.Files.TryGetValue(fid, out f) || f.Token != tok || sess.Remote != rq.Remote) { code = 403; body = "{\"message\":\"Invalid token or IP address\"}"; return; }
-                Directory.CreateDirectory(SaveDir);
-                string dest = UniquePath(Path.Combine(SaveDir, f.Name));
-                string part = dest + ".part";
-                // Never more than the size the person agreed to: a sender that announced 1 KB can't fill the disk.
-                bool tooBig = false;
-                using (Stream b = BodyStream(rq))
-                using (FileStream fs = File.Create(part))
+                lock (gate)
                 {
-                    var buf = new byte[81920]; long got = 0; int n;
-                    while ((n = b.Read(buf, 0, buf.Length)) > 0)
-                    {
-                        got += n;
-                        if (got > f.Size) { tooBig = true; break; }
-                        fs.Write(buf, 0, n);
-                    }
+                    if (sid != null) sessions.TryGetValue(sid, out sess);
+                    if (sess == null || fid == null || !sess.Files.TryGetValue(fid, out f) || f.Token != tok || sess.Remote != rq.Remote) { code = 403; body = "{\"message\":\"Invalid token or IP address\"}"; return; }
+                    sess.Active++;
                 }
-                if (tooBig)
-                {
-                    try { File.Delete(part); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                    Log("upload from " + rq.Remote + ": " + f.Name + " is larger than the announced " + f.Size + " bytes; dropped");
-                    lock (gate) sessions.Remove(sid);
-                    code = 400; body = "{\"message\":\"File larger than announced\"}"; return;
-                }
-                File.Move(part, dest);
+                string dest;
+                try { dest = SaveUpload(rq, sess, sid, f, out body); }
+                catch (Exception) { TellStopped(f); throw; }
+                finally { lock (gate) { sess.Active--; sess.LastActivity = DateTime.UtcNow; } }
+                if (dest == null) { TellStopped(f); code = 400; return; }
                 MarkOfTheWeb.Apply(dest, "LocalSend from " + sess.Sender + " (" + rq.Remote + ")");
                 bool all;
                 lock (gate) { sess.Saved.Add(dest); sess.Done++; all = sess.Done >= sess.Files.Count; if (all) sessions.Remove(sid); }
@@ -677,20 +761,132 @@ namespace MacDock
 
             if (ep == "cancel" && rq.Method == "POST")
             {
-                string sid; if (rq.Query.TryGetValue("sessionId", out sid)) lock (gate) sessions.Remove(sid);
+                string sid; if (rq.Query.TryGetValue("sessionId", out sid)) lock (gate) End(sid);
                 return;
             }
 
             code = 404;
         }
 
+        // Call under the gate.
+        void End(string sid)
+        {
+            Session s;
+            if (!sessions.TryGetValue(sid, out s)) return;
+            s.Ended = true;
+            sessions.Remove(sid);
+        }
+
+        internal static bool Expired(int active, DateTime lastActivity, DateTime now) { return active == 0 && now - lastActivity > SessionIdle; }
+
+        void TellStopped(SFile f) { if (Stopped != null) Stopped(Path.GetFileName(f.Name)); }
+
+        // Returns where the file was saved, or null when it did not arrive whole (body then says why). Written as ".part" and
+        // renamed only once complete; on any other way out the ".part" is removed. The session stays, as the sender may try again.
+        string SaveUpload(Req rq, Session sess, string sid, SFile f, out string body)
+        {
+            string dest, part; FileStream fs;
+            lock (naming)
+            {
+                dest = Destination(sess.Dir, f.Name);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                dest = UniquePath(dest); part = dest + ".part";
+                fs = new FileStream(part, FileMode.CreateNew, FileAccess.Write);
+            }
+            bool moved = false;
+            try
+            {
+                long got = 0;
+                using (fs)
+                using (Stream b = BodyStream(rq))
+                {
+                    var buf = new byte[81920]; int n;
+                    while (!sess.Ended && (n = b.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        got += n;
+                        if (got > f.Size) break; // never more than the size the person agreed to: a sender that announced 1 KB can't fill the disk
+                        fs.Write(buf, 0, n);
+                    }
+                }
+                if (got > f.Size)
+                {
+                    Log("upload from " + rq.Remote + ": " + f.Name + " is larger than the announced " + f.Size + " bytes; dropped");
+                    lock (gate) End(sid);
+                    body = "{\"message\":\"File larger than announced\"}"; return null;
+                }
+                if (got < f.Size || sess.Ended)
+                {
+                    Log("upload from " + rq.Remote + ": " + f.Name + " stopped at " + got + " of " + f.Size + " bytes; dropped");
+                    body = "{\"message\":\"File incomplete\"}"; return null;
+                }
+                File.Move(part, dest);
+                moved = true;
+                body = "{}"; return dest;
+            }
+            finally { if (!moved) try { File.Delete(part); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
+        }
+
+        // Gives every sent folder one free name for the whole transfer, so two transfers never mix. Call under naming.
+        void OwnFolders(Session sess)
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            lock (gate) foreach (Session other in sessions.Values) taken.UnionWith(other.Tops.Values);
+            taken.UnionWith(sess.Files.Values.Where(f => f.Name.IndexOf('\\') < 0).Select(f => f.Name));
+            foreach (SFile f in sess.Files.Values)
+            {
+                int cut = f.Name.IndexOf('\\');
+                if (cut < 0) continue;
+                string top = f.Name.Substring(0, cut), own;
+                if (!sess.Tops.TryGetValue(top, out own))
+                {
+                    own = top;
+                    for (int i = 1; taken.Contains(own) || Exists(Path.Combine(sess.Dir, own)); i++) own = top + " (" + i + ")";
+                    sess.Tops[top] = own; taken.Add(own);
+                }
+                f.Name = own + f.Name.Substring(cut);
+            }
+        }
+
+        static bool Exists(string p) { return File.Exists(p) || Directory.Exists(p); }
+
+        // Names come from other devices on the network: one plain name, nothing Windows treats specially.
         static string SafeName(string n)
         {
             n = n.Replace('\\', '/');
             n = n.Substring(n.LastIndexOf('/') + 1);
             foreach (char c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
-            n = n.Trim().Trim('.');
-            return n.Length == 0 ? "file" : n;
+            n = n.Trim(' ', '.');
+            if (n.Length == 0) return "file";
+            string stem = n.Split('.')[0].TrimEnd().ToUpperInvariant();
+            return Array.IndexOf(Devices, stem) >= 0 ? "_" + n : n;
+        }
+
+        static readonly string[] Devices = "CON PRN AUX NUL CONIN$ CONOUT$ COM0 COM1 COM2 COM3 COM4 COM5 COM6 COM7 COM8 COM9 COM\u00B9 COM\u00B2 COM\u00B3 LPT0 LPT1 LPT2 LPT3 LPT4 LPT5 LPT6 LPT7 LPT8 LPT9 LPT\u00B9 LPT\u00B2 LPT\u00B3".Split(' ');
+
+        // "Trip/Day1/a.jpg" -> "Trip\Day1\a.jpg", each part cleaned. Empty, "." and ".." parts are dropped, so it can only lead down.
+        internal static string SafeRelative(string name)
+        {
+            string[] parts = name.Replace('\\', '/').Split('/').Where(p => p.Trim(' ', '.').Length > 0).Select(SafeName).ToArray();
+            return parts.Length == 0 || parts.Length > 16 ? SafeName(name) : string.Join("\\", parts);
+        }
+
+        // The full path for a name from SafeRelative. Falls back to the plain name when the path would leave dir or get too long
+        // for Windows (room is kept for " (99)", ".part" and the download mark).
+        internal static string Destination(string dir, string relative)
+        {
+            string root = Path.GetFullPath(dir).TrimEnd('\\') + "\\", plain = Path.Combine(root, SafeName(relative));
+            if (root.Length + relative.Length > 230) return plain;
+            string full = Path.GetFullPath(Path.Combine(root, relative));
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : plain;
+        }
+
+        // What to select in Explorer for a saved file: the received folder it is in, or the file itself.
+        internal static string TopItem(string dir, string path)
+        {
+            string root = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return path;
+            int cut = path.IndexOf('\\', root.Length);
+            return cut < 0 ? path : path.Substring(0, cut);
         }
 
         static long FreeSpace(string dir)
@@ -699,11 +895,12 @@ namespace MacDock
             catch { return -1; } // a network share or an odd path: don't refuse on a guess
         }
 
+        // Free means no such file or folder, and no other upload on its way there.
         static string UniquePath(string p)
         {
-            if (!File.Exists(p)) return p;
+            if (!Exists(p) && !Exists(p + ".part")) return p;
             string dir = Path.GetDirectoryName(p), name = Path.GetFileNameWithoutExtension(p), ext = Path.GetExtension(p);
-            for (int i = 1; ; i++) { string c = Path.Combine(dir, name + " (" + i + ")" + ext); if (!File.Exists(c)) return c; }
+            for (int i = 1; ; i++) { string c = Path.Combine(dir, name + " (" + i + ")" + ext); if (!Exists(c) && !Exists(c + ".part")) return c; }
         }
 
         public static string FormatSize(long b)
@@ -816,7 +1013,7 @@ namespace MacDock
                         LocalSendNode n = null; Exception last = null;
                         for (int port = 53317; port < 53327 && n == null; port++)
                         {
-                            var cand = new LocalSendNode(port, Environment.MachineName, dl, Path.Combine(AppPaths.DataDir, "localsend.pfx"));
+                            var cand = new LocalSendNode(port, Environment.MachineName, dl, Path.Combine(AppPaths.DataDir, "localsend.pfx")) { ReceiveEnabled = SetCfg.GetBool("localsend-receive", true) };
                             try { cand.Start(); n = cand; } catch (Exception ex) { last = ex; try { cand.Stop(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }
                         }
                         if (n == null) throw last ?? new Exception("no free port");
@@ -826,8 +1023,9 @@ namespace MacDock
                         n.Received = (who, paths) =>
                         {
                             Status = "Received " + paths.Length + (paths.Length == 1 ? " file" : " files") + " from " + who;
-                            try { Process.Start("explorer.exe", "/select,\"" + paths[0] + "\""); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                            try { Process.Start("explorer.exe", "/select,\"" + LocalSendNode.TopItem(n.SaveDir, paths[0]) + "\""); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                         };
+                        n.Stopped = name => Status = "Receiving stopped: " + name;
                         n.Log = s => { try { Program.Log("localsend " + s); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } };
                         node = n;
                     }

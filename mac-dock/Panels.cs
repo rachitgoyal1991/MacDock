@@ -1920,7 +1920,7 @@ namespace MacDock
             LocalSendNode n = LocalSend.Node;
             var rows = new List<PanelRow>();
             if (n == null) { rows.Add(PanelRow.Title("LocalSend")); rows.Add(PanelRow.Info("Status", LocalSend.Status)); return rows; }
-            rows.Add(PanelRow.Title("LocalSend", n.ReceiveEnabled, on => n.ReceiveEnabled = on));
+            rows.Add(PanelRow.Title("LocalSend", n.ReceiveEnabled, on => { n.ReceiveEnabled = on; SetCfg.SetBool("localsend-receive", on); }));
             if (!scan)
             {
                 n.Discover(false);

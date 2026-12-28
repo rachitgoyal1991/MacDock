@@ -26,8 +26,11 @@ namespace MacDock
         string key = "", message = "";
         int hoverRow = -1, hoverBtn = -1, pressRow = -1, dots, ticks;
         bool sending, scanning;
+        LsCancel cancel;            // the running transfer
+        string error = "";          // why the last one failed; shown until the next try
+        int errorHeight;            // extra room for it above the device rows
         float s;
-        Rectangle cancelRect, rescanRect, phoneRect;
+        Rectangle cancelRect, rescanRect, phoneRect, hideRect; // hideRect replaces rescan and phone while sending
         const int MaxRows = 5;
 
         static readonly Color Panel = Color.FromArgb(40, 41, 48), Line = Color.FromArgb(62, 64, 74), Txt = Color.FromArgb(245, 246, 250), Sub = Color.FromArgb(150, 154, 168),
@@ -59,10 +62,10 @@ namespace MacDock
 
             Rectangle area = Screen.FromPoint(Cursor.Position).Bounds;
             dim = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, TopMost = true, StartPosition = FormStartPosition.Manual, Bounds = area, BackColor = Color.Black, Opacity = 0.45 };
-            dim.Click += (a, b) => Close();
+            dim.Click += (a, b) => { if (!sending) Close(); }; // a stray click must not end a large transfer
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
 
-            KeyDown += (a, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+            KeyDown += (a, e) => { if (e.KeyCode == Keys.Escape) CancelAndClose(); };
             poll.Tick += (a, e) => RefreshPeers();
             anim.Tick += (a, e) => { dots = (dots + 1) % 4; if (scanning || sending) Invalidate(); };
             FormClosed += (a, e) => { poll.Stop(); anim.Stop(); try { dim.Close(); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } if (current == this) current = null; };
@@ -73,7 +76,10 @@ namespace MacDock
 
         void ApplyLayout()
         {
-            int w = V(400), h = V(112) + RowCount * V(58) + V(70);
+            errorHeight = 0;
+            if (error.Length > 0)
+                using (Font sf = Typography.Copy(10f)) errorHeight = Math.Max(0, Math.Min(V(160), TextRenderer.MeasureText(error, sf, new Size(V(400 - 48), int.MaxValue), WrapFlags).Height) - V(20));
+            int w = V(400), h = V(112) + errorHeight + RowCount * V(58) + V(70);
             Point center = Visible ? new Point(Left + Width / 2, Top + Height / 2) : Point.Empty;
             Size = new Size(w, h);
             if (Visible) Location = new Point(center.X - w / 2, center.Y - h / 2);
@@ -82,6 +88,7 @@ namespace MacDock
             int pw; using (Font pf = Typography.Copy(10f, Weight.Semibold)) pw = Math.Max(TextRenderer.MeasureText("Scanning...", pf, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width, TextRenderer.MeasureText("Rescan", pf, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width) + V(32); // sized from the widest label so the text always fits
             rescanRect = new Rectangle(foot.Left, foot.Top, pw, foot.Height);
             phoneRect = Rectangle.FromLTRB(rescanRect.Right + V(10), foot.Top, cancelRect.Left - V(10), foot.Bottom);
+            hideRect = Rectangle.FromLTRB(foot.Left, foot.Top, cancelRect.Left - V(10), foot.Bottom);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -136,7 +143,7 @@ namespace MacDock
             ApplyLayout(); Invalidate();
         }
 
-        Rectangle RowRect(int i) { return new Rectangle(V(20), V(112) + i * V(58), Width - V(40), V(52)); }
+        Rectangle RowRect(int i) { return new Rectangle(V(20), V(112) + errorHeight + i * V(58), Width - V(40), V(52)); }
 
         PressFx fx;
         PressFx Fx
@@ -157,8 +164,9 @@ namespace MacDock
             int r = sending ? -1 : RowAt(at);
             if (r >= 0) return RowRect(r);
             if (cancelRect.Contains(at)) return cancelRect;
+            if (sending) return hideRect.Contains(at) ? hideRect : (RectangleF?)null;
             if (rescanRect.Contains(at)) return rescanRect;
-            return !sending && phoneRect.Contains(at) ? phoneRect : (RectangleF?)null;
+            return phoneRect.Contains(at) ? phoneRect : (RectangleF?)null;
         }
 
         protected override void OnPaint(PaintEventArgs e) { Fx.Paint(e, ClientSize, Draw); }
@@ -181,7 +189,8 @@ namespace MacDock
             bool anim3 = !sending && scanning;
             string st = sending ? message : (peers.Count == 0 ? "Searching for nearby devices" : (scanning ? "Scanning" : "Choose a device"));
             using (Font sf = Typography.Copy(10f))
-                DrawAnimated(g, st, sf, new Rectangle(V(24), V(78), Width - V(48), V(20)), Sub, Panel, anim3, dots);
+                if (!sending && error.Length > 0) TextRenderer.DrawText(g, error, sf, new Rectangle(V(24), V(78), Width - V(48), V(20) + errorHeight), Txt, Panel, WrapFlags);
+                else DrawAnimated(g, st, sf, new Rectangle(V(24), V(78), Width - V(48), V(20)), Sub, Panel, anim3, dots);
 
             // device rows
             int shown = Math.Min(MaxRows, peers.Count);
@@ -211,10 +220,13 @@ namespace MacDock
             }
 
             // footer buttons
-            DrawPill(g, rescanRect, scanning ? "Scanning" : "Rescan", hoverBtn == 1, false);
+            if (sending) DrawPill(g, hideRect, "Continue in Background", hoverBtn == 1, false);
+            else DrawPill(g, rescanRect, scanning ? "Scanning" : "Rescan", hoverBtn == 1, false);
             DrawPill(g, cancelRect, "Cancel", hoverBtn == 2, true);
             if (!sending) DrawPill(g, phoneRect, "QR Share", hoverBtn == 3, false);
         }
+
+        const TextFormatFlags WrapFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
         // Static text (centred, never shifts) whose colour gently pulses while a scan is running; no changing characters, so the layout is fixed.
         void DrawAnimated(Graphics g, string text, Font f, Rectangle r, Color fore, Color back, bool animate, int phase)
@@ -226,7 +238,7 @@ namespace MacDock
                 c = Color.FromArgb(back.R + (int)((fore.R - back.R) * (0.45 + 0.55 * k)), back.G + (int)((fore.G - back.G) * (0.45 + 0.55 * k)), back.B + (int)((fore.B - back.B) * (0.45 + 0.55 * k)));
                 text += "...";
             }
-            TextRenderer.DrawText(g, text, f, r, c, back, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, text, f, r, c, back, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
 
         void DrawPill(Graphics g, Rectangle r, string text, bool hot, bool primaryStyle)
@@ -250,7 +262,7 @@ namespace MacDock
         protected override void OnMouseMove(MouseEventArgs e)
         {
             Fx.Move(e.Location);
-            int r = RowAt(e.Location), b = rescanRect.Contains(e.Location) ? 1 : cancelRect.Contains(e.Location) ? 2 : !sending && phoneRect.Contains(e.Location) ? 3 : -1;
+            int r = RowAt(e.Location), b = (sending ? hideRect : rescanRect).Contains(e.Location) ? 1 : cancelRect.Contains(e.Location) ? 2 : !sending && phoneRect.Contains(e.Location) ? 3 : -1;
             if (r != hoverRow || b != hoverBtn) { hoverRow = r; hoverBtn = b; Cursor = (r >= 0 || b >= 0) ? Cursors.Hand : Cursors.Default; Invalidate(); }
             base.OnMouseMove(e);
         }
@@ -260,7 +272,8 @@ namespace MacDock
         {
             Fx.Up();
             int r = RowAt(e.Location), pr = pressRow; pressRow = -1;
-            if (cancelRect.Contains(e.Location)) { Close(); return; }
+            if (cancelRect.Contains(e.Location)) { CancelAndClose(); return; }
+            if (sending && hideRect.Contains(e.Location)) { Close(); return; }
             if (rescanRect.Contains(e.Location)) { Rescan(); return; }
             if (!sending && phoneRect.Contains(e.Location)) { string[] share = files; Close(); ShareCard.Open(share); return; }
             if (r >= 0 && r == pr && !sending) SendTo(peers[r]);
@@ -268,20 +281,36 @@ namespace MacDock
             base.OnMouseUp(e);
         }
 
+        void CancelAndClose()
+        {
+            LsCancel c = cancel;
+            if (c != null) Task.Run(() => c.Cancel());
+            Close();
+        }
+
         void SendTo(LsPeer peer)
         {
-            sending = true; message = "Sending to " + peer.Alias + "..."; hoverRow = -1; Invalidate();
+            sending = true; message = "Sending to " + peer.Alias + "..."; hoverRow = -1; error = ""; ApplyLayout(); Invalidate();
             string[] f = files;
+            var c = cancel = new LsCancel();
             Task.Run(() =>
             {
-                string result;
-                try { result = LocalSend.Node.SendFiles(peer, f, st => { LocalSend.Status = st; message = st; try { if (!IsDisposed) BeginInvoke(new Action(Invalidate)); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }); }
+                string result; bool ok = false;
+                try { result = LocalSend.Node.SendFiles(peer, f, st => { LocalSend.Status = st; message = st; try { if (!IsDisposed) BeginInvoke(new Action(Invalidate)); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } }, c, out ok); }
                 catch (Exception ex) { result = "Failed: " + ex.Message; }
                 LocalSend.Status = result;
+                if (IsDisposed && !c.Requested) UpdateToast.Notify("LocalSend", result); // it went on in the background
                 try
                 {
                     if (!IsDisposed) BeginInvoke(new Action(() =>
                     {
+                        cancel = null;
+                        if (!ok) // stay open with the same files, for another try
+                        {
+                            sending = false; error = result;
+                            ApplyLayout(); Invalidate();
+                            return;
+                        }
                         message = result; Invalidate();
                         var t = new Timer { Interval = 1800 };
                         t.Tick += (a, b) => { t.Stop(); t.Dispose(); if (!IsDisposed) Close(); };

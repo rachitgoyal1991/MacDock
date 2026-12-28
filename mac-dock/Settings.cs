@@ -1572,7 +1572,7 @@ namespace MacDock
                         foreach (var item in plan)
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(item.Value));
-                            item.Key.ExtractToFile(item.Value, true);
+                            SettingsStore.Replace(item.Value, () => item.Key.ExtractToFile(item.Value, true));
                         }
                         HotkeyHook.Reload();
                         if (MacBox.Show("Restored " + plan.Count + " file(s). Your previous files were saved to\n" + safety + "\n\nRestart MacDock now to apply everything?", "MacDock", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
