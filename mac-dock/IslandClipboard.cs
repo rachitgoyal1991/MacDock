@@ -15,7 +15,7 @@ namespace MacDock
 {
     sealed partial class IslandForm
     {
-        sealed class ClipEntry
+        internal sealed class ClipEntry
         {
             public string Text;      // text entry
             public string[] Files;   // file entry
@@ -134,7 +134,7 @@ namespace MacDock
             int old = clips.FindIndex(c => c.Key == entry.Key);
             if (old >= 0)
             {
-                entry.Pinned = clips[old].Pinned;
+                entry.Pinned = clips[old].Pinned && !clips[old].Removing;
                 if (entry.Files != null) { entry.Thumb = clips[old].Thumb; clips.RemoveAt(old); }
                 else ClipRemove(old);
             }
@@ -213,6 +213,7 @@ namespace MacDock
         void ClipClear()
         {
             while (clips.Count > 0) ClipRemove(clips.Count - 1);
+            clipPinsLoaded = false; // switched straight back on: the saved pins are read again, or the next save would drop them
             clipPressed = null;
             clipScroll = 0;
             copyText = null;
@@ -331,7 +332,7 @@ namespace MacDock
                 bool hot = !c.Removing && seen.Contains(cur);
                 float xd = 16 * Ds;
                 var x = new Rectangle((int)(r.Right - xd - 8), (int)(r.Top + (r.Height - xd) / 2f), (int)xd, (int)xd);
-                if (hot && view.Contains(x)) hits.Add(new Hit { Rect = x, Click = () => c.Removing = true }); // hits win over the row, so it never copies or drags
+                if (hot && view.Contains(x)) hits.Add(new Hit { Rect = x, Click = () => ClipDelete(c) }); // hits win over the row, so it never copies or drags
                 var pin = new Rectangle((int)(x.Left - xd - 6), x.Top, x.Width, x.Height);
                 if (hot && ClipPinsOn && view.Contains(pin)) hits.Add(new Hit { Rect = pin, Click = () => ClipTogglePin(c) });
                 if (!c.Removing && !seen.IsEmpty) clipRects.Add(new ClipRect { Rect = seen, Item = c });
@@ -365,7 +366,7 @@ namespace MacDock
                 using (var rg = new SolidBrush(A(((SolidBrush)gray).Color, (int)(255 * keep))))
                 {
                     g.DrawStringAA(c.Label, face, rw, new RectangleF(tx, r.Top + 1, tw, r.Height / 2f), fmt);
-                    g.DrawStringAA(c.Sub, nameFont, rg, new RectangleF(tx, r.Top + r.Height / 2f, tw, r.Height / 2f - 1), fmt);
+                    g.DrawStringAA(ClipSub(c), nameFont, rg, new RectangleF(tx, r.Top + r.Height / 2f, tw, r.Height / 2f - 1), fmt);
                 }
                 if (hot)
                 {

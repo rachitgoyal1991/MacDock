@@ -1,6 +1,7 @@
 // Island rules: which apps may show on the island, Focus modes, notification snooze, tap feedback and the idle shape.
 // Settings (dock.txt): island-tap-pulse, island-idle-shape (dot | time | hidden), island-apps-off ('|' list),
-// island-apps-seen, island-focus-mode (off | work | personal | sleep), island-focus-<mode> (allowed kinds), island-snooze.
+// island-apps-seen, island-focus-mode (off | work | personal | sleep), island-focus-<mode> (allowed kinds), island-snooze,
+// island-notifs-dnd (show notifications during Do Not Disturb too).
 
 using System;
 using System.Collections.Generic;
@@ -39,6 +40,9 @@ namespace MacDock
         }
 
         public static bool Allows(string kind) { string m = Mode; return m == "off" || ModeAllows(m, kind); }
+
+        // Do Not Disturb holds back the pop-up and the banner; the list and the unread count still get the notification.
+        public static bool Quiet(bool dnd, bool showAnyway, bool urgent) { return dnd && !showAnyway && !urgent; }
 
         // ---------- per-app rules ----------
 

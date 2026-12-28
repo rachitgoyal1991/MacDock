@@ -419,7 +419,7 @@ namespace MacDock
         void FocusPanel()
         {
             SetCard c = Group("Focus");
-            Toggle(c, "Do Not Disturb", DoNotDisturb.IsOn(), DoNotDisturb.Set);
+            Toggle(c, "Do Not Disturb", DoNotDisturb.IsOn(), on => CcFocus.Switch(on, null, null));
             Win(c, "Focus sessions and automatic rules", "ms-settings:quiethours");
 
             c = Group("Notifications");

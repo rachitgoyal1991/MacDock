@@ -193,6 +193,7 @@ namespace MacDock
             HubToggle(c, "Initials avatar fallback", "island-initials-avatar", true);
             HubToggle(c, "Quick look on tap (instead of opening the app)", "island-quicklook", true);
             HubToggle(c, "Swipe a notification right to snooze its app for 1 hour", "island-snooze", true);
+            HubToggle(c, "Show notifications during Do Not Disturb", "island-notifs-dnd", false);
             Info(c, "Quick reply", "Unavailable");
             Link(c, "Windows notification settings", null, () => SetUi.OpenTarget("ms-settings:notifications"));
             Link(c, "Focus settings", null, () => SetUi.OpenTarget("ms-settings:quiethours"));

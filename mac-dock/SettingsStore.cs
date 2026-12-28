@@ -178,8 +178,9 @@ namespace MacDock
                             if (to.Exists && to.Length == from.Length && to.LastWriteTimeUtc == from.LastWriteTimeUtc) continue;
                             if (!Readable(f)) continue;
                             // An empty list can be real (everything removed) or what a crash left behind: either way it
-                            // must not wipe the last copy that had content.
-                            if (from.Length == 0 && to.Exists && to.Length > 0) continue;
+                            // must not wipe the last copy that had content. Clipboard pins are the exception: a deleted
+                            // text (a password, say) must not stay readable in the copy.
+                            if (from.Length == 0 && to.Exists && to.Length > 0 && from.Name != "island-clip-pins.txt") continue;
                             File.Copy(f, to.FullName + ".tmp", true);
                             if (to.Exists) File.Replace(to.FullName + ".tmp", to.FullName, null); else File.Move(to.FullName + ".tmp", to.FullName);
                         }

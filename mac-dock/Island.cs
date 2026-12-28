@@ -234,13 +234,16 @@ namespace MacDock
         void OnNotification(NotificationInfo n)
         {
             IslandRules.Saw(n.App);
+            // The poller only runs once the island has been on: without it (banners only) this is one registry read.
+            if (IslandRules.Quiet(pollStarted ? dnd == 1 : DoNotDisturb.IsOn(), SetCfg.GetBool("island-notifs-dnd", false), n.Urgent)) return;
+            string kind = n.Urgent ? "reminder" : "notif";
             if (ToastMirror.On) // top-right banner, alone or beside the Island pop
             {
-                if (IslandRules.Listed(n) && IslandRules.Allows("notif"))
+                if (IslandRules.Listed(n) && IslandRules.Allows(kind))
                     UpdateToast.Mirror(n, IconFor(n), () => { if (ActivateOwner(n)) Feed.Remove(n); });
                 if (ToastMirror.Style != "both") return;
             }
-            if (!Enabled || !NotifsOn || mode == Mode.Panel || !IslandRules.Listed(n) || !IslandRules.Allows("notif")) return;
+            if (!Enabled || !NotifsOn || mode == Mode.Panel || !IslandRules.Listed(n) || !IslandRules.Allows(kind)) return;
             current = n;
             mode = Mode.Notif;
             until = DateTime.Now.AddSeconds(5.5);

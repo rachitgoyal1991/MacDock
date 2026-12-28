@@ -510,9 +510,17 @@ namespace MacDock
 
         void OpenIt()
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); QuickLook.Opened = true; Close(); }
-            catch (Exception ex) { Program.Log(ex); }
+            if (opening) return;
+            opening = true;
+            OpenFile.Start(path, null, ok => BeginInvoke((Action)(() =>
+            {
+                opening = false;
+                if (!ok || IsDisposed) return;
+                QuickLook.Opened = true; Close();
+            })));
         }
+
+        bool opening;
 
         void PaintStrip(Graphics g)
         {

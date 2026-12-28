@@ -40,6 +40,16 @@ namespace MacDock
         public static void Clear() { turns.Clear(); topic = null; }
         public static string Topic { get { Expire(); return topic; } }
 
+        // How many days ahead a named day is ("tomorrow", "friday"), or -1.
+        internal static int DayAhead(string name, DateTime today)
+        {
+            if (name == "today") return 0;
+            if (name == "tomorrow") return 1;
+            if (name == "day after tomorrow" || name == "the day after tomorrow") return 2;
+            DayOfWeek d;
+            return name.All(char.IsLetter) && Enum.TryParse(name, true, out d) ? ((int)d - (int)today.DayOfWeek + 7) % 7 : -1;
+        }
+
         // Turns a follow-up into the full command it stands for, and notes what each command is about. "day" is how many
         // days ahead a weather follow-up asks about, else -1.
         public static string Resolve(string s, out int day)
@@ -49,15 +59,7 @@ namespace MacDock
             string was = On ? topic : null, bare = Regex.Replace(s, @"^(and|also|then|ok|okay)\s+|^(what|how) about\s+", "");
             if (was == "weather")
             {
-                if (bare == "tomorrow") day = 1;
-                else if (bare == "today") day = 0;
-                else if (bare == "day after tomorrow" || bare == "the day after tomorrow") day = 2;
-                else
-                {
-                    DayOfWeek d;
-                    string name = Regex.Replace(bare, @"^on\s+", "");
-                    if (name.Length > 0 && !char.IsDigit(name[0]) && Enum.TryParse(name, true, out d)) day = ((int)d - (int)DateTime.Today.DayOfWeek + 7) % 7;
-                }
+                day = DayAhead(Regex.Replace(bare, @"^on\s+", ""), DateTime.Today);
                 if (day >= 0) { last = DateTime.UtcNow; return s; }
             }
             if (was == "volume" || was == "brightness")
@@ -83,11 +85,18 @@ namespace MacDock
                 Match n = Regex.Match(s, @"^(?:and|also)\s+(.+?)(?: too| as well)?$");
                 if (n.Success) s = "open " + n.Groups[1].Value;
             }
-            topic = Regex.IsMatch(s, @"\b(weather|forecast|temperature)\b") ? "weather" : Regex.IsMatch(s, @"\b(volume|mute|louder|quieter)\b") ? "volume"
-                : Regex.IsMatch(s, @"\b(brightness|brighter|dimmer)\b") ? "brightness" : s.Contains("timer") ? "timer" : Regex.IsMatch(s, @"\b(dark|light) mode\b") ? "dark mode"
-                : Regex.IsMatch(s, @"\b(do not disturb|dnd|focus)\b") ? "do not disturb" : s.StartsWith("open ") ? "open" : null;
+            topic = TopicOf(s);
             last = DateTime.UtcNow;
             return s;
+        }
+
+        // What a command is about. A reminder is about none of these, whatever its text names: "cancel it" must not stop a timer.
+        internal static string TopicOf(string s)
+        {
+            if (IslandForm.SiriReminder(s) != null) return null;
+            return Regex.IsMatch(s, @"\b(weather|forecast|temperature)\b") ? "weather" : Regex.IsMatch(s, @"\b(volume|mute|louder|quieter)\b") ? "volume"
+                : Regex.IsMatch(s, @"\b(brightness|brighter|dimmer)\b") ? "brightness" : s.Contains("timer") ? "timer" : Regex.IsMatch(s, @"\b(dark|light) mode\b") ? "dark mode"
+                : Regex.IsMatch(s, @"\b(do not disturb|dnd|focus)\b") ? "do not disturb" : s.StartsWith("open ") ? "open" : null;
         }
     }
 
