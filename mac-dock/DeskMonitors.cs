@@ -41,7 +41,7 @@ namespace MacDock
         }
 
         // Null while a worker is still reading: Arrange fills it in then.
-        static string MonitorId(Screen s)
+        internal static string MonitorId(Screen s)
         {
             string id; lock (ids) return idsRead == idsWanted && ids.TryGetValue(s.DeviceName, out id) ? id : null;
         }

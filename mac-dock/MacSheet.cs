@@ -29,7 +29,7 @@ namespace MacDock
         string status = "";
         bool failed, busy;
         Rectangle checkR;
-        int titleH;
+        int titleH, messageH;
         const int MinPassword = 8;
         bool Ready { get { return submit == null || (!busy && field.TextLength >= MinPassword); } }
 
@@ -75,9 +75,11 @@ namespace MacDock
                 float line = probe.MeasureString("Ag", Typography.FontFor(Typography.Heading(), safe), w, wrap).Height;
                 float all = probe.MeasureString(safe, Typography.FontFor(Typography.Heading(), safe), w - P(32), wrap).Height;
                 titleH = Math.Max(P(24), (int)Math.Ceiling(Math.Min(all, line * 3)));
+                safe = Typography.Safe(this.message);
+                messageH = Math.Max(P(40), Math.Min(P(110), (int)Math.Ceiling(probe.MeasureString(safe, Typography.FontFor(Typography.Secondary(), safe), w - P(32), wrap).Height)));
             }
             int y = P(18 + 6) + titleH;
-            if (this.message.Length > 0) y += P(40);
+            if (this.message.Length > 0) y += messageH;
             if (text != null)
             {
                 fieldR = new Rectangle(P(20), y + P(4), w - P(40), P(30));
@@ -243,7 +245,7 @@ namespace MacDock
             Color ink = Theme.Light ? Color.FromArgb(28, 28, 30) : Color.FromArgb(240, 240, 242);
             Color soft = Theme.Light ? Color.FromArgb(110, 110, 116) : Color.FromArgb(165, 165, 172);
             Say(g, title, Typography.Heading(), ink, new Rectangle(P(16), P(18), Width - P(32), titleH), true);
-            if (message.Length > 0) Say(g, message, Typography.Secondary(), soft, new Rectangle(P(16), P(22) + titleH, Width - P(32), P(40)), true);
+            if (message.Length > 0) Say(g, message, Typography.Secondary(), soft, new Rectangle(P(16), P(22) + titleH, Width - P(32), messageH), true);
             if (field != null)
                 using (GraphicsPath p = Layered.RoundedRect(fieldR, P(8)))
                 using (var b = new SolidBrush(field.BackColor))
