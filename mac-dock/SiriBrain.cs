@@ -33,24 +33,12 @@ namespace MacDock
             // timers
             if (Regex.IsMatch(s, @"^(cancel|stop|clear|delete) (the |my )?timer$"))
             { say(timerOn ? "Timer cancelled." : "No timer is running."); TimerCancel(); return; }
-            if (Regex.IsMatch(s, @"^(((set|start|create) )?(a |an |the )?.*\btimer\b|timer\b)"))
-            {
-                int secs = 0;
-                foreach (Match d in Regex.Matches(s, @"(\d+)[\s-]*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"))
-                    secs += (int)Math.Min(86400L, long.Parse(d.Groups[1].Value.Substring(0, Math.Min(6, d.Groups[1].Length))) * (d.Groups[2].Value[0] == 'h' ? 3600 : d.Groups[2].Value[0] == 'm' ? 60 : 1));
-                if (secs == 0 && (m = Regex.Match(s, @"\b(\d{1,3})\b")).Success) secs = int.Parse(m.Groups[1].Value) * 60;
-                if (secs == 0) { say("For how long? Try \"timer 5 minutes\"."); return; }
-                secs = Math.Min(86400, secs);
-                TimerStartSeconds(secs);
-                Wake();
-                say("Timer set for " + SiriSpan(secs) + "." + (IslandCfg.TimerOn ? "" : " Timers are hidden in Settings > Island Widgets."));
-                return;
-            }
 
-            // reminders
-            if ((m = Regex.Match(asked, @"\b(remind me|(add|create|set) a reminder)\b\s*(to\s+|that\s+|for\s+)?(?<what>.+)$", RegexOptions.IgnoreCase)).Success && m.Index < 20)
+            // reminders (before the timer: "remind me to check the timer in 10 minutes")
+            string remind = SiriReminder(asked);
+            if (remind != null)
             {
-                IslandNote n = IslandNotes.Parse(m.Groups["what"].Value.TrimEnd('.', '!'), DateTime.Now);
+                IslandNote n = IslandNotes.Parse(remind.TrimEnd('.', '!'), DateTime.Now);
                 if (n != null && n.Text.StartsWith("to ", StringComparison.OrdinalIgnoreCase)) n.Text = n.Text.Substring(3);
                 if (IslandNotes.Add(n) == null) { say("What should I remind you about?"); return; }
                 say("Reminder added: " + n.Text + (n.When.Length > 0 ? " (" + n.When + ")" : ""));
@@ -60,6 +48,17 @@ namespace MacDock
             {
                 var open = IslandNotes.Items;
                 say(open.Count == 0 ? "You have no reminders." : string.Join("\n", open.Take(8).Select(n => "• " + n.Text + (n.When.Length > 0 ? "  " + n.When : "")).ToArray()));
+                return;
+            }
+
+            if (SiriAsksTimeLeft(s)) { say(SiriTimeLeft(Tm.Active, timerPaused, TimerRemain)); return; }
+            int secs = SiriTimer(s);
+            if (secs == 0) { say("For how long? Try \"timer 5 minutes\"."); return; }
+            if (secs > 0)
+            {
+                TimerStartSeconds(secs);
+                Wake();
+                say("Timer set for " + SiriSpan(secs) + "." + (IslandCfg.TimerOn ? "" : " Timers are hidden in Settings > Island Widgets."));
                 return;
             }
 
@@ -111,8 +110,7 @@ namespace MacDock
                 bool on = how.Contains("toggle") ? !DoNotDisturb.IsOn() : !Regex.IsMatch(how, @"off|disable|stop");
                 int mins = 0;
                 if (on && m.Groups["n"].Success) mins = Math.Min(1440, int.Parse(m.Groups["n"].Value.Substring(0, Math.Min(4, m.Groups["n"].Length))) * (m.Groups["unit"].Value[0] == 'h' ? 60 : 1));
-                CcFocus.Set(null, null);
-                FocusTimer.Start(on, mins);
+                CcFocus.Switch(on, null, mins > 0 ? DateTime.UtcNow.AddMinutes(mins).ToLocalTime() : (DateTime?)null);
                 say("Do Not Disturb is " + (on ? "on" + (mins > 0 ? " for " + SiriSpan(mins * 60) : "") : "off") + ".");
                 return;
             }
@@ -121,8 +119,9 @@ namespace MacDock
             { close(ScreenCapture.Screenshot); return; }
 
             // weather
-            if (Regex.IsMatch(s, @"^((what's|what is|how's|how is|show( me)?|check) )?(the )?(weather|temperature|forecast)( like)?( today| now| outside| right now)?$"))
-            { SiriWeather(say); return; }
+            int ahead = SiriWeatherDay(s, DateTime.Today);
+            if (ahead == -1) { SiriWeather(say); return; }
+            if (ahead >= 0) { SiriForecast(ahead, say); return; }
 
             // time and date
             if (Regex.IsMatch(s, @"^(what time is it|what's the time|what is the time|time)$")) { say("It's " + DateTime.Now.ToString("h:mm tt") + "."); return; }
@@ -162,6 +161,51 @@ namespace MacDock
         }
 
         internal const string SiriNoModel = "No on-device model is downloaded yet, so I can only do commands: apps, timers, reminders, volume, brightness, Dark Mode, Do Not Disturb, screenshots, weather and maths.";
+
+        // What to be reminded of, or null. "Set a timer and remind me..." is a timer.
+        internal static string SiriReminder(string asked)
+        {
+            Match m = Regex.Match(asked, @"\b(remind me|(add|create|set) a reminder)\b\s*(to\s+|that\s+|for\s+)?(?<what>.+)$", RegexOptions.IgnoreCase);
+            return m.Success && m.Index < 20 && !Regex.IsMatch(asked.Substring(0, m.Index), @"\btimer\b", RegexOptions.IgnoreCase) ? m.Groups["what"].Value : null;
+        }
+
+        // The length of the timer asked for in seconds, 0 when it isn't said, -1 when the sentence doesn't ask for one.
+        internal static int SiriTimer(string s)
+        {
+            if (!Regex.IsMatch(s, @"\btimer\b")) return -1;
+            bool asks = Regex.IsMatch(s, @"^(set|start|create|make|give me)\b.*\btimer\b|^(a |an |the |my )?timer\b");
+            if (!asks && Regex.IsMatch(s, @"^(how|what|why|when|who|where|is)\b")) return -1;
+            int secs = 0;
+            foreach (Match d in Regex.Matches(s, @"(\d+)[\s-]*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"))
+                secs += (int)Math.Min(86400L, long.Parse(d.Groups[1].Value.Substring(0, Math.Min(6, d.Groups[1].Length))) * (d.Groups[2].Value[0] == 'h' ? 3600 : d.Groups[2].Value[0] == 'm' ? 60 : 1));
+            Match m;
+            if (secs == 0 && (m = Regex.Match(s, asks ? @"\b(\d{1,3})\b" : @"\btimer (?:for )?(\d{1,3})$")).Success) secs = int.Parse(m.Groups[1].Value) * 60;
+            return secs > 0 ? Math.Min(86400, secs) : asks ? 0 : -1;
+        }
+
+        internal static bool SiriAsksTimeLeft(string s)
+        {
+            return Regex.IsMatch(s, @"^(how (long|much time|many (minutes|seconds))( is| are| do i have)?( still)? |(the )?time )(left|remaining)$")
+                || Regex.IsMatch(s, @"\btimer\b") && Regex.IsMatch(s, @"^(how|what|is|check|show|the|my|time|timer)\b.*\b(left|remaining|status)\b|^how (long|much)\b.*\b(my|the) timer$|^when\b.*\b(end|ends|done|finish|finished|over|go off)\b|^(check|show)( me)? (the |my )?timer$");
+        }
+
+        internal static string SiriTimeLeft(bool active, bool paused, double remain)
+        {
+            if (!active) return "No timer is running.";
+            if (remain <= 0) return "The timer is done.";
+            return SiriSpan((int)Math.Ceiling(remain)) + " left" + (paused ? ", paused." : ".");
+        }
+
+        // The day a weather question is about: days ahead, -1 for now, -2 when it isn't one MacDock can answer.
+        internal static int SiriWeatherDay(string s, DateTime today)
+        {
+            Match m = Regex.Match(s, @"^((what's|what is|what will|how's|how is|how will|show( me)?|check) )?(the )?(weather|temperature|forecast)( be)?( like)?(?: (?:for |on )?(?<day>.+))?$");
+            if (!m.Success) return -2;
+            string day = m.Groups["day"].Value;
+            if (day.Length == 0 || day == "today" || day == "now" || day == "outside" || day == "right now") return -1;
+            int ahead = SiriTalk.DayAhead(day, today);
+            return ahead >= 0 ? ahead : -2;
+        }
 
         // Spoken numbers become digits ("twenty five" -> 25), "half an hour" and "a minute" included.
         static string SiriNumbers(string s)

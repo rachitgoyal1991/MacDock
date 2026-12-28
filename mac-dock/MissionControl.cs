@@ -345,10 +345,11 @@ namespace MacDock
             previousForeground = Win32.GetForegroundWindow();
             tShot = tTiles = tLay = tBuilt = System.Diagnostics.Stopwatch.GetTimestamp();
             tRend = 0; nRender = 0; rdbg = null;
-            bool needReset = search.Length > 0 || openFolder != null;
+            bool needReset = search.Length > 0 || openFolder != null || renaming || jiggling || selected >= 0;
             search = ""; openFolder = null;
             hold = false; closing = false; suppressRestore = false; prog = 0; fadeGoal = 1; tTrig = tt; caretOn = true; // a stray BeginClose on the hidden spare must not leave the opened page stuck "closing" (no partial redraw, Toggle ignored)
-            dirty = needReset || surface == null || !IsHandleCreated;
+            dirty = surface == null || !IsHandleCreated;
+            if (needReset) { renaming = jiggling = false; RefreshSearch(); selected = hover = -1; } // only then: this is the fast path. Also drops a file search still running
             clock.Reset(); caretTimer.Start(); timer.Start();
             RefreshApps(); // the spare is kept as long as it is valid (a cold build blocks the UI for 1-4 s), so look for newly installed apps now
         }
@@ -394,6 +395,7 @@ namespace MacDock
         {
             if (closing || hold) return; // a hidden pre-warmed spare ignores close requests
             CommitAppRename();
+            if (renaming) CommitRename();
             if (InTransition) { EndTransition(); Render(); }
             closing = true;
             perf = PanelPerf.Begin("search close");
@@ -714,14 +716,20 @@ namespace MacDock
                 return;
             }
             tiles = allTiles
-                .Select(t => new { t, rank = t.Shown.StartsWith(search, StringComparison.CurrentCultureIgnoreCase) ? 0
-                    : t.Shown.IndexOf(" " + search, StringComparison.CurrentCultureIgnoreCase) >= 0 ? 1
-                    : t.Shown.IndexOf(search, StringComparison.CurrentCultureIgnoreCase) >= 0 ? 2 : 3 })
+                .Select(t => new { t, rank = Math.Min(NameRank(t.Shown, search), NameRank(t.Name, search)) }) // a renamed app is found by both names
                 .Where(x => x.rank < 3)
                 .OrderBy(x => x.rank).ThenBy(x => x.t.Shown.Length)
                 .Select(x => x.t)
                 .ToList();
             tiles.AddRange(fileTiles.Take(Math.Max(0, 28 - tiles.Count)));
+        }
+
+        // 0 starts with it, 1 a later word does, 2 contains it, 3 no match.
+        internal static int NameRank(string name, string search)
+        {
+            return name.StartsWith(search, StringComparison.CurrentCultureIgnoreCase) ? 0
+                : name.IndexOf(" " + search, StringComparison.CurrentCultureIgnoreCase) >= 0 ? 1
+                : name.IndexOf(search, StringComparison.CurrentCultureIgnoreCase) >= 0 ? 2 : 3;
         }
 
         void SwitchPage(Page next)
@@ -2368,9 +2376,10 @@ namespace MacDock
         {
             renaming = false;
             string name = renameBuffer.Trim().Replace('\t', ' ');
-            if (name.Length > 0 && openFolder != null && name != openFolder && !LaunchpadFolders.IsHidden(name)) // never merge into a hidden folder
-           
+            if (name.Length > 0 && openFolder != null && name != openFolder)
             {
+                name = LaunchpadFolders.FreeName(name, openFolder, LaunchpadFolders.Names()); // never merges into another folder
+                LaunchpadFolders.SetHidden(name, false); // left from a hidden folder that no longer exists
                 LaunchpadFolders.Rename(openFolder, name);
                 LaunchpadPins.Rename("folder:" + openFolder, "folder:" + name);
                 openFolder = name;
@@ -2602,7 +2611,7 @@ namespace MacDock
             BeginClose();
             if (t.IsFile)
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(t.Target) { UseShellExecute = true }); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+                OpenFile.Start(t.Target);
                 return;
             }
             Pwa.Launch(t.Target); // a web app that is already open is brought forward instead of opening again
@@ -2830,6 +2839,20 @@ namespace MacDock
             return name;
         }
 
+        // The name itself, or "Name 2" and so on while another folder has it. Changing only the letter case keeps the name.
+        internal static string FreeName(string name, string self, List<string> names)
+        {
+            string free = name;
+            for (int n = 2; !string.Equals(free, self, StringComparison.CurrentCultureIgnoreCase) && names.Contains(free, StringComparer.CurrentCultureIgnoreCase); n++)
+            {
+                string end = " " + n, start = name;
+                if (start.Length + end.Length > 40) start = start.Substring(0, 40 - end.Length); // as long as typing allows
+                if (char.IsHighSurrogate(start[start.Length - 1])) start = start.Substring(0, start.Length - 1);
+                free = start.TrimEnd() + end;
+            }
+            return free;
+        }
+
         public static void Rename(string from, string to)
         {
             Load();
@@ -2903,10 +2926,17 @@ namespace MacDock
         public static void Rename(string from, string to)
         {
             Load();
-            int i = IndexOf(from);
-            if (i < 0) return;
-            keys[i] = to;
-            Save();
+            if (RenameIn(keys, from, to)) Save();
+        }
+
+        // Never leaves the same key pinned twice.
+        internal static bool RenameIn(List<string> keys, string from, string to)
+        {
+            int i = keys.FindIndex(k => string.Equals(k, from, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) return false;
+            int there = keys.FindIndex(k => string.Equals(k, to, StringComparison.OrdinalIgnoreCase));
+            if (there >= 0 && there != i) keys.RemoveAt(i); else keys[i] = to;
+            return true;
         }
     }
     // When each app was installed: creation time of its Start Menu shortcut (earliest if several), else of its Store package

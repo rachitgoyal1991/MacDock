@@ -645,7 +645,7 @@ namespace MacDock
             bool focus = DoNotDisturb.IsOn();
             string[] names = { "Wi-Fi", "Bluetooth", "Focus" }, glyphs = { "wifi", "bluetooth.tile", "moon" };
             bool?[] state = { wifi, bt, focus };
-            Action[] act = { () => Radio("WiFi", wifi), () => Radio("Bluetooth", bt), () => { CcFocus.Set(null, null); DoNotDisturb.Set(!focus); } };
+            Action[] act = { () => Radio("WiFi", wifi), () => Radio("Bluetooth", bt), () => CcFocus.Switch(!focus, null, null) };
             for (int k = 0; k < 3; k++)
             {
                 bool on = state[k] == true;

@@ -40,6 +40,16 @@ namespace MacDock
         public static void Clear() { turns.Clear(); topic = null; }
         public static string Topic { get { Expire(); return topic; } }
 
+        // How many days ahead a named day is ("tomorrow", "friday"), or -1.
+        internal static int DayAhead(string name, DateTime today)
+        {
+            if (name == "today") return 0;
+            if (name == "tomorrow") return 1;
+            if (name == "day after tomorrow" || name == "the day after tomorrow") return 2;
+            DayOfWeek d;
+            return name.All(char.IsLetter) && Enum.TryParse(name, true, out d) ? ((int)d - (int)today.DayOfWeek + 7) % 7 : -1;
+        }
+
         // Turns a follow-up into the full command it stands for, and notes what each command is about. "day" is how many
         // days ahead a weather follow-up asks about, else -1.
         public static string Resolve(string s, out int day)
@@ -49,15 +59,7 @@ namespace MacDock
             string was = On ? topic : null, bare = Regex.Replace(s, @"^(and|also|then|ok|okay)\s+|^(what|how) about\s+", "");
             if (was == "weather")
             {
-                if (bare == "tomorrow") day = 1;
-                else if (bare == "today") day = 0;
-                else if (bare == "day after tomorrow" || bare == "the day after tomorrow") day = 2;
-                else
-                {
-                    DayOfWeek d;
-                    string name = Regex.Replace(bare, @"^on\s+", "");
-                    if (name.Length > 0 && !char.IsDigit(name[0]) && Enum.TryParse(name, true, out d)) day = ((int)d - (int)DateTime.Today.DayOfWeek + 7) % 7;
-                }
+                day = DayAhead(Regex.Replace(bare, @"^on\s+", ""), DateTime.Today);
                 if (day >= 0) { last = DateTime.UtcNow; return s; }
             }
             if (was == "volume" || was == "brightness")

@@ -35,6 +35,13 @@ namespace MacDock
             return list;
         }
 
+        // Windows marks the toast of a ringing alarm or timer with scenario="alarm".
+        internal static bool IsAlarm(string payload)
+        {
+            Match toast = Regex.Match(payload ?? "", @"<toast\b([^>]*)>", RegexOptions.Singleline);
+            return toast.Success && string.Equals(Attr(toast.Groups[1].Value, "scenario"), "alarm", StringComparison.OrdinalIgnoreCase);
+        }
+
         static string Attr(string attrs, string name)
         {
             Match m = Regex.Match(attrs, @"\b" + name + @"\s*=\s*(?:""([^""]*)""|'([^']*)')");

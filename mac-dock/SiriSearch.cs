@@ -204,7 +204,7 @@ namespace MacDock
 
             static void Start(string target, string arguments = null)
             {
-                ThreadPool.QueueUserWorkItem(_ => { try { Process.Start(new ProcessStartInfo(target, arguments ?? "") { UseShellExecute = true }); } catch (Exception ex) { Program.Log(ex); } });
+                OpenFile.Start(target, arguments);
             }
 
             Action Later(Action action) { return () => S.CloseThen(action); }

@@ -42,13 +42,35 @@ namespace MacDock
         {
             c.Pinned = !c.Pinned;
             ClipSortPins();
-            try
-            {
-                SettingsStore.WriteLines(ClipPinFile, clips.Where(x => x.Pinned && x.Text != null && x.Text.Length <= 20000)
-                    .Select(x => Convert.ToBase64String(Encoding.UTF8.GetBytes(x.Text))).ToArray());
-            }
+            SaveClipPins();
+        }
+
+        // The X on a row. Saved here and not in ClipRemove, which also runs when history is switched off or a text is
+        // copied again: the pins must outlive both.
+        void ClipDelete(ClipEntry c)
+        {
+            c.Removing = true;
+            if (c.Pinned) SaveClipPins();
+        }
+
+        void SaveClipPins()
+        {
+            try { SettingsStore.WriteLines(ClipPinFile, ClipPinLines(clips)); }
             catch (Exception ex) { Program.Log("Clipboard pins: " + ex.Message); }
         }
+
+        const int ClipPinMax = 20000; // characters
+
+        internal static string[] ClipPinLines(IEnumerable<ClipEntry> entries)
+        {
+            return entries.Where(x => x.Pinned && !x.Removing && ClipPinKept(x))
+                .Select(x => Convert.ToBase64String(Encoding.UTF8.GetBytes(x.Text))).ToArray();
+        }
+
+        // Pictures, files and very long texts are pinned for this run only.
+        static bool ClipPinKept(ClipEntry c) { return c.Text != null && c.Text.Length <= ClipPinMax; }
+
+        internal static string ClipSub(ClipEntry c) { return c.Pinned && !ClipPinKept(c) ? c.Sub + ", pinned until restart" : c.Sub; }
 
         void ClipSortPins()
         {

@@ -2286,7 +2286,7 @@ namespace MacDock
                 tile.Active = !tile.Active;
                 tile.Sub = tile.Active ? "On" : "Off";
                 bool want = tile.Active;
-                Task.Run(() => { CcFocus.Set(null, null); DoNotDisturb.Set(want); });
+                Task.Run(() => CcFocus.Switch(want, null, null));
             };
             return tile;
         }

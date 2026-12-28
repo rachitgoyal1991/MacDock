@@ -41,7 +41,7 @@ namespace MacDock
                 if (!SetCfg.GetBool("pcmanager-game-dnd", false) || DoNotDisturb.IsOn()) return;
                 File.WriteAllText(DndMark, "1"); DoNotDisturb.Set(true);
             }
-            else if (File.Exists(DndMark)) { if (DoNotDisturb.IsOn()) DoNotDisturb.Set(false); File.Delete(DndMark); }
+            else if (File.Exists(DndMark)) { if (DoNotDisturb.IsOn() && CcFocus.Until == null) DoNotDisturb.Set(false); File.Delete(DndMark); } // a timed Focus started meanwhile runs on
         }
 
         // Returns what happened, in words.
