@@ -86,8 +86,8 @@ namespace MacDock
             lock (gate)
             {
                 Load();
-                if (e.Alerted == null) e.Alerted = AlreadyPassed(e, DateTime.Now);
                 int at = items.FindIndex(x => x.Id == e.Id);
+                e.Alerted = AlertedAfter(at < 0 ? null : items[at], e, DateTime.Now);
                 if (at < 0) items.Add(e); else items[at] = e;
                 Save();
             }
@@ -162,6 +162,15 @@ namespace MacDock
                 foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
                     if (AlertAt(e, o.Key) <= now) last = Text(o.Key);
             return last;
+        }
+
+        // What a saved event counts as announced. New times, repeats or alerts must not ring for what is already behind; with
+        // the same ones the stored mark stays, so a waiting alert is kept and one given while the editor was open is not repeated.
+        internal static string AlertedAfter(LocalEvent old, LocalEvent e, DateTime now)
+        {
+            if (old != null && old != e && old.Start == e.Start && old.End == e.End && old.AllDay == e.AllDay && old.Repeat == e.Repeat && old.Alert == e.Alert) return old.Alerted;
+            string passed = AlreadyPassed(e, now);
+            return string.CompareOrdinal(passed ?? "", e.Alerted ?? "") > 0 ? passed : e.Alerted;
         }
 
         public static LocalEvent NextDue(DateTime now, out DateTime start) { lock (gate) return FirstDue(Load(), now, out start); }

@@ -29,6 +29,7 @@ namespace MacDock
             if (closing) return;
             DeskArt.TimerCheck(); // also rings a timer that no widget or Island is watching
             CheckExtraTimers();
+            if (!Enabled) { Tm.Finished = false; extraDone.Clear(); } // they rang; no old pop-ups when the Island is turned on again
             TimerStore.Flush(false);
             CheckReminders();
             CheckEventAlerts();

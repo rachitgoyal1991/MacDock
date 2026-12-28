@@ -91,6 +91,28 @@ namespace MacDock.Tests
         }
 
         [Test]
+        public static void EditingAnEventNeitherRepeatsNorDropsItsAlert()
+        {
+            // weekly, announced on Monday; made daily two days later, after that day's alert time
+            LocalEvent old = Event(Noon.AddDays(-2), 1, 1440, 2), e = Event(Noon.AddDays(-2), 1, 1440, 1);
+            old.Alerted = e.Alerted = old.Start;
+            e.Alerted = LocalEvents.AlertedAfter(old, e, Noon.AddMinutes(30));
+            Assert.False(Due(e, Noon.AddMinutes(30)), "a new repeat does not ring at once");
+            Assert.True(Due(e, Noon.AddDays(1)), "the next one does");
+
+            // renamed while its alert waits
+            old = Event(Noon.AddHours(1), 1, 60); e = Event(Noon.AddHours(1), 1, 60);
+            e.Alerted = LocalEvents.AlertedAfter(old, e, Noon.AddMinutes(1));
+            Assert.True(Due(e, Noon.AddMinutes(1)), "the waiting alert is kept");
+
+            // announced while the editor was open
+            old = Event(Noon.AddDays(-1), 1, 0, 1); e = Event(Noon.AddDays(-1), 1, 0, 1);
+            old.Alerted = LocalEvents.Text(Noon); e.Alerted = old.Start;
+            e.Alerted = LocalEvents.AlertedAfter(old, e, Noon.AddMinutes(1));
+            Assert.False(Due(e, Noon.AddMinutes(1)), "it does not ring twice");
+        }
+
+        [Test]
         public static void AlertsShowWithTheIslandOff()
         {
             Assert.True(IslandForm.MayAlert(true, false, false, false, false), "island off: a banner");
