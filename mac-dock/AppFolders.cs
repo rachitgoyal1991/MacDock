@@ -67,7 +67,8 @@ namespace MacDock
 
         IEnumerable<string> FolderTargets()
         {
-            return entries.SelectMany(e => AppFolderLine.Members(e.Target)).Select(m => m.Full);
+            return entries.SelectMany(e => AppFolderLine.Members(e.Target)).Select(m => m.Full)
+                .Concat(entries.Select(e => Workspaces.Find(e.Target)).Where(w => w != null).SelectMany(w => w.Windows).Where(s => string.IsNullOrEmpty(s.AppId)).Select(s => s.Target));
         }
 
         // ---------- tile ----------
