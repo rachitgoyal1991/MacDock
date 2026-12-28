@@ -31,7 +31,7 @@ namespace MacDock
             Match m;
 
             // timers
-            if (Regex.IsMatch(s, @"^(cancel|stop|clear|delete) (the |my )?timer$"))
+            if (Regex.IsMatch(s, @"^(cancel|stop|clear|delete) (the |my )?(\d+[\s-]\w+ )?timer$"))
             { say(timerOn ? "Timer cancelled." : "No timer is running."); TimerCancel(); return; }
 
             // reminders (before the timer: "remind me to check the timer in 10 minutes")
@@ -174,7 +174,7 @@ namespace MacDock
         {
             if (!Regex.IsMatch(s, @"\btimer\b")) return -1;
             bool asks = Regex.IsMatch(s, @"^(set|start|create|make|give me)\b.*\btimer\b|^(a |an |the |my )?timer\b");
-            if (!asks && Regex.IsMatch(s, @"^(how|what|why|when|who|where|is)\b")) return -1;
+            if (!asks && Regex.IsMatch(s, @"^((how|what)(?! about)|why|when|who|where|is|did|does|has|cancel|stop|clear|delete|end|pause|resume|turn off)\b|^(add|take) .*\b(to|from|off) (the|my) timer$")) return -1;
             int secs = 0;
             foreach (Match d in Regex.Matches(s, @"(\d+)[\s-]*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"))
                 secs += (int)Math.Min(86400L, long.Parse(d.Groups[1].Value.Substring(0, Math.Min(6, d.Groups[1].Length))) * (d.Groups[2].Value[0] == 'h' ? 3600 : d.Groups[2].Value[0] == 'm' ? 60 : 1));

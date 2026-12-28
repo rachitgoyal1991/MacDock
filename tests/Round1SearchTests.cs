@@ -67,6 +67,14 @@ namespace MacDock.Tests
         }
 
         [Test]
+        public static void ADamagedPinLineIsSkipped()
+        {
+            Assert.Equal("one", IslandForm.ClipPinText(Convert.ToBase64String(Encoding.UTF8.GetBytes("one"))), "a saved text");
+            Assert.Equal(null, IslandForm.ClipPinText("not base64!"), "damaged");
+            Assert.Equal(null, IslandForm.ClipPinText(""), "a blank line");
+        }
+
+        [Test]
         public static void APinThatIsNotSavedSaysSo()
         {
             IslandForm.ClipEntry fits = Clip(new string('a', 20000), true), big = Clip(new string('a', 20001), true);
@@ -146,7 +154,18 @@ namespace MacDock.Tests
             Assert.Equal(0, IslandForm.SiriTimer("start the pizza timer"), "named, no length");
             Assert.Equal(-1, IslandForm.SiriTimer("open the timer app"), "an app");
             Assert.Equal(-1, IslandForm.SiriTimer("why did my 5 minute timer stop"), "a question");
+            foreach (string s in new[] { "cancel my 5 minute timer", "stop the 10 minute timer", "pause the 5 minute timer", "did my 5 minute timer finish", "add 5 minutes to my timer" })
+                Assert.Equal(-1, IslandForm.SiriTimer(s), s);
+            Assert.Equal(300, IslandForm.SiriTimer("how about a 5 minute timer"), "a suggestion");
             Assert.Equal(-1, IslandForm.SiriTimer("volume 50"), "no timer at all");
+        }
+
+        [Test]
+        public static void AReminderAboutATimerIsNotFollowedUpAsOne()
+        {
+            Assert.Equal(null, SiriTalk.TopicOf("remind me to check the timer in 10 minutes"), "a reminder");
+            Assert.Equal("timer", SiriTalk.TopicOf("set a timer for 5 minutes"), "a timer");
+            Assert.Equal("weather", SiriTalk.TopicOf("what's the weather tomorrow"), "the weather");
         }
 
         [Test]

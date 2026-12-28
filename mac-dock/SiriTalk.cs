@@ -85,11 +85,18 @@ namespace MacDock
                 Match n = Regex.Match(s, @"^(?:and|also)\s+(.+?)(?: too| as well)?$");
                 if (n.Success) s = "open " + n.Groups[1].Value;
             }
-            topic = Regex.IsMatch(s, @"\b(weather|forecast|temperature)\b") ? "weather" : Regex.IsMatch(s, @"\b(volume|mute|louder|quieter)\b") ? "volume"
-                : Regex.IsMatch(s, @"\b(brightness|brighter|dimmer)\b") ? "brightness" : s.Contains("timer") ? "timer" : Regex.IsMatch(s, @"\b(dark|light) mode\b") ? "dark mode"
-                : Regex.IsMatch(s, @"\b(do not disturb|dnd|focus)\b") ? "do not disturb" : s.StartsWith("open ") ? "open" : null;
+            topic = TopicOf(s);
             last = DateTime.UtcNow;
             return s;
+        }
+
+        // What a command is about. A reminder is about none of these, whatever its text names: "cancel it" must not stop a timer.
+        internal static string TopicOf(string s)
+        {
+            if (IslandForm.SiriReminder(s) != null) return null;
+            return Regex.IsMatch(s, @"\b(weather|forecast|temperature)\b") ? "weather" : Regex.IsMatch(s, @"\b(volume|mute|louder|quieter)\b") ? "volume"
+                : Regex.IsMatch(s, @"\b(brightness|brighter|dimmer)\b") ? "brightness" : s.Contains("timer") ? "timer" : Regex.IsMatch(s, @"\b(dark|light) mode\b") ? "dark mode"
+                : Regex.IsMatch(s, @"\b(do not disturb|dnd|focus)\b") ? "do not disturb" : s.StartsWith("open ") ? "open" : null;
         }
     }
 

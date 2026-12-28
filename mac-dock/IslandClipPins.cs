@@ -27,7 +27,8 @@ namespace MacDock
                 if (!File.Exists(ClipPinFile)) return;
                 foreach (string line in File.ReadAllLines(ClipPinFile))
                 {
-                    string text = Encoding.UTF8.GetString(Convert.FromBase64String(line));
+                    string text = ClipPinText(line);
+                    if (text == null) continue;
                     if (clips.Any(c => c.Text == text)) continue;
                     string label = System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", " ");
                     if (label.Length > 120) label = label.Substring(0, 120);
@@ -65,6 +66,13 @@ namespace MacDock
         {
             return entries.Where(x => x.Pinned && !x.Removing && ClipPinKept(x))
                 .Select(x => Convert.ToBase64String(Encoding.UTF8.GetBytes(x.Text))).ToArray();
+        }
+
+        // The text of a saved line, or null: one damaged line must not hide the pins after it, which the next save would then drop.
+        internal static string ClipPinText(string line)
+        {
+            try { return line.Length == 0 ? null : Encoding.UTF8.GetString(Convert.FromBase64String(line)); }
+            catch (FormatException) { return null; }
         }
 
         // Pictures, files and very long texts are pinned for this run only.

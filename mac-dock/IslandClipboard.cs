@@ -213,6 +213,7 @@ namespace MacDock
         void ClipClear()
         {
             while (clips.Count > 0) ClipRemove(clips.Count - 1);
+            clipPinsLoaded = false; // switched straight back on: the saved pins are read again, or the next save would drop them
             clipPressed = null;
             clipScroll = 0;
             copyText = null;
