@@ -49,7 +49,7 @@ namespace MacDock
             Toggle(c, "Remember last selection", RecCfg.Remember, v => RecCfg.Remember = v);
             Toggle(c, "Esc cancels recording", RecCfg.Esc, v => RecCfg.Esc = v);
             Link(c, "Open recording toolbar", null, ScreenCapture.ToggleRecord);
-            Note("Esc discards the video; other apps don't get Esc while recording. Window recordings don't show click rings.");
+            Note("Esc stops recording and moves the video to the Recycle Bin; other apps don't get Esc while recording. Window recordings don't show click rings.");
             Head("Save recordings");
             c = NewCard();
             FolderRows(c, "recordings", RecordFolder.Current, RecordFolder.Default, RecordFolder.Choose, RecordFolder.Reset, RecordFolder.Open);

@@ -112,9 +112,9 @@ namespace MacDock
 
         static void CloseOverlays() { RecEscape.Off(); if (recOverlays != null) { recOverlays.Dispose(); recOverlays = null; } }
 
-        static RecEngine discarded; // cancelled with Esc: its file is not kept
+        static RecEngine discarded; // cancelled with Esc: its file goes to the Recycle Bin
 
-        // Stops the recording and throws the video away.
+        // Stops the recording and moves the video to the Recycle Bin.
         public static void CancelRecording()
         {
             if (rec == null) return;
@@ -164,9 +164,14 @@ namespace MacDock
                 if (discarded == engine)
                 {
                     discarded = null;
-                    File.Delete(file);
-                    Program.Log("Recording cancelled: " + file);
-                    Toast("Recording cancelled");
+                    ThreadPool.QueueUserWorkItem(_ => // the shell can take a while
+                    {
+                        string said;
+                        try { said = Discard(file, RecycleBin.Quiet); }
+                        catch (Exception ex) { Program.Log(ex); said = "Recording kept"; }
+                        Program.Log(said + ": " + file);
+                        Toast(said);
+                    });
                     return;
                 }
                 var info = new FileInfo(file);
@@ -180,6 +185,16 @@ namespace MacDock
                 else Toast("Recording saved");
             }
             catch (Exception e) { Program.Log("Recording finish: " + e.Message); }
+        }
+
+        // Esc is pressed for many things, so a video is never deleted for good: what the bin can't take stays. Returns what to say.
+        internal static string Discard(string file, Func<string, bool> toBin)
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists) return "Recording cancelled";
+            if (info.Length == 0) { info.Delete(); return "Recording cancelled"; } // nothing was recorded yet
+            if (toBin(file)) return "Recording moved to the Recycle Bin";
+            return File.Exists(file) ? "Recording kept" : "Recording deleted"; // Windows can still delete what it was told to recycle
         }
     }
 
