@@ -188,16 +188,12 @@ namespace MacDock
                 items[i].Angle = style == "list" ? 0 : Math.Min(18.0, 1.0 + 1.9 * i);
                 items[i].Label = FitName(items[i].Name, (items[i].Rect.Left - S(24)) / Math.Cos(items[i].Angle * Math.PI / 180) - S(22));
             }
-            moreRect = Rectangle.Empty;
-            if (items.Count > 0)
-            {
-                // "Open in Explorer" button on the next slot above the stack (the Dock's "More in Finder" arrow circle).
-                int i = items.Count;
-                double curve = style == "list" ? 0 : 2.5;
-                int cx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), origin.X + (int)(Math.Pow(i, 1.6) * curve * us)));
-                int cy = height - IconSize / 2 - S(6) - i * step;
-                if (cy >= S(ArrowUnits)) moreRect = new Rectangle(cx - S(22), cy - S(22), S(44), S(44));
-            }
+            // "Open in Explorer" button on the next slot above the stack (the Dock's "More in Finder" arrow circle);
+            // in an empty folder, above the "Folder is empty" label.
+            int slot = Math.Max(1, items.Count);
+            int mx = Math.Max(IconSize / 2 + S(4), Math.Min(WinW - IconSize / 2 - S(4), origin.X + (int)(Math.Pow(slot, 1.6) * (style == "list" ? 0 : 2.5) * us)));
+            int my = height - IconSize / 2 - S(6) - slot * step;
+            moreRect = my >= S(ArrowUnits) ? new Rectangle(mx - S(22), my - S(22), S(44), S(44)) : Rectangle.Empty;
         }
         Rectangle moreRect; bool moreHot, pressMore; double moreGrow; // 0..1 hover growth of the arrow button, eased like the file icons
 
@@ -444,6 +440,7 @@ namespace MacDock
 
             bool near = keepOpen(sp) || idx >= 0 || moreHot || Animating;
             if (!near && Enumerable.Range(0, items.Count).Any(i => Hits(i, c, S(6)))) near = true;
+            if (!near && items.Count == 0 && !moreRect.IsEmpty) near = new Rectangle(origin.X - S(80), moreRect.Top, S(160), Height - moreRect.Top).Contains(c); // on the way up to the button
             if (!near && !Pinned)
             {
                 if (leftSince == DateTime.MaxValue) leftSince = DateTime.UtcNow;
@@ -711,7 +708,7 @@ namespace MacDock
                         sp.Pix.BlendOnto(surface, g, (labelsLeft ? lr.Right : lr.Left) + sp.X, lr.Top + LabelH / 2 + sp.Y, (byte)la);
                     }
                 }
-                if (!moreRect.IsEmpty && items.Count > 0)
+                if (!moreRect.IsEmpty)
                 {
                     // The arrow button grows out of the folder icon with the file icons, and shrinks back on close.
                     double mp = Math.Max(0, Math.Min(1, Progress(items.Count)));
