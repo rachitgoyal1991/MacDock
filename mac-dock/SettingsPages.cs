@@ -640,11 +640,18 @@ namespace MacDock
 
         void AutoThemeTime(SetCard c, string label, string key, TimeSpan now)
         {
-            Field(c, label, Clock(now.TotalHours), null, false, v =>
+            SetRow row = null;
+            row = Field(c, label, AutoTheme.TimeText(now), null, false, v =>
             {
-                TimeSpan? t = AutoTheme.ParseTime(v);
-                if (t != null) { SetCfg.Set(key, Clock(t.Value.TotalHours), true); AutoTheme.Changed(); }
-                OnUi(() => { if (current == "appearance") BuildPage(current); }); // something else typed: the old time comes back
+                TimeSpan t = AutoTheme.ParseTime(v) ?? now; // something else typed: the old time comes back
+                row.Widget.Text = AutoTheme.TimeText(t);
+                if (t == now) return;
+                bool same = AutoTheme.LightAt == AutoTheme.DarkAt;
+                now = t;
+                SetCfg.Set(key, AutoTheme.TimeText(t), true);
+                AutoTheme.Changed();
+                // Only when the note changes: a rebuild would take the caret out of the next field, or a click off its row.
+                if (same != (AutoTheme.LightAt == AutoTheme.DarkAt)) OnUi(() => { if (current == "appearance") BuildPage(current); });
             });
         }
     }

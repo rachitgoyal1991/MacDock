@@ -1495,6 +1495,13 @@ namespace MacDock
 
         // ----- backup & restore -----
 
+        // The answer comes on the dock, not this window: it may have been closed by then, and a restore must still be finished.
+        static void OnDock(Action a)
+        {
+            DockForm dock = DockForm.Instance;
+            try { if (dock != null) dock.BeginInvoke(a); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
+        }
+
         void DoBackup()
         {
             string path;
@@ -1512,7 +1519,7 @@ namespace MacDock
                 List<string> big = null;
                 try { big = SettingsBackup.Write(path, AppPaths.DataDir, false); }
                 catch (Exception ex) { Program.Log(ex); error = ex.Message; }
-                OnUi(() =>
+                OnDock(() =>
                 {
                     if (error != null) { MacBox.Show("Backup failed:\n" + error, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     MacBox.Show("Backup saved to\n" + path + "\n\nIt includes your notes, reminders, calendar events, pinned clipboard items and Screen Time, so keep it somewhere private."
@@ -1554,7 +1561,7 @@ namespace MacDock
                 int n = 0;
                 try { n = SettingsBackup.Stage(path, AppPaths.DataDir, safety); }
                 catch (Exception ex) { Program.Log(ex); error = ex.Message; }
-                OnUi(() =>
+                OnDock(() =>
                 {
                     if (error != null) { MacBox.Show("Restore failed:\n" + error, "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     if (n == 0) { MacBox.Show("That zip has no MacDock settings.", "MacDock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }

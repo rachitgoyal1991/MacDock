@@ -11,8 +11,8 @@ namespace MacDock
     static class AutoTheme
     {
         public static readonly string[] Names = { "Off", "Sunset to sunrise", "Custom times" };
-        const string ModeKey = "theme-auto", LastKey = "theme-auto-last";
-        internal const string LightKey = "theme-auto-light", DarkKey = "theme-auto-dark";
+        const string ModeKey = "theme-auto";
+        internal const string LastKey = "theme-auto-last", LightKey = "theme-auto-light", DarkKey = "theme-auto-dark";
 
         // 0 off, 1 sunset to sunrise, 2 custom times
         public static int Mode { get { string v = SetCfg.Get(ModeKey); return v == "sun" ? 1 : v == "times" ? 2 : 0; } }
@@ -27,6 +27,9 @@ namespace MacDock
                 if (DateTime.TryParseExact((text ?? "").Trim(), new[] { "H:mm", "h:mm tt", "h:mmtt", "h tt", "htt" }, c, DateTimeStyles.None, out t)) return t.TimeOfDay;
             return null;
         }
+
+        // As saved and shown: the same in every region, or a time saved as "19.00" could not be read in another one.
+        internal static string TimeText(TimeSpan t) { return t.ToString(@"hh\:mm", CultureInfo.InvariantCulture); }
 
         // ---- what it should be now ----
 

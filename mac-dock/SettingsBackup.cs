@@ -16,11 +16,13 @@ namespace MacDock
 {
     static class SettingsBackup
     {
-        internal const long Largest = 20L << 20;
+        internal const long Largest = 20L << 20, LargestBack = 10 * Largest; // back: a safety copy holds bigger files too
         const string Photo = "profile-photo.png", Pending = "restore-pending", ReceiveFolder = "localsend-folder.txt";
         static readonly string[] Folders = { "icons", "custom-pack", "fonts", "lang" };
         // What MacDock is in the middle of on this PC; put back later or elsewhere it would undo a change that was never made.
-        static readonly string[] State = { "pcmanager-auto.txt", "pcmanager-gameboost.txt", "pcmanager-gamednd.txt" };
+        // dismissed.txt has this PC's notification numbers; elsewhere they would hide new notifications.
+        static readonly string[] State = { "pcmanager-auto.txt", "pcmanager-gameboost.txt", "pcmanager-gamednd.txt", "dismissed.txt" };
+        static readonly object staging = new object();
 
         static bool Saved(string name)
         {
@@ -37,7 +39,8 @@ namespace MacDock
             return t.StartsWith("@island-ics", StringComparison.OrdinalIgnoreCase) && t.Contains("://") ? "calendar" : null; // a file path is not one
         }
 
-        internal static string[] WithoutSecrets(IEnumerable<string> lines) { return lines.Where(l => Secret(l) == null).ToArray(); }
+        // Also without what Switch automatically did last on this PC: after a restore it looks afresh.
+        internal static string[] WithoutSecrets(IEnumerable<string> lines) { return lines.Where(l => Secret(l) == null && !l.Trim().StartsWith("@" + AutoTheme.LastKey, StringComparison.OrdinalIgnoreCase)).ToArray(); }
 
         // The restored dock.txt with this PC's own secrets where the backup has none.
         internal static string[] KeepSecrets(string[] restored, IEnumerable<string> current)
@@ -96,10 +99,12 @@ namespace MacDock
 
         static void Add(ZipArchive z, string entry, string file)
         {
+            // Only settings are saved under the gate: packing a big font must not keep a save on the UI thread waiting.
+            object gate = entry.IndexOf('/') < 0 || entry.StartsWith("data/") ? SettingsStore.Gate : z;
             for (int attempt = 1; ; attempt++)
             {
-                try { lock (SettingsStore.Gate) { z.CreateEntryFromFile(file, entry); return; } }
-                catch (IOException) { if (attempt >= 20) throw; } // being written; the file is opened before the entry is made
+                try { lock (gate) { z.CreateEntryFromFile(file, entry); return; } }
+                catch (IOException) { if (attempt >= 20) { if (!File.Exists(file)) return; throw; } } // being written, or gone; the file is opened before the entry is made
                 System.Threading.Thread.Sleep(50);
             }
         }
@@ -121,6 +126,11 @@ namespace MacDock
         // put in place; 0 when the zip has none, and then nothing is changed.
         internal static int Stage(string zipPath, string dataDir, string safety)
         {
+            lock (staging) return StageOne(zipPath, dataDir, safety); // two at once would mix their files
+        }
+
+        static int StageOne(string zipPath, string dataDir, string safety)
+        {
             string ready = Path.Combine(dataDir, Pending), tmp = ready + ".tmp", root = Path.GetFullPath(tmp) + "\\";
             if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             try
@@ -129,7 +139,7 @@ namespace MacDock
                     foreach (ZipArchiveEntry en in z.Entries)
                     {
                         string name = Destination(en.FullName);
-                        if (name == null || en.Length > Largest) continue;
+                        if (name == null || en.Length > LargestBack) continue;
                         string to = Path.GetFullPath(root + name);
                         if (!to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // never outside the folder
                         Directory.CreateDirectory(Path.GetDirectoryName(to));

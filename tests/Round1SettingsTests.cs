@@ -34,9 +34,9 @@ namespace MacDock.Tests
             {
                 foreach (string f in new[] { "iconmap.txt", "docksize.txt", "launchpad-order.txt", "widget-tasks.txt", "profile-photo.png", @"icons\a.png", @"custom-pack\Chrome.png", @"lang\hi.txt" }) Put(d, f, "x");
                 foreach (string f in new[] { "workspaces.json", "reminders.json", "quick-notes.json" }) Put(d, f, "[]");
-                foreach (string f in new[] { "localsend.pfx", "localsend.pfx.dpapi", "weather.cache", "appinfo.tsv", "avatar.png", "ls-test.log", "fx-rates.json", "desktop-widget-1.json", "island-live.txt", "pcmanager-gamednd.txt",
+                foreach (string f in new[] { "localsend.pfx", "localsend.pfx.dpapi", "weather.cache", "appinfo.tsv", "avatar.png", "ls-test.log", "fx-rates.json", "desktop-widget-1.json", "island-live.txt", "pcmanager-gamednd.txt", "dismissed.txt",
                     @"avatars\friend.png", @"iconcache\a.png", @"backups\good\dock.txt", @"lyrics\a.txt" }) Put(d, f, "{}");
-                Put(d, "dock.txt", "@theme dark\r\n@macosicons-key = abc123\r\n@island-ics = https://calendar.example/private-1/basic.ics\r\nNotes|notepad.exe\r\n");
+                Put(d, "dock.txt", "@theme dark\r\n@theme-auto-last = 2026-06-10 dark\r\n@macosicons-key = abc123\r\n@island-ics = https://calendar.example/private-1/basic.ics\r\nNotes|notepad.exe\r\n");
                 string zip = o.File("b.zip");
                 Assert.Equal(0, SettingsBackup.Write(zip, d.Path, false).Count, "nothing too big");
                 Assert.Equal("custom-pack/Chrome.png data/docksize.txt data/launchpad-order.txt data/profile-photo.png data/quick-notes.json data/reminders.json data/widget-tasks.txt data/workspaces.json dock.txt iconmap.txt icons/a.png lang/hi.txt",
@@ -56,6 +56,8 @@ namespace MacDock.Tests
                 using (var f = new FileStream(d.File(@"fonts\big.ttf"), FileMode.Open)) f.SetLength(SettingsBackup.Largest + 1);
                 Assert.Equal("big.ttf", string.Join(",", SettingsBackup.Write(o.File("b.zip"), d.Path, false)), "named");
                 Assert.Equal("dock.txt", string.Join(" ", Entries(o.File("b.zip"))), "left out");
+                SettingsBackup.Write(o.File("safety.zip"), d.Path, true);
+                Assert.Equal(2, SettingsBackup.Stage(o.File("safety.zip"), o.File("new"), o.File("s.zip")), "a safety copy has them, and they come back");
             }
         }
 
@@ -188,6 +190,19 @@ namespace MacDock.Tests
                 Assert.False(AutoTheme.BySun(new DateTime(2026, 6, 20, 0, 0, 0, DateTimeKind.Utc).AddHours(h), tromso).Dark, "midnight sun, hour " + h);
                 Assert.True(AutoTheme.BySun(new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc).AddHours(h), tromso).Dark, "polar night, hour " + h);
             }
+        }
+
+        [Test]
+        public static void SavedTimesReadTheSameInEveryRegion()
+        {
+            var was = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("fi-FI"); // writes 19.05
+                Assert.Equal("19:05", AutoTheme.TimeText(new TimeSpan(19, 5, 0)), "saved");
+                Assert.Equal((TimeSpan?)new TimeSpan(19, 5, 0), AutoTheme.ParseTime("19:05"), "read");
+            }
+            finally { System.Threading.Thread.CurrentThread.CurrentCulture = was; }
         }
 
         [Test]
