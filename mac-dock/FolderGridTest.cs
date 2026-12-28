@@ -86,6 +86,19 @@ namespace MacDock
             at(700, () => { many = f.page.Items; f.page.Scroll = f.MaxScroll(f.page); f.Render(); });
             at(700, () => { log.Add("pictures in Many: " + many.Count(e => e.Icon != null)); f.Back(); });
             at(1000, () => { int n = many.Count(e => e.Icon != null); log.Add("after Back: " + n + ", " + (n <= Keep ? "OK" : "WRONG")); });
+            // The keyboard, and the order.
+            Action<Keys> key = k => { var m = new Message(); f.ProcessCmdKey(ref m, k); };
+            Action<string> say = w => log.Add(w + ": folder=" + f.page.Title + " chosen=" + (f.hover < 0 ? "none" : f.page.Items[f.hover].Name) + " scroll=" + f.page.Scroll.ToString("0") + " sort=" + f.sort);
+            Action rest = () => f.mouseAt = f.PointOnGrid(Cursor.Position); // the real pointer may lie on the grid
+            at(300, () => { rest(); key(Keys.Home); key(Keys.Right); key(Keys.Down); say("key right, down"); shot("13-key"); });
+            at(10, () => key(Keys.End)); at(900, () => { say("key end"); shot("14-key-end"); });
+            at(10, () => { Point c = cell(1); f.mouseAt = c; f.OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, c.X, c.Y, 0)); say("pointer at rest"); rest(); key(Keys.Home); });
+            at(900, () => { FolderSort.Set(folder, FolderSort.Name); });
+            at(400, () => { say("by name"); shot("15-by-name"); FolderSort.Set(folder, FolderSort.Kind); });
+            at(400, () => { say("by kind"); shot("16-by-kind"); key(Keys.Enter); });
+            at(900, () => { say("key enter"); key(Keys.Back); });
+            at(900, () => { say("key back"); FolderSort.Set(folder, FolderSort.Date); });
+            at(400, () => { say("by date"); f.keyed = false; });
             // Opened by hovering: the pointer rests where the panel no longer is.
             at(10, () => { Point c = cell(find("Projects")); f.pointer = () => new Point(f.home.X + c.X, f.home.Y + c.Y); column = false; f.Pinned = false; f.Enter(f.page.Items[find("Projects")]); });
             at(1100, () => log.Add("pointer still, panel gone from under it " + !f.Around(f.Panel).Contains(f.pointer()) + ": " + (!f.closing && !f.IsDisposed ? "stays, OK" : "closed, WRONG")));

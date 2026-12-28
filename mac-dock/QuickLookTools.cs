@@ -227,7 +227,7 @@ namespace MacDock
 
         void Reveal()
         {
-            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\""); Close(); }
+            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\""); QuickLook.Opened = true; Close(); }
             catch (Exception ex) { Program.Log(ex); }
         }
 
