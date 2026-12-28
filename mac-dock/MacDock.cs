@@ -3311,8 +3311,8 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
             {
                 // Bring the whole split-view forward together; clicking it again while it is in front minimizes it.
                 var live = it.Handles.Where(h => NativeMethods.IsWindow(h)).ToList();
-                bool showing = live.Any(h => !NativeMethods.IsIconic(h));
-                if (showing) { foreach (IntPtr h in live) NativeMethods.ShowWindowAsync(h, SW_MINIMIZE); }
+                IntPtr member = InFront(live);
+                if (member != IntPtr.Zero && !NativeMethods.IsIconic(member)) { foreach (IntPtr h in live) NativeMethods.ShowWindowAsync(h, SW_MINIMIZE); }
                 else WinUtil.Focus(Enumerable.Reverse(live).ToArray()); // restores each to its snapped slot
                 return;
             }
@@ -3679,14 +3679,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 if (it.Kind == Kind.Workspace) { Workspace ws = Workspaces.Find(it.Target); if (ws != null) Workspaces.AddItemMenu(list, ws); }
                 if (IsSettingsGear(it)) list.Add(MenuEntry.Item("Open Windows Settings", null, () => { try { Process.Start("ms-settings:"); } catch (Exception ex) { Program.Log(ex); } }));
 
-                if (it.Handles != null && it.Handles.Count > 0)
-                {
-                    Item targetItem = it;
-                    list.Add(MenuEntry.Item("Close", null, () => CloseItem(targetItem)));
-                    if (it.Handles.Count >= 2) list.Add(MenuEntry.Item("Close all windows", null, () => CloseItem(targetItem))); // WM_CLOSE to each window only; never touches MacDock
-                    if (it.Kind != Kind.Split && it.Kind != Kind.Minimized) list.Add(MenuEntry.Item("Force Close", null, () => ForceCloseItem(targetItem)));
-                    list.Add(MenuEntry.Sep());
-                }
+                AddOwnMenu(list, it);
 
                 if (it.Kind == Kind.Widget) Widgets.AddMenu(list, it, PointToScreen(new Point((int)(it.Rect.Left + it.Rect.Width / 2), CardAnchorY(it))));
                 if (it.Kind == Kind.Start)
@@ -3821,59 +3814,6 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
 
         // The scale a fan opened from this icon will use.
         float FanScale(Item it) { return DownloadsFan.ScaleFor(Sc, DockScreen.WorkingArea, PointToScreen(new Point(0, CardAnchorY(it))).Y); }
-
-        static void CloseItem(Item it)
-        {
-            if (it == null || it.Handles == null) return;
-            foreach (IntPtr h in it.Handles.ToList())
-            {
-                try { Win32.PostMessage(h, WinUtil.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
-                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            }
-        }
-
-        static void ForceCloseItem(Item it)
-        {
-            if (it == null) return;
-            var pids = new HashSet<uint>();
-
-            if (it.Handles != null)
-            {
-                foreach (IntPtr h in it.Handles)
-                {
-                    uint pid = AppPidOf(h);
-                    if (pid != 0) pids.Add(pid);
-                }
-            }
-
-            if (pids.Count == 0 && it.Kind == Kind.App && !string.IsNullOrEmpty(it.Target))
-            {
-                try
-                {
-                    string exeName = Path.GetFileNameWithoutExtension(it.Target);
-                    foreach (var p in Process.GetProcessesByName(exeName))
-                    {
-                        try { if (!p.ProcessName.Equals("MacDock", StringComparison.OrdinalIgnoreCase)) pids.Add((uint)p.Id); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-                    }
-                }
-                catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
-            }
-
-            pids.Remove((uint)Process.GetCurrentProcess().Id); // force quit must never take the dock down with it
-            Program.Log("FORCECLOSE " + it.Label + " pids=" + string.Join(",", pids));
-            foreach (uint pid in pids)
-            {
-                try
-                {
-                    using (var p = Process.GetProcessById((int)pid))
-                    {
-                        if (ForceCloseRefused(p.ProcessName)) { Program.Log("FORCECLOSE refused " + p.ProcessName + " pid=" + pid); continue; }
-                        p.Kill();
-                    }
-                }
-                catch (Exception ex) { Program.Log("FORCECLOSE pid=" + pid + ": " + ex.Message); }
-            }
-        }
 
         // Processes that own windows for many apps, or that Windows needs: killing them closes far more than the one app
         // (explorer.exe owns every File Explorer window and the desktop; ApplicationFrameHost frames every Store app).

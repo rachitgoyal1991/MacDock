@@ -118,7 +118,7 @@ namespace MacDock
             {
                 foreach (MenuEntry e in entries.Where(x => !x.Separator))
                 {
-                    textW = Math.Max(textW, g.MeasureString(e.Text, font).Width);
+                    textW = Math.Max(textW, g.MeasureString(EmojiFont.Without(e.Text), Typography.FontFor(font, e.Text)).Width); // window titles hold any character
                     if (!string.IsNullOrEmpty(e.Shortcut)) shortcutW = Math.Max(shortcutW, g.MeasureString(e.Shortcut, font).Width);
                 }
             }
@@ -404,7 +404,7 @@ namespace MacDock
                         if (e.Checked) g.DrawStringAA("✓", font, mb, new RectangleF(PadX - S(4), row.Top, S(18), row.Height), left);
                         else if (e.Icon != null) MenuGlyphs.Draw(g, e.Icon, PadX + S(5), row.Top + row.Height / 2f, 0.78f * dpi, main);
                         int tx = PadX + S(e.Icon != null ? 22 : 18);
-                        g.DrawStringAA(e.Text, font, mb, new RectangleF(tx, row.Top, box.Width - PadX - tx, row.Height), left);
+                        g.DrawStringAA(e.Text, Typography.FontFor(font, e.Text), mb, new RectangleF(tx, row.Top, box.Width - PadX - tx, row.Height), left);
                         if (e.Sub != null) MenuGlyphs.Draw(g, "chevron", box.Width - PadX - S(2), row.Top + row.Height / 2f, 0.8f * dpi, sub);
                         if (!string.IsNullOrEmpty(e.Shortcut))
                             g.DrawStringAA(e.Shortcut, font, sb, new RectangleF(PadX, row.Top, box.Width - PadX * 2, row.Height), right);
