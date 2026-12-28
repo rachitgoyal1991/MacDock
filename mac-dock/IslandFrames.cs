@@ -125,7 +125,7 @@ namespace MacDock
             of = null;
             switch (compact)
             {
-                case Compact.Time: { DateTime n = DateTime.Now; return n.Hour * 60 + n.Minute; }
+                case Compact.Time: { DateTime n = DateTime.Now; return n.Hour * 60 + n.Minute + (TimeText.H24 ? 1440 : 0); }
                 case Compact.Charging: return SystemInfo.BatteryPercent;
                 case Compact.Weather:
                     Weather w = WeatherFeed.Current;

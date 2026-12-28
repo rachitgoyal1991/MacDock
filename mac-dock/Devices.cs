@@ -37,7 +37,9 @@ namespace MacDock
 
                 Type stateType = Rt.Winrt("Windows.Devices.Radios.RadioState");
                 object state = Enum.ToObject(stateType, on ? 1 : 2);
-                return Rt.CallAsync(radio, "SetStateAsync", state).ToString() == "Allowed";
+                if (Rt.CallAsync(radio, "SetStateAsync", state).ToString() != "Allowed") return false;
+                if (on) Radios.Forget();
+                return true;
             }
             catch { return false; }
         }

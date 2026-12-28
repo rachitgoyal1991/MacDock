@@ -1199,17 +1199,11 @@ namespace MacDock
             SetCard c = NewCard();
             bool? wifi = sWifi, bt = sBt;
             Action refresh = () => { if (current == "sys-network") BuildPage("sys-network"); };
-            const string refused = " Windows refused the change. It may need administrator rights, or a policy or hardware switch is blocking it.";
+            const string refused = Radios.Refused;
             ToggleAsync(c, "Wi-Fi", wifi, on => DeviceFeed.SetRadio("WiFi", on), "Couldn't change Wi-Fi." + refused, refresh);
             ToggleAsync(c, "Bluetooth", bt, on => DeviceFeed.SetRadio("Bluetooth", on), "Couldn't change Bluetooth." + refused, refresh);
             bool? air = wifi.HasValue || bt.HasValue ? (bool?)(wifi != true && bt != true) : null;
-            ToggleAsync(c, "Airplane mode", air, on =>
-            {
-                bool ok = true;
-                if (wifi.HasValue) ok &= DeviceFeed.SetRadio("WiFi", !on);
-                if (bt.HasValue) ok &= DeviceFeed.SetRadio("Bluetooth", !on);
-                return ok;
-            }, "Couldn't change Airplane mode." + refused, refresh);
+            ToggleAsync(c, "Airplane mode", air, on => Radios.SetAirplane(on), "Couldn't change Airplane mode." + refused, refresh);
             string missing = (wifi == null ? "No Wi-Fi radio found on this PC. " : "") + (bt == null ? "No Bluetooth radio found on this PC." : "");
             statusNote = Note(missing.Trim());
             if (missing.Length == 0) Note("Turns Wi-Fi and Bluetooth off together.");

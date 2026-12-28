@@ -265,7 +265,7 @@ namespace MacDock
 
                 add("Reminders", IslandNotes.Items.Select(n => new SiriHit { Name = n.Text, Sub = n.When.Length > 0 ? n.When : "Reminder", Glyph = "", Tint = Color.FromArgb(255, 159, 10), Score = SiriIndex.Rank(n.Text, what), Open = () => S.Show(new RemindersView()) }), 3);
                 if (what.Length > 1)
-                    add("Calendar", LocalEvents.Range(DateTime.Today, DateTime.Today.AddDays(366), true).GroupBy(e => e.Title).Select(e => e.First()).Select(e => new SiriHit { Name = e.Title, Sub = e.Start.ToString(e.AllDay ? "ddd d MMM" : "ddd d MMM, h:mm tt"), Glyph = "", Tint = Color.FromArgb(255, 69, 58), Score = SiriIndex.Rank(e.Title, what), Open = () => S.Show(new CalendarView()) }), 3);
+                    add("Calendar", LocalEvents.Range(DateTime.Today, DateTime.Today.AddDays(366), true).GroupBy(e => e.Title).Select(e => e.First()).Select(e => new SiriHit { Name = e.Title, Sub = TimeText.Of(e.Start, e.AllDay ? "ddd d MMM" : "ddd d MMM, h:mm tt"), Glyph = "", Tint = Color.FromArgb(255, 69, 58), Score = SiriIndex.Rank(e.Title, what), Open = () => S.Show(new CalendarView()) }), 3);
                 add("Notes", QuickNotes.All.Where(n => n.Text.Trim().Length > 0).Select(n =>
                 {
                     string first = n.Text.Trim().Split('\n')[0].Trim();

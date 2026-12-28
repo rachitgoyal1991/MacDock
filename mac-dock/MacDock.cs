@@ -1318,6 +1318,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
         void OnSystemSettingChanged()
         {
             Motion.Refresh();
+            if (TimeText.Refresh()) TopBar.ClockChanged();
             ThemeFade.Switch(Theme.Read()); // redraws everything when light/dark changed
             Wallpapers.Sync();
             if (dockGlass != null) dockGlass.Refresh();
@@ -3886,7 +3887,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
 
         // The process that really owns a window. A Store app's top window belongs to ApplicationFrameHost; the app itself owns a
         // child window (its CoreWindow), so the first child from another process is the app.
-        static uint AppPidOf(IntPtr h)
+        internal static uint AppPidOf(IntPtr h)
         {
             uint pid;
             NativeMethods.GetWindowThreadProcessId(h, out pid);

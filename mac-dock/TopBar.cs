@@ -446,6 +446,12 @@ namespace MacDock
             var b = Application.OpenForms.OfType<TopBar>().FirstOrDefault();
             if (b != null) b.BeginInvoke(new Action(b.ApplyPadding));
         }
+        // Windows' 12 or 24-hour setting changed: the clock is measured and drawn again on the next tick.
+        internal static void ClockChanged()
+        {
+            var b = Application.OpenForms.OfType<TopBar>().FirstOrDefault();
+            if (b != null) b.lastKey = null;
+        }
         void ApplyPadding()
         {
             ClosePanel(); CloseMenu();
@@ -497,7 +503,9 @@ namespace MacDock
         string lastKey;
 
         IntPtr target = IntPtr.Zero;
-        string targetExe;
+        string targetKey; // its group in the Dock: an exe path, or the id of a web app
+        string targetExe; // the file behind it, null when there is none to show
+        DockScan.Snap targetSnap; // the Dock's scan it was last looked up in
         string appName = "Desktop";
         bool appBarRegistered;
 
@@ -923,7 +931,8 @@ namespace MacDock
         void UpdateForeground()
         {
             IntPtr fg = Win32.GetForegroundWindow();
-            if (fg == IntPtr.Zero || fg == target) return;
+            if (fg == IntPtr.Zero) return;
+            if (fg == target) { FindTargetGroup(); return; }
 
             uint pid;
             NativeMethods.GetWindowThreadProcessId(fg, out pid);
@@ -935,28 +944,70 @@ namespace MacDock
             if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd")
             {
                 target = IntPtr.Zero;
-                targetExe = null;
+                targetKey = targetExe = null;
                 appName = "Desktop";
                 return;
             }
 
             target = fg;
-            targetExe = DockForm.ProcessPath(pid);
-            appName = FriendlyName(targetExe);
+            targetSnap = null;
+            if (FindTargetGroup()) return;
+            // Too new for the Dock's scan: the app's own process will do until the next one.
+            if (c == "ApplicationFrameWindow") pid = DockForm.AppPidOf(fg);
+            ShowTarget(pid == 0 ? null : DockForm.ProcessPath(pid));
         }
 
-        string FriendlyName(string exe)
-        {
-            if (exe == null) return "App";
-            string name;
-            if (appNames.TryGetValue(exe, out name)) return name;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
 
-            name = AppInfo.Description(exe); // null until read in the background
-            bool pending = name == null;
-            if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(exe);
-            name = name.Trim();
-            if (name.Length > 28) name = name.Substring(0, 27) + "…";
-            if (!pending) appNames[exe] = name;
+        // The group that holds the window, or the window a dialog belongs to; null when neither is listed.
+        internal static string GroupOf(Dictionary<string, List<IntPtr>> running, IntPtr window, IntPtr owner)
+        {
+            foreach (IntPtr h in new[] { window, owner })
+                foreach (KeyValuePair<string, List<IntPtr>> app in running)
+                    if (h != IntPtr.Zero && app.Value.Contains(h)) return app.Key;
+            return null;
+        }
+        static string GroupOf(Dictionary<string, List<IntPtr>> running, IntPtr window) { return GroupOf(running, window, GetAncestor(window, 3)); } // GA_ROOTOWNER
+
+        // Finds the app in front the way the Dock groups it: a Store app's window belongs to ApplicationFrameHost and a web app's
+        // to the browser. Looked up once per scan (about a second), as a web app's id can arrive after its window.
+        bool FindTargetGroup()
+        {
+            DockScan.Snap snap = DockScan.Latest;
+            if (snap == null || ReferenceEquals(snap, targetSnap)) return false;
+            targetSnap = snap;
+            string key = GroupOf(snap.Running, target);
+            if (key == null) return false;
+            ShowTarget(key);
+            return true;
+        }
+
+        void ShowTarget(string key)
+        {
+            targetKey = key;
+            targetExe = FileOf(key);
+            appName = FriendlyName(key);
+        }
+
+        // Only a real file can be shown in its folder: not a web app, nor an app whose process can't be read.
+        internal static string FileOf(string key) { return key != null && key.Length > 3 && (key[1] == ':' && key[2] == '\\' || key.StartsWith(@"\\")) ? key : null; }
+
+        internal static string ShortName(string name)
+        {
+            name = (name ?? "").Trim();
+            return name.Length == 0 ? "App" : name.Length > 28 ? name.Substring(0, 27) + "…" : name;
+        }
+
+        int namesFrom = -1;
+        string FriendlyName(string key)
+        {
+            if (key == null || key.StartsWith("elevated:")) return ShortName(Typography.Safe(WinUtil.TitleOf(target)));
+            if (namesFrom != AppDirectory.Version) { namesFrom = AppDirectory.Version; appNames.Clear(); } // the list of installed apps was read again
+            string name;
+            if (appNames.TryGetValue(key, out name)) return name;
+            bool pending = FileOf(key) != null && AppInfo.Description(key) == null; // null until read in the background
+            name = ShortName(Typography.Safe(DockForm.DefaultLabel(Kind.App, key)));
+            if (!pending) appNames[key] = name;
             return name;
         }
 
@@ -1040,7 +1091,7 @@ namespace MacDock
             var blocks = new Dictionary<string, Action>();
             blocks["clock"] = () =>
             {
-            string clock = DateTime.Now.ToString("ddd d MMM  h:mm tt");
+            string clock = TimeText.Of(DateTime.Now, "ddd d MMM  h:mm tt");
             float clockW = Typography.MeasureTabular(g, clock, regular);
             right -= clockW;
             Typography.DrawTabular(g, clock, regular, white, right, 0, BaseHeight - 1);
@@ -1373,19 +1424,24 @@ namespace MacDock
             }
             lastKey = null;
             Redraw();
-        }        // Win+B moves keyboard focus to the notification area; Enter then opens the overflow flyout, exactly like
+        }
+
+        // Win+B moves keyboard focus to the notification area; Enter then opens the overflow flyout, exactly like
         // clicking the ^ on the taskbar. Nothing is injected and the taskbar itself is left alone.
         void ToggleTrayOverflow()
         {
             ClosePanel();
-            trayOpen = !trayOpen;
+            // Windows closes the flyout by itself, also on the press that starts this click: what counts is whether it is there.
+            TrayAct act = TrayClick(OverflowWindow() != IntPtr.Zero, trayOpen && !traySeen, trayOpen, (DateTime.UtcNow - trayClosedAt).TotalMilliseconds);
+            if (act == TrayAct.Wait) return;
+            trayOpen = act == TrayAct.Open;
             if (trayOpen)
             {
                 WinUtil.Combo(WinUtil.VK_LWIN, (byte)'B');
                 System.Threading.Tasks.Task.Delay(220).ContinueWith(t => WinUtil.Combo(0x0D));
                 MoveOverflowUnderChevron(); // Windows opens it above the taskbar, at the bottom of the screen
             }
-            else WinUtil.Combo(0x1B); // Esc closes the flyout
+            else if (act == TrayAct.Close) WinUtil.Combo(0x1B); // Esc closes the flyout
             Redraw();
         }
 
@@ -1622,14 +1678,14 @@ namespace MacDock
                 case AppMenu:
                     bool hasApp = target != IntPtr.Zero;
                     IntPtr win = target;
-                    string exe = targetExe;
+                    string exe = targetExe, key = targetKey;
                     m.Add(MenuEntry.Item("Show " + appName + " in Folder", null, !hasApp || exe == null ? null : (Action)(() => Process.Start("explorer.exe", "/select,\"" + exe + "\""))));
                     m.Add(MenuEntry.Sep());
                     m.Add(MenuEntry.Item("Hide " + appName, "Win+Down", !hasApp ? null : (Action)(() => MinimizeOne(win))));
-                    m.Add(MenuEntry.Item("Hide Others", null, !hasApp ? null : (Action)(() => HideOthers(exe))));
+                    m.Add(MenuEntry.Item("Hide Others", null, !hasApp ? null : (Action)(() => HideOthers(win, key))));
                     m.Add(MenuEntry.Item("Show All", null, ShowAll));
                     m.Add(MenuEntry.Sep());
-                    m.Add(MenuEntry.Item("Quit " + appName, "Alt+F4", !hasApp ? null : (Action)(() => Quit(exe))));
+                    m.Add(MenuEntry.Item("Quit " + appName, "Alt+F4", !hasApp ? null : (Action)(() => Quit(win, key))));
                     break;
 
                 case 2:
@@ -1709,11 +1765,13 @@ namespace MacDock
             if (!Genie.TryMinimize(h, go)) go();
         }
 
-        static void HideOthers(string exe)
+        static void HideOthers(IntPtr win, string key)
         {
-            foreach (KeyValuePair<string, List<IntPtr>> app in DockForm.EnumerateRunningWindows())
+            Dictionary<string, List<IntPtr>> running = DockForm.EnumerateRunningWindows();
+            key = GroupOf(running, win) ?? key;
+            foreach (KeyValuePair<string, List<IntPtr>> app in running)
             {
-                if (string.Equals(app.Key, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(app.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (IntPtr h in app.Value) NativeMethods.ShowWindowAsync(h, 6);
             }
         }
@@ -1726,11 +1784,26 @@ namespace MacDock
         }
 
         // Asks every window of the app to close, like Cmd+Q.
-        static void Quit(string exe)
+        static void Quit(IntPtr win, string key)
         {
+            Dictionary<string, List<IntPtr>> running = DockForm.EnumerateRunningWindows();
+            key = GroupOf(running, win) ?? key;
             List<IntPtr> handles;
-            if (exe != null && DockForm.EnumerateRunningWindows().TryGetValue(exe, out handles))
-                foreach (IntPtr h in handles) Win32.PostMessage(h, WinUtil.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            if (key == null || !running.TryGetValue(key, out handles))
+            {
+                // Not listed: only the window itself, and never a part of Windows (a second taskbar, Start).
+                var cls = new System.Text.StringBuilder(64);
+                NativeMethods.GetClassName(win, cls, cls.Capacity);
+                uint pid; NativeMethods.GetWindowThreadProcessId(win, out pid);
+                if (!MayClose(cls.ToString(), DockForm.ProcessPath(pid))) return;
+                handles = new List<IntPtr> { win };
+            }
+            foreach (IntPtr h in handles) Win32.PostMessage(h, WinUtil.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        internal static bool MayClose(string cls, string exe)
+        {
+            return cls == "ApplicationFrameWindow" || (exe != null && !DockForm.ForceCloseRefused(Path.GetFileNameWithoutExtension(exe)));
         }
     }
 

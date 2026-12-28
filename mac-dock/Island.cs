@@ -981,7 +981,7 @@ namespace MacDock
         // Date and time on the left, battery ring on the right.
         void DrawHeader(Graphics g, RectangleF pill, Brush white, Brush gray, StringFormat left, int alpha)
         {
-            g.DrawStringAA(DateTime.Now.ToString("h:mm"), bigFont, white, new RectangleF(pill.Left + 22, pill.Top + 6 * Ds, 90 * Ds, 30 * Ds), left);
+            g.DrawStringAA(TimeText.Of(DateTime.Now, "h:mm"), bigFont, white, new RectangleF(pill.Left + 22, pill.Top + 6 * Ds, 90 * Ds, 30 * Ds), left);
             g.DrawStringAA(DateTime.Now.ToString("ddd, d MMM"), nameFont, gray, new RectangleF(pill.Left + 24, pill.Top + 6 * Ds + 30 * Ds, 170 * Ds, 16 * Ds), left);
 
             if (SystemInfo.HasBattery)
@@ -1258,7 +1258,7 @@ namespace MacDock
                     wrap.FormatFlags = StringFormatFlags.LineLimit;
                     g.DrawStringAA(wrapped.Sub, wrapped.Font, gray, new RectangleF(tx, ly + th, end - tx, wrapped.Lines * wrapped.Line + 2), wrap);
                 }
-            g.DrawStringAA(n.Time.ToString("h:mm tt"), nameFont, gray, new RectangleF(end - 70 * Ds, wrapped.Lines < 2 ? top : ly, 70 * Ds, wrapped.Lines < 2 ? h : th), right); // beside the title once the message wraps
+            g.DrawStringAA(TimeText.Of(n.Time, "h:mm tt"), nameFont, gray, new RectangleF(end - 70 * Ds, wrapped.Lines < 2 ? top : ly, 70 * Ds, wrapped.Lines < 2 ? h : th), right); // beside the title once the message wraps
         }
         float swipeRaw; // wheel travel before the rubber band
         // Rightwards means snooze; with snooze off there is nothing that way, so the row only gives a little.

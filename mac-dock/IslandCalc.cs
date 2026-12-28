@@ -227,7 +227,7 @@ namespace MacDock
             if (rates == null) { note = !MayFetch ? NetCfg.Blocked : fxError ?? "Getting exchange rates…"; return null; }
             double ra, rb;
             if (!rates.TryGetValue(ca, out ra) || !rates.TryGetValue(cb, out rb) || ra <= 0) return null;
-            note = "Rates by ExchangeRate-API, " + fxTime.ToString("d MMM h:mm tt");
+            note = "Rates by ExchangeRate-API, " + TimeText.Of(fxTime, "d MMM h:mm tt");
             return Math.Round(v * rb / ra, 2).ToString("#,##0.00", Inv) + " " + cb;
         }
 
