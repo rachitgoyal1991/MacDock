@@ -4,13 +4,19 @@ A macOS-style desktop shell for Windows 11, written in C# (WinForms). It builds 
 
 By [@gadgetcue](https://github.com/gadgetcue) · [YouTube](https://www.youtube.com/@gadgetcue) · [Instagram](https://www.instagram.com/gadgetcue) · Telegram
 
-See the [changelog](CHANGELOG.md) for what's new in v3.6.0.
+See the [changelog](CHANGELOG.md) for what's new in v3.7.0.
 
 ![MacDock desktop: menu bar, Dynamic Island, widgets and Dock](docs/v3.4/mockups/desktop.jpg)
 
 ![Dock magnification](docs/v3.4/mockups/clip-magnify.gif)
 
 All pictures and clips are real captures of v3.4 on Windows 11, shown in a MacBook mockup.
+
+## What's new in 3.7
+- **Workspaces**: save your open windows under a name and bring them back from a Dock tile.
+- **Folder grid**: sort it, move through it with the keyboard and press Space to preview.
+- **Dock menus**: a window list, New Window, Hide, Show in Explorer, and Force Quit that asks first.
+- **Automatic dark mode**: at sunset or at times you choose (off by default).
 
 ## What's new in 3.5
 - **App Switcher** on Alt+Tab, **Show Desktop** from the wallpaper beside the Dock, and **Hot Corners**.

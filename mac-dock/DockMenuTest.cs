@@ -35,7 +35,7 @@ namespace MacDock
                 menu.Close();
                 if (p.Length < 2) return;
                 MenuEntry row = null;
-                foreach (string part in p[1].Split('>')) { row = (row == null ? rows : row.Sub).FirstOrDefault(m => !m.Separator && m.Text.StartsWith(part, StringComparison.OrdinalIgnoreCase)); if (row == null) break; }
+                foreach (string part in p[1].Split('>')) { row = (row == null ? rows : row.Sub).OrderBy(m => m.Separator ? 0 : m.Text.Length).FirstOrDefault(m => !m.Separator && m.Text.StartsWith(part, StringComparison.OrdinalIgnoreCase)); if (row == null) break; }
                 if (row == null || row.Action == null) { Program.Log("TRIGGER menu: no row " + p[1]); return; }
                 if (p.Length > 2) AnswerSoon(p[2]);
                 row.Action();
