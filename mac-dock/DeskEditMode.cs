@@ -288,7 +288,11 @@ namespace MacDock
         {
             if (at.X <= 32 && at.Y <= 32)
             {
-                if (Item.Cards != null) DeskWidgets.EditStack(this, list => list.RemoveAt(Math.Max(0, Math.Min(list.Count - 1, Item.Front))));
+                if (Item.Cards != null) DeskWidgets.EditStack(this, list =>
+                {
+                    DeskItem gone = list[Math.Max(0, Math.Min(list.Count - 1, Item.Front))];
+                    if (list.Remove(gone)) DeskWidgets.KeepStickies(new List<DeskItem> { gone });
+                });
                 else DeskWidgets.Remove(this);
             }
             else if (Item.Cards != null) { DeskEditMode.Leave(); DeskStackEdit.Open(this); }

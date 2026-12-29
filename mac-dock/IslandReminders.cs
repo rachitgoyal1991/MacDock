@@ -38,7 +38,7 @@ namespace MacDock
                 if (Due == DateTime.MinValue) return "";
                 string day = Due.Date == DateTime.Today ? "Today" : Due.Date == DateTime.Today.AddDays(1) ? "Tomorrow" :
                     Due.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : Due.ToString("d MMM");
-                return day + ", " + Due.ToString("h:mm tt");
+                return day + ", " + TimeText.Of(Due, "h:mm tt");
             }
         }
     }
@@ -220,23 +220,6 @@ namespace MacDock
 
     sealed partial class IslandForm
     {
-        // A due reminder waits while the panel or a notification is up, then peeks once with a sound.
-        void CheckReminders()
-        {
-            if (!IslandNotes.On || mode == Mode.Panel || mode == Mode.Notif || mode == Mode.Toast || IslandEntry.IsOpen || IslandSheet.IsOpen || !Visible) return;
-            DateTime now = DateTime.Now;
-            foreach (IslandNote n in IslandNotes.Items)
-            {
-                if (n.Alerted || n.Due == DateTime.MinValue || n.Due > now) continue;
-                n.Alerted = true;
-                IslandNotes.Save();
-                AlertSounds.Reminder();
-                string t = n.Text.Length > 22 ? n.Text.Substring(0, 21) + "…" : n.Text;
-                ShowToast(t, n.Due.ToString("h:mm tt"), SysBlue, 5, -1, 6, null, () => ExpandCard("reminders"));
-                break;
-            }
-        }
-
         static int RemindersH { get { return (int)(92 * Ds); } }
         static Font reminderCount;
         System.Windows.Forms.Timer lingerTimer;
@@ -315,7 +298,7 @@ namespace MacDock
                 if (n.Due != DateTime.MinValue)
                 {
                     // today shows the time, other days the day
-                    string when = n.Due.Date == DateTime.Today ? n.Due.ToString("h:mm tt") : n.When.Substring(0, n.When.IndexOf(','));
+                    string when = n.Due.Date == DateTime.Today ? TimeText.Of(n.Due, "h:mm tt") : n.When.Substring(0, n.When.IndexOf(','));
                     float tw = g.MeasureString(when, nameFont).Width + 4;
                     CardText(c, when, nameFont, n.Overdue ? SysRed : Secondary, end - tw, y, tw, row, StringAlignment.Far);
                     end -= tw + 6 * s;

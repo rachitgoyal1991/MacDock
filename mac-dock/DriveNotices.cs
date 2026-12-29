@@ -27,6 +27,7 @@ namespace MacDock
         static Timer timer;
         static bool busy;
         static readonly HashSet<IntPtr> shown = new HashSet<IntPtr>(); // pop-ups a banner stands in for
+        static readonly HashSet<IntPtr> held = new HashSet<IntPtr>(); // moved away in Do Not Disturb or full screen; their banner comes after it
 
         // UI thread.
         public static void Start()
@@ -44,6 +45,12 @@ namespace MacDock
             IntPtr popup = Find(IntPtr.Zero);
             while (popup != IntPtr.Zero && shown.Contains(popup)) popup = Find(popup);
             if (popup == IntPtr.Zero) return;
+            held.RemoveWhere(h => !Native.IsWindow(h));
+            if (Fullscreen.Active || IslandRules.Quiet(DoNotDisturb.IsOn(), SetCfg.GetBool("island-notifs-dnd", false), false))
+            {
+                for (; popup != IntPtr.Zero; popup = Find(popup)) if (!shown.Contains(popup) && held.Add(popup)) MoveAway(Windows(popup));
+                return;
+            }
             busy = true;
             var ui = System.Threading.SynchronizationContext.Current;
             Task.Run(() =>
@@ -95,13 +102,8 @@ namespace MacDock
             return IntPtr.Zero;
         }
 
-        static void Show(IntPtr popup, string exe, List<string> texts, List<AutomationElement> buttons, List<string[]> labels)
+        static List<IntPtr> Windows(IntPtr popup)
         {
-            var info = new NotificationInfo
-            {
-                App = "Google Drive", Title = texts[0], Body = string.Join(" ", texts.GetRange(1, texts.Count - 1)),
-                Actions = labels, Time = DateTime.Now
-            };
             // The rounded frame behind the page is a window of its own around it.
             var windows = new List<IntPtr> { popup };
             RECT inner, outer;
@@ -112,7 +114,22 @@ namespace MacDock
                 GetWindowThreadProcessId(h, out other); GetWindowRect(h, out outer);
                 if (other == pid && Native.IsWindowVisible(h) && outer.Left <= inner.Left && outer.Top <= inner.Top && outer.Right >= inner.Right && outer.Bottom >= inner.Bottom) windows.Add(h);
             }
+            return windows;
+        }
 
+        static void MoveAway(List<IntPtr> windows)
+        {
+            foreach (IntPtr h in windows) Native.SetWindowPos(h, IntPtr.Zero, Away, Away, 0, 0, 0x1 | 0x4 | 0x10 | 0x4000); // no size, z-order or activation; async
+        }
+
+        static void Show(IntPtr popup, string exe, List<string> texts, List<AutomationElement> buttons, List<string[]> labels)
+        {
+            var info = new NotificationInfo
+            {
+                App = "Google Drive", Title = texts[0], Body = string.Join(" ", texts.GetRange(1, texts.Count - 1)),
+                Actions = labels, Time = DateTime.Now
+            };
+            List<IntPtr> windows = Windows(popup);
             bool pressed = false;
             using (var icon = ShellIcons.Load(exe, 128))
                 UpdateToast.Mirror(info, icon, () => { }, i =>
@@ -126,7 +143,7 @@ namespace MacDock
                     });
                 }, () => { if (!pressed && Native.IsWindow(popup)) PostMessage(popup, 0x10 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero); });
             shown.Add(popup);
-            foreach (IntPtr h in windows) Native.SetWindowPos(h, IntPtr.Zero, Away, Away, 0, 0, 0x1 | 0x4 | 0x10 | 0x4000); // no size, z-order or activation; async
+            MoveAway(windows);
         }
     }
 }

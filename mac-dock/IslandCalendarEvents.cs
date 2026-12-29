@@ -87,6 +87,7 @@ namespace MacDock
             {
                 Load();
                 int at = items.FindIndex(x => x.Id == e.Id);
+                e.Alerted = AlertedAfter(at < 0 ? null : items[at], e, DateTime.Now);
                 if (at < 0) items.Add(e); else items[at] = e;
                 Save();
             }
@@ -131,50 +132,59 @@ namespace MacDock
             return l;
         }
 
-        // The alerts that have come due (each once). An all-day event counts as starting at 9:00.
-        public static List<LocalEvent> Due(DateTime now)
+        // An all-day event counts as starting at 9:00.
+        static DateTime AlertAt(LocalEvent e, DateTime start) { return (e.AllDay ? start.Date.AddHours(9) : start).AddMinutes(-e.Alert); }
+
+        // The first occurrence whose alert has come due and was not announced, or null. A late alert (the PC was asleep) still
+        // counts until the event has ended, and for an hour at least.
+        internal static LocalEvent FirstDue(List<LocalEvent> events, DateTime now, out DateTime start)
         {
-            var due = new List<LocalEvent>();
+            foreach (LocalEvent e in events)
+            {
+                if (e.Alert < 0) continue;
+                foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
+                {
+                    DateTime at = AlertAt(e, o.Key);
+                    if (at > now || (o.Value <= now && now - at > TimeSpan.FromHours(1)) || string.CompareOrdinal(Text(o.Key), e.Alerted ?? "") <= 0) continue;
+                    start = o.Key;
+                    return e;
+                }
+            }
+            start = DateTime.MinValue;
+            return null;
+        }
+
+        // For an event just added or moved: the last occurrence whose alert time is already over, so it does not ring at once.
+        internal static string AlreadyPassed(LocalEvent e, DateTime now)
+        {
+            string last = null;
+            if (e.Alert >= 0)
+                foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
+                    if (AlertAt(e, o.Key) <= now) last = Text(o.Key);
+            return last;
+        }
+
+        // What a saved event counts as announced. New times, repeats or alerts must not ring for what is already behind; with
+        // the same ones the stored mark stays, so a waiting alert is kept and one given while the editor was open is not repeated.
+        internal static string AlertedAfter(LocalEvent old, LocalEvent e, DateTime now)
+        {
+            if (old != null && old != e && old.Start == e.Start && old.End == e.End && old.AllDay == e.AllDay && old.Repeat == e.Repeat && old.Alert == e.Alert) return old.Alerted;
+            string passed = AlreadyPassed(e, now);
+            return string.CompareOrdinal(passed ?? "", e.Alerted ?? "") > 0 ? passed : e.Alerted;
+        }
+
+        public static LocalEvent NextDue(DateTime now, out DateTime start) { lock (gate) return FirstDue(Load(), now, out start); }
+
+        // Its alert is being shown: never again for this occurrence.
+        public static void Announced(string id, DateTime start)
+        {
             lock (gate)
             {
-                bool changed = false;
-                foreach (LocalEvent e in Load())
-                {
-                    if (e.Alert < 0) continue;
-                    foreach (var o in Occurrences(e, now.AddDays(-2), now.AddDays(3)))
-                    {
-                        DateTime at = (e.AllDay ? o.Key.Date.AddHours(9) : o.Key).AddMinutes(-e.Alert);
-                        string key = Text(o.Key);
-                        if (at > now || now - at > TimeSpan.FromHours(1) || string.CompareOrdinal(key, e.Alerted ?? "") <= 0) continue;
-                        e.Alerted = key; changed = true; due.Add(e);
-                    }
-                }
-                if (changed) Save();
+                LocalEvent e = Load().Find(x => x.Id == id);
+                if (e == null) return;
+                e.Alerted = Text(start);
+                Save();
             }
-            return due;
-        }
-    }
-
-    sealed partial class IslandForm
-    {
-        DateTime lastEventCheck;
-        readonly Queue<LocalEvent> eventAlerts = new Queue<LocalEvent>();
-
-        // Called from the cards' timer; the toast waits while the island is busy.
-        void CheckEventAlerts()
-        {
-            if ((DateTime.Now - lastEventCheck).TotalSeconds >= 15)
-            {
-                lastEventCheck = DateTime.Now;
-                foreach (LocalEvent e in LocalEvents.Due(DateTime.Now)) eventAlerts.Enqueue(e);
-            }
-            if (eventAlerts.Count == 0 || !Enabled || !Visible || mode == Mode.Panel || mode == Mode.Notif || mode == Mode.Toast || IslandEntry.IsOpen || IslandSheet.IsOpen) return;
-            LocalEvent ev = eventAlerts.Dequeue();
-            DateTime start;
-            if (!LocalEvents.Parse(ev.Alerted, out start)) return;
-            AlertSounds.Reminder();
-            string title = ev.Title.Length > 22 ? ev.Title.Substring(0, 21) + "…" : ev.Title;
-            ShowToast(title, ev.AllDay ? start.ToString("ddd d MMM") : start.ToString(start.Date == DateTime.Today ? "t" : "ddd h:mm tt"), LocalEvents.Colours[Math.Abs(ev.Colour) % LocalEvents.Colours.Length], 5, -1, 12, null, null);
         }
     }
 
@@ -379,7 +389,7 @@ namespace MacDock
             S.Say(g, name, S.Row, S.White(a), new RectangleF(x + 14, y, 100 * s, r.Height));
             var chip = new RectangleF(x + w - 14 - 190 * s, y + 7 * s, 190 * s, 26 * s);
             S.Round(g, chip, 7 * s, S.Fill(a));
-            S.Say(g, value.ToString(allDay ? "ddd, d MMM yyyy" : "d MMM yyyy,  h:mm tt"), S.Caption, picker == which || !white ? IslandSheet.A(Tint, a) : S.White(a), chip, StringAlignment.Center);
+            S.Say(g, TimeText.Of(value, allDay ? "ddd, d MMM yyyy" : "d MMM yyyy,  h:mm tt"), S.Caption, picker == which || !white ? IslandSheet.A(Tint, a) : S.White(a), chip, StringAlignment.Center);
             Hit(area, r, () => { picker = picker == which ? 0 : which; pickerMonth = new DateTime(value.Year, value.Month, 1); S.Changed(); });
             y += r.Height;
             if (picker != which) return y;
@@ -410,7 +420,7 @@ namespace MacDock
             if (!allDay)
             {
                 float half = (w - 38) / 2;
-                Stepper(g, area, new RectangleF(x + 14, y + 4 * s, half, 28 * s), "Hour  " + value.ToString("h tt"), () => set(value.Date.AddHours((value.Hour + 23) % 24).AddMinutes(value.Minute)), () => set(value.Date.AddHours((value.Hour + 1) % 24).AddMinutes(value.Minute)), a);
+                Stepper(g, area, new RectangleF(x + 14, y + 4 * s, half, 28 * s), "Hour  " + TimeText.Of(value, "h tt"), () => set(value.Date.AddHours((value.Hour + 23) % 24).AddMinutes(value.Minute)), () => set(value.Date.AddHours((value.Hour + 1) % 24).AddMinutes(value.Minute)), a);
                 Stepper(g, area, new RectangleF(x + 24 + half, y + 4 * s, half, 28 * s), "Minute  " + value.Minute.ToString("00"), () => set(value.Date.AddHours(value.Hour).AddMinutes((value.Minute / 5 * 5 + 55) % 60)), () => set(value.Date.AddHours(value.Hour).AddMinutes((value.Minute / 5 * 5 + 5) % 60)), a);
                 y += 36 * s;
             }

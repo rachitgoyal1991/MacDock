@@ -219,7 +219,7 @@ namespace MacDock
                             if (bmp != null) { try { bmp.Save(FileFor(key), System.Drawing.Imaging.ImageFormat.Png); } catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); } bmp.Dispose(); }
                             lines.Add(key + "|" + title + "|" + (kv.Value ? "1" : "0"));
                         }
-                        if (opened) Press(0x1B);
+                        if (opened) RecEscape.Press(() => Press(0x1B));
                         if (lines.Count > 0) { File.WriteAllLines(IndexFile, lines.ToArray()); File.WriteAllText(Marker, "2"); }
                         lock (gate) cache = null;
                     }
@@ -320,7 +320,7 @@ namespace MacDock
                             SetCursorPos(old.X, old.Y);
                             return;
                         }
-                        if (flyout) Press(0x1B);
+                        if (flyout) RecEscape.Press(() => Press(0x1B));
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
@@ -363,13 +363,13 @@ namespace MacDock
                         // dismiss the (invisible) flyout so it doesn't keep focus and swallow the next click
                         // Esc only while the flyout itself holds the foreground; once the app's window has focus an Esc
                         // would close that window ("shows for a sec then hides").
-                        for (int k = 0; k < 4 && FlyoutFocused(); k++) { Press(0x1B); Thread.Sleep(150); }
+                        for (int k = 0; k < 4 && FlyoutFocused(); k++) { RecEscape.Press(() => Press(0x1B)); Thread.Sleep(150); }
                     }
                     return true;
                 }
-                if (flyout && FlyoutFocused()) Press(0x1B);
+                if (flyout && FlyoutFocused()) RecEscape.Press(() => Press(0x1B));
             }
-            catch { if (flyout && FlyoutFocused()) Press(0x1B); }
+            catch { if (flyout && FlyoutFocused()) RecEscape.Press(() => Press(0x1B)); }
             return false;
         }
 

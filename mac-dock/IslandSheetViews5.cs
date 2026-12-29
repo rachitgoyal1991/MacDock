@@ -99,7 +99,7 @@ namespace MacDock
                 S.Button(g, new RectangleF(left, y, half, 30 * s), f.swRunning ? "Stop" : "Start", SysGreen, a, () => { if (!f.swOn) laps.Clear(); f.SwToggle(); S.Changed(); });
                 S.Button(g, new RectangleF(left + half + 10, y, half, 30 * s), f.swRunning ? "Lap" : "Reset", SysOrange, a, () =>
                 {
-                    if (f.swRunning) { laps.Add(f.SwElapsed); if (laps.Count > 99) laps.RemoveAt(0); }
+                    if (f.swRunning) Sw.Lap();
                     else f.SwReset();
                     S.Changed();
                 });
@@ -110,13 +110,13 @@ namespace MacDock
                 for (int i = 0; i < mins.Length; i++)
                 {
                     int m = mins[i];
-                    S.Button(g, new RectangleF(left + i * (cw + 8), y, cw, 28 * s), "+" + m, SysOrange, a, () => { if (extraTimers.Count < 3) extraTimers.Add(new ExtraTimer { Minutes = m, End = DateTime.Now.AddMinutes(m) }); S.Changed(); });
+                    S.Button(g, new RectangleF(left + i * (cw + 8), y, cw, 28 * s), "+" + m, SysOrange, a, () => { AddExtra(m); S.Changed(); });
                 }
                 y += 36 * s;
                 foreach (ExtraTimer each in extraTimers.ToArray())
                 {
                     ExtraTimer timer_ = each;
-                    SheetRow(S, g, new RectangleF(left, y, w, 30 * s), each.Minutes + " min timer", Clock(Math.Max(0, (each.End - DateTime.Now).TotalSeconds)) + "  ×", a, () => { extraTimers.Remove(timer_); S.Changed(); });
+                    SheetRow(S, g, new RectangleF(left, y, w, 30 * s), each.Minutes + " min timer", Clock(Math.Max(0, (each.End - DateTime.Now).TotalSeconds)) + "  ×", a, () => { RemoveExtra(timer_); S.Changed(); });
                     y += 33 * s;
                 }
                 y += 6 * s;

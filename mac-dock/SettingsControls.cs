@@ -31,7 +31,7 @@ namespace MacDock
             var g = e.Graphics;
             using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
             SetText.DrawText(g, Text, Font, ClientRectangle, ForeColor, BackColor,
-                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | ((Tag as string) == "note" ? TextFormatFlags.EndEllipsis : TextFormatFlags.WordBreak));
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
         }
     }
 
@@ -305,6 +305,7 @@ namespace MacDock
             try
             {
                 Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--wait") { UseShellExecute = false });
+                Program.Restarting = TaskbarControl.Handoff = true;
                 Application.Exit();
             }
             catch (Exception ex) { MacBox.Show("Could not restart MacDock:\n" + ex.Message, "MacDock"); }

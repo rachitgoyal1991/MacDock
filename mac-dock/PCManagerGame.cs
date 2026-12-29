@@ -34,6 +34,12 @@ namespace MacDock
             Motion.Refresh();
         }
 
+        // The person chose a Focus during a boost: it is theirs now, and the end of the boost leaves it alone.
+        public static void FocusTaken()
+        {
+            try { File.Delete(DndMark); } catch (Exception ex) { DockLog.Swallowed(ex); }
+        }
+
         static void Focus(bool boosting)
         {
             if (boosting)
@@ -41,7 +47,7 @@ namespace MacDock
                 if (!SetCfg.GetBool("pcmanager-game-dnd", false) || DoNotDisturb.IsOn()) return;
                 File.WriteAllText(DndMark, "1"); DoNotDisturb.Set(true);
             }
-            else if (File.Exists(DndMark)) { if (DoNotDisturb.IsOn()) DoNotDisturb.Set(false); File.Delete(DndMark); }
+            else if (File.Exists(DndMark)) { if (DoNotDisturb.IsOn() && CcFocus.Until == null) DoNotDisturb.Set(false); File.Delete(DndMark); } // a timed Focus started meanwhile runs on
         }
 
         // Returns what happened, in words.

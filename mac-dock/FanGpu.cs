@@ -429,7 +429,7 @@ namespace MacDock
                 BuildIcon(n, items[i]);
                 n.Label = Label(n, i, false);
             }
-            if (!moreRect.IsEmpty && items.Count > 0)
+            if (!moreRect.IsEmpty)
             {
                 int side = moreRect.Width + S(4);
                 moreRest = ArrowButton(false, side); moreBig = ArrowButton(true, (int)Math.Round(side * 1.34));
@@ -598,7 +598,7 @@ namespace MacDock
                     g.FillRectangle(b, new Rectangle(lr.X, lr.Y, lw + S(14), LabelH)); // up to the icon: the gap takes clicks too
                     g.Restore(st);
                 }
-                if (!moreRect.IsEmpty && items.Count > 0) g.FillEllipse(b, moreRect);
+                if (!moreRect.IsEmpty) g.FillEllipse(b, moreRect);
             }
             surface.Present(Handle, Left, Top, 255);
         }

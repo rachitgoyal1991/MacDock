@@ -272,8 +272,7 @@ namespace MacDock
             DateTime now = DateTime.Now;
             var rows = new List<PanelRow> { PanelRow.Title("Focus", active != null, want => Task.Run(() =>
             {
-                CcFocus.Set(want ? CcFocus.Mode : null, null);
-                DoNotDisturb.Set(want);
+                CcFocus.Switch(want, CcFocus.Mode, null);
                 Background(panel, () => FocusRows(panel));
             })) };
             Action<PanelRow, string, DateTime?> press = (row, mode, end) =>
@@ -281,8 +280,7 @@ namespace MacDock
                 row.KeepOpen = true;
                 row.Click = () => Task.Run(() =>
                 {
-                    CcFocus.Set(mode, end);
-                    DoNotDisturb.Set(mode != null);
+                    CcFocus.Switch(mode != null, mode, end);
                     Background(panel, () => FocusRows(panel));
                 });
                 rows.Add(row);
@@ -375,10 +373,12 @@ namespace MacDock
         }
     }
 
-    // The Focus modes, and the end of a timed one; both are saved, so they survive a dock restart.
+    // The Focus modes, and the end of a timed one; both are saved, so they survive a dock restart. The only end time there is:
+    // Control Center, the island, the widgets, Settings and Siri all switch Do Not Disturb through Switch.
     static class CcFocus
     {
-        const string Key = "focus-until", ModeKey = "focus-mode";
+        const string Key = "focus-until", ModeKey = "focus-mode", OldKey = "island-dnd-until"; // OldKey: the island's own end time, until 3.6
+        static readonly object gate = new object();
         static System.Threading.Timer timer;
 
         public static readonly string[][] Modes =
@@ -400,33 +400,69 @@ namespace MacDock
 
         public static string ModeName { get { string m = Mode; return Modes.First(x => x[0] == m)[1]; } }
 
-        public static DateTime? Until
+        public static DateTime? UntilUtc { get { return ParseEnd(SetCfg.Get(Key)); } }
+        public static DateTime? Until { get { DateTime? end = UntilUtc; return end.HasValue ? end.Value.ToLocalTime() : (DateTime?)null; } }
+
+        internal static DateTime? ParseEnd(string ticks)
         {
-            get { long t; return long.TryParse(SetCfg.Get(Key), out t) ? new DateTime(t, DateTimeKind.Utc).ToLocalTime() : (DateTime?)null; }
+            long t;
+            return long.TryParse(ticks, out t) && t > 0 && t < DateTime.MaxValue.Ticks ? new DateTime(t, DateTimeKind.Utc) : (DateTime?)null;
         }
 
-        public static void Set(string mode, DateTime? local)
+        // Turns Do Not Disturb on or off, and replaces or clears the end time in the same step.
+        public static void Switch(bool on, string mode, DateTime? local)
+        {
+            lock (gate) { PcGame.FocusTaken(); DoNotDisturb.Set(on); Set(on ? mode : null, on ? local : null); }
+        }
+
+        static void Set(string mode, DateTime? local)
         {
             SetCfg.Set(ModeKey, mode, true);
             SetCfg.Set(Key, local.HasValue ? local.Value.ToUniversalTime().Ticks.ToString() : null, true);
-            Resume();
+            Arm();
         }
 
+        // At startup: carries on with a saved end time.
         public static void Resume()
+        {
+            lock (gate)
+            {
+                string old = SetCfg.Get(OldKey);
+                if (old != null)
+                {
+                    string end = Carry(SetCfg.Get(Key), old);
+                    if (end != null) SetCfg.Set(Key, end, true);
+                    SetCfg.Set(OldKey, null, true);
+                }
+                Arm();
+            }
+        }
+
+        // The island's end time to move over, or null. One that has passed moves too: Do Not Disturb is still on and must end.
+        internal static string Carry(string now, string old) { return ParseEnd(now) == null && ParseEnd(old) != null ? old : null; }
+
+        static void Arm()
         {
             if (timer == null && Until == null) return;
             if (timer == null) { var t = new System.Threading.Timer(_ => Tick()); if (System.Threading.Interlocked.CompareExchange(ref timer, t, null) != null) t.Dispose(); } // callers on several threads: keep one timer
             timer.Change(Until == null ? System.Threading.Timeout.Infinite : 0, Until == null ? System.Threading.Timeout.Infinite : 15000);
         }
 
-        static void Tick()
+        // The end time is used up: it passed, or Do Not Disturb was switched off elsewhere (a stale time would end a later "On").
+        internal static bool Over(DateTime? endUtc, DateTime utcNow, bool on) { return endUtc.HasValue && (!on || utcNow >= endUtc.Value); }
+
+        public static void Tick()
         {
             try
             {
-                DateTime? end = Until;
-                if (end == null || DateTime.Now < end.Value) return;
-                DoNotDisturb.Set(false);
-                Set(null, null);
+                if (UntilUtc == null) return;
+                lock (gate)
+                {
+                    bool on = DoNotDisturb.IsOn();
+                    if (!Over(UntilUtc, DateTime.UtcNow, on)) return;
+                    if (on) DoNotDisturb.Set(false);
+                    Set(null, null);
+                }
             }
             catch (Exception ex) { Program.Log(ex); }
         }

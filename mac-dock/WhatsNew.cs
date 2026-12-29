@@ -22,13 +22,13 @@ namespace MacDock
         // Rewrite for each release, headline features first: icon (see Symbol), tint, title, one short line.
         static readonly string[][] Items =
         {
-            new[] { "widgets-line", "0A84FF", "Folder Grid", "See a whole folder, right from the Dock." },
-            new[] { "reminders", "30D158", "Safer deletes", "Asks before a file is gone for good." },
-            new[] { "siri", "8E8E93", "Sharper pointers", "Mac cursors, crisp on every display." },
-            new[] { "pill", "7D7AFF", "A Dock that fits", "Icons shrink when the Dock is full." },
-            new[] { "launch", "32ADE6", "App Switcher", "Alt+Tab shows your apps in one row." },
-            new[] { "photo", "FF9F0A", "Show Desktop", "Click beside the Dock; windows slide down." },
-            new[] { "touch", "BF5AF2", "Hot Corners", "Push the pointer into a corner to act." },
+            new[] { "widgets-line", "0A84FF", "Workspaces", "Bring back a set of windows in one click." },
+            new[] { "launch", "32ADE6", "Better Dock menus", "Pick a window, hide an app, show its file." },
+            new[] { "photo", "FF9F0A", "Folder Grid", "Sort it, use the keyboard, press Space." },
+            new[] { "pill", "7D7AFF", "Automatic dark mode", "At sunset, or at the times you choose." },
+            new[] { "reminders", "30D158", "Alerts you can rely on", "Timers survive a restart; reminders show." },
+            new[] { "touch", "BF5AF2", "Safer Force Quit", "Asks first, and leaves your browser alone." },
+            new[] { "siri", "8E8E93", "A full backup", "All your settings and notes in one file." },
         };
 
         const int BaseW = 600, BaseH = 626, RowH = 58, ListTop = 190, ListH = 6 * RowH + 22;

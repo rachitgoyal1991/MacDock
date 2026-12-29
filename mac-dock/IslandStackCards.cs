@@ -23,7 +23,6 @@ namespace MacDock
             SysPink = Color.FromArgb(255, 55, 95), SysTeal = Color.FromArgb(100, 210, 255), SysIndigo = Color.FromArgb(125, 122, 255);
 
         static Font tinyFont;
-        System.Windows.Forms.Timer screenTimer;
 
         void RegisterMoreCards()
         {
@@ -43,9 +42,6 @@ namespace MacDock
             More("activitymon", 84, () => true, DrawActivityCard);
             More("calculator", 82, () => CalculatorApp.Enabled, DrawCalculatorCard);
             More("quicklook", 83, () => global::MacDock.QuickLook.Enabled, DrawQuickLookCard);
-            screenTimer = new System.Windows.Forms.Timer { Interval = 2000 };
-            screenTimer.Tick += (s, e) => CheckEventAlerts();
-            screenTimer.Start();
             ScreenUse.Start();
         }
 

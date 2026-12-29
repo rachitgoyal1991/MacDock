@@ -1,5 +1,34 @@
 # Changelog
 
+## v3.7.0 (2026-12-29)
+### New
+- Workspaces: right-click the Dock > Workspaces > Save Open Windows. Clicking the new Dock tile puts the windows back in place and starts the apps that are missing. Websites, administrator apps and other virtual desktops are not included, and it has not been tested on a second display.
+- Folder grid: sort by name, date or kind, move with the arrow keys, and press Space to preview a file.
+- Dock menus: a list of the app's windows, New Window, Hide, Show in Explorer, Close Window and Close All Windows.
+- Automatic dark mode at sunset or at fixed times (Settings > Appearance, off by default).
+- Sticky notes you remove go to Recently Deleted in Notes.
+
+### Improved
+- Back up settings now covers all your settings, notes and reminders. Passwords, keys and secret calendar addresses are left out. A copy of your current settings is kept before a restore.
+- Do Not Disturb also holds back MacDock's own notification pop-ups, including phone calls. Turn on "Show notifications during Do Not Disturb" to keep them.
+- The menu bar, Clock panel, Island and Calendar follow Windows' 12 or 24-hour setting.
+- Timers and snoozed alarms survive a restart. Reminders, calendar alerts and timers show a banner when the Dynamic Island is off.
+- The menu bar names and quits the right app when a Store app is in front.
+- Opening a file that was moved, or that no app can open, says so.
+- Long notes in Settings wrap instead of being cut off.
+
+### Fixed
+- Force Quit on a web app could close the whole browser. It now asks first and ends only the app you chose.
+- Close in a Dock menu closed every window of the app.
+- Esc during a screen recording deleted the video. It now goes to the Recycle Bin.
+- A cancelled or interrupted File Share transfer was saved as a finished file, and Cancel did not stop sending. Received folders keep their subfolders, and turning receiving off is remembered.
+- A deleted clipboard pin came back after a restart.
+- The Battery Saver tile lost your own battery level.
+- Airplane Mode turned on radios that were off before.
+- App icons could show a small icon or the MacDock logo after a start.
+- Clicking a snapped pair behind another window minimized it instead of bringing it forward.
+- A damaged settings file could not be restored.
+
 ## v3.6.0 (2026-12-27)
 ### New
 - Folder grid: a folder in the Dock shown as a grid (right-click > View As > Grid) has everything in it and scrolls. Subfolders open in the same panel, with a button back.

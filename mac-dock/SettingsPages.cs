@@ -44,7 +44,7 @@ namespace MacDock
                     c = NewCard();
                     Link(c, "Back up settings...", null, DoBackup);
                     Link(c, "Restore from backup...", null, DoRestore);
-                    Note("A backup is a .zip of your Dock settings and icons.");
+                    Note("Includes notes and reminders, but not keys or web calendar links.");
                     break;
 
                 case "advanced":
@@ -118,8 +118,8 @@ namespace MacDock
                     c = NewCard();
                     string theme = SetUi.ThemeSetting();
                     Toggle(c, "Match Windows appearance", theme == "system", v => { SetCfg.Set("theme", v ? "system" : (SetUi.Dark ? "dark" : "light"), false); ReapplyTheme(); });
-                    Toggle(c, "Dark mode", SetUi.Dark, v => { SetCfg.Set("theme", v ? "dark" : "light", false); DarkMode.Set(v); ReapplyTheme(); });
-                    Note("Dark mode also switches Windows apps.");
+                    Toggle(c, "Dark mode", SetUi.Dark, v => { SetCfg.Set("theme", AutoTheme.Mode != 0 && SetUi.ThemeSetting() == "system" ? "system" : v ? "dark" : "light", false); DarkMode.Set(v); ReapplyTheme(); });
+                    AutoThemeRows(c);
                     Head("Icon and widget style");
                     c = NewCard();
                     PickerRow(c, "Widget style", Styles.WidgetNames, Styles.ClearWidgets ? 1 : 0, Styles.SetWidgetStyle, "Could not change the widget style.");
@@ -608,5 +608,51 @@ namespace MacDock
             }
         }
 
+        // "Switch automatically" under Dark mode, with the times or the city it goes by.
+        void AutoThemeRows(SetCard c)
+        {
+            int mode = AutoTheme.Mode;
+            PickerRow(c, "Switch automatically", AutoTheme.Names, mode, i => { AutoTheme.SetMode(i); ReapplyTheme(); return true; }, "Could not change this.");
+            string how = "";
+            if (mode == 2)
+            {
+                AutoThemeTime(c, "Light from", AutoTheme.LightKey, AutoTheme.LightAt);
+                AutoThemeTime(c, "Dark from", AutoTheme.DarkKey, AutoTheme.DarkAt);
+                how = AutoTheme.LightAt == AutoTheme.DarkAt ? " Choose two different times." : " Type a time such as 19:00 or 7 pm.";
+            }
+            else if (mode == 1)
+            {
+                Field(c, "City (empty: from time zone)", Wallpapers.City, null, false, v =>
+                {
+                    SetCfg.Set("wallpaper-city", v.Length == 0 ? null : v, false); // one city for this and the time of day wallpapers
+                    Wallpapers.Sync();
+                    AutoTheme.Changed();
+                    OnUi(() => { if (current == "appearance") BuildPage(current); });
+                });
+                WpSun.Place place = WpSun.Current(Wallpapers.City);
+                DateTime rise, noon, set;
+                WpSun.Times(DateTime.Today.AddHours(12).ToUniversalTime().Date, place, out rise, out noon, out set);
+                if (Wallpapers.City.Length > 0 && WpSun.Find(Wallpapers.City) == null) how = " \"" + Wallpapers.City + "\" isn't in the city list.";
+                how += " Sunrise " + rise.ToLocalTime().ToString("HH:mm") + ", sunset " + set.ToLocalTime().ToString("HH:mm") + " (" + place.Name + ").";
+            }
+            Note("Dark mode also switches Windows apps." + (mode == 0 ? "" : " Switching by hand lasts until the next change." + how));
+        }
+
+        void AutoThemeTime(SetCard c, string label, string key, TimeSpan now)
+        {
+            SetRow row = null;
+            row = Field(c, label, AutoTheme.TimeText(now), null, false, v =>
+            {
+                TimeSpan t = AutoTheme.ParseTime(v) ?? now; // something else typed: the old time comes back
+                row.Widget.Text = AutoTheme.TimeText(t);
+                if (t == now) return;
+                bool same = AutoTheme.LightAt == AutoTheme.DarkAt;
+                now = t;
+                SetCfg.Set(key, AutoTheme.TimeText(t), true);
+                AutoTheme.Changed();
+                // Only when the note changes: a rebuild would take the caret out of the next field, or a click off its row.
+                if (same != (AutoTheme.LightAt == AutoTheme.DarkAt)) OnUi(() => { if (current == "appearance") BuildPage(current); });
+            });
+        }
     }
 }

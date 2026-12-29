@@ -453,7 +453,7 @@ namespace MacDock
                     using (var p = new Pen(Color.White, 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, bx - 6, by, bx + 6, by);
                     }
                     DeskItem gone = c;
-                    Hit(new RectangleF(bx - 16, by - 16, 32, 32), () => { DeskWidgets.EditStack(host, list => list.Remove(gone)); if (Cards != null) target = Clamped(Math.Round(pos.Value)); });
+                    Hit(new RectangleF(bx - 16, by - 16, 32, 32), () => { DeskWidgets.EditStack(host, list => { if (list.Remove(gone)) DeskWidgets.KeepStickies(new List<DeskItem> { gone }); }); if (Cards != null) target = Clamped(Math.Round(pos.Value)); });
                 }
             }
             int at = (int)Clamped(Math.Round(pos.Value));

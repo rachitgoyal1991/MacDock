@@ -95,7 +95,7 @@ namespace MacDock
                     text = Typography.Safe(LiveActivity.Detail.Length > 0 && LiveActivity.Detail.Length <= 12 ? LiveActivity.Detail : LiveActivity.Percent + "%"); break;
                 case Compact.Time:
                     fmt = CompactCenter;
-                    using (var tb = new SolidBrush(A(Color.White, alpha))) g.DrawStringAA(DateTime.Now.ToString("h:mm"), nameFont, tb, new RectangleF(pill.Left, pill.Top, pill.Width, h + 1), fmt);
+                    using (var tb = new SolidBrush(A(Color.White, alpha))) g.DrawStringAA(TimeText.Of(DateTime.Now, "h:mm"), nameFont, tb, new RectangleF(pill.Left, pill.Top, pill.Width, h + 1), fmt);
                     return true;
                 case Compact.Media:
                     DrawArt(g, new RectangleF(pill.Left + 6, pill.Top + 3, h - 6, h - 6), (h - 6) / 4f, alpha);

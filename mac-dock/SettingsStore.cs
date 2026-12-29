@@ -1,4 +1,4 @@
-// Keeps copies of the person's settings across updates. Nothing is ever put back: a damaged file stays as it is. Everything they choose lives in
+// Keeps copies of the person's settings across updates. Nothing is ever put back unasked: a damaged file stays as it is. Everything they choose lives in
 // AppPaths.DataDir (never in the install folder). backups\good holds the last readable copy of every settings file (to look at or copy by hand);
 // backups\before-update-* holds the files as they were when a new build first started.
 
@@ -87,6 +87,7 @@ namespace MacDock
         // Once, by the running dock, before anything reads a setting.
         public static void Start()
         {
+            PutBack();
             try
             {
                 FirstInstall();
@@ -99,12 +100,27 @@ namespace MacDock
             catch (Exception e) { Program.Log("Settings backup: " + e.Message); }
         }
 
-        static bool IsSetting(string file)
+        // A backup chosen in Settings before this start.
+        static void PutBack()
+        {
+            try
+            {
+                System.Collections.Generic.List<string> failed = SettingsBackup.Apply(AppPaths.DataDir);
+                if (failed.Count == 0) return;
+                var show = new System.Threading.Thread(() => MacBox.Show("These files couldn't be restored from the backup:\n" + string.Join("\n", failed.Take(8)) + "\n\nRestore the backup again to retry.",
+                    "MacDock", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning)) { IsBackground = true };
+                show.SetApartmentState(System.Threading.ApartmentState.STA);
+                show.Start();
+            }
+            catch (Exception e) { Program.Log("Settings restore: " + e.Message); }
+        }
+
+        internal static bool IsSetting(string file)
         {
             string name = Path.GetFileName(file).ToLowerInvariant(), ext = Path.GetExtension(name);
             if (ext != ".txt" && ext != ".json" && ext != ".ics") return false;
             // Downloaded caches and live state are not settings.
-            return !(name.StartsWith("desktop-widget-") || name.StartsWith("quick-notes.bad-") || name == "fx-rates.json" || name == "island-live.txt");
+            return !(name.StartsWith("desktop-widget-") || name.StartsWith("quick-notes.bad-") || name == "fx-rates.json" || name == "island-live.txt" || name == "timers.json");
         }
 
         // False for what a crash or a full disk leaves behind: zero bytes, a block of zeros, half a JSON file.
@@ -126,13 +142,46 @@ namespace MacDock
         // held open while the dock runs, so nothing can write over, replace or delete a damaged file
         static readonly System.Collections.Generic.List<FileStream> held = new System.Collections.Generic.List<FileStream>();
 
+        static void Hold(string file) { lock (gate) held.Add(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)); }
+
+        // Changes a file the person asked to restore, held or not. A held one is held again at once: this run started without
+        // these settings and must not save over them before the restart.
+        public static void Replace(string path, Action write)
+        {
+            lock (gate)
+            {
+                FileStream h = held.Find(x => string.Equals(x.Name, path, StringComparison.OrdinalIgnoreCase));
+                if (h == null) { write(); return; }
+                held.Remove(h); h.Dispose();
+                try { write(); }
+                finally { try { Hold(path); } catch (Exception e) { Program.Log("Settings hold " + Path.GetFileName(path) + ": " + e.Message); } }
+            }
+        }
+
+        // In one step; the damaged file is kept next to it as "<name>.damaged".
+        internal static void PutBack(string file, string copy)
+        {
+            string tmp = file + ".tmp";
+            Replace(file, () =>
+            {
+                File.Copy(copy, tmp, true);
+                for (int attempt = 1; ; attempt++)
+                    try
+                    {
+                        if (File.Exists(file)) File.Replace(tmp, file, file + ".damaged"); else File.Move(tmp, file);
+                        return;
+                    }
+                    catch (IOException) { if (attempt >= 40) throw; System.Threading.Thread.Sleep(50); } // a reader holds it for a moment
+            });
+        }
+
         static void Protect()
         {
             foreach (string f in Directory.GetFiles(AppPaths.DataDir).Where(IsSetting))
                 try
                 {
                     if (Readable(f)) continue;
-                    held.Add(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read));
+                    Hold(f);
                     Program.Log("Settings file is damaged and is left as it is (nothing writes to it while MacDock runs): " + f);
                     Notice(f);
                 }
@@ -146,12 +195,41 @@ namespace MacDock
         {
             var show = new System.Threading.Thread(() =>
             {
-                if (MacBox.Show("The settings file " + Path.GetFileName(file) + " is damaged. MacDock has left it untouched.\n\nOpen the folder with the saved copies, so you can choose what to put back?",
-                    "MacDock", System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Warning) != System.Windows.Forms.DialogResult.Yes) return;
-                try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Backups + "\""); } catch (Exception e) { Program.Log(e); }
+                try
+                {
+                    const string back = "Put Back and Restart", open = "Open Folder";
+                    string name = Path.GetFileName(file), copy = Path.Combine(Good, name), text = "The settings file " + name + " is damaged. MacDock has left it untouched.\n\n";
+                    bool have = File.Exists(copy) && Readable(copy);
+                    if (have) text += "The last good copy is from " + File.GetLastWriteTime(copy).ToString("g") + ". The damaged file is kept as " + name + ".damaged.\n\n";
+                    text += "To put back a file from the folder yourself, quit MacDock first.";
+                    string answer;
+                    using (System.Drawing.Bitmap logo = DockForm.Logo())
+                    using (var ask = new MacAlert("MacDock", text, logo, have ? new[] { back, open, "Not Now" } : new[] { open, "Not Now" }, have ? 1 : 0, -1))
+                    {
+                        var owner = new System.Windows.Forms.NativeWindow(); // of its own: left to itself WinForms picks the active window, which may be closing
+                        owner.CreateHandle(new System.Windows.Forms.CreateParams());
+                        try { ask.ShowDialog(owner); } finally { owner.DestroyHandle(); }
+                        answer = ask.Answer;
+                    }
+                    if (answer == open) System.Diagnostics.Process.Start("explorer.exe", "\"" + Backups + "\"");
+                    if (answer != back) return;
+                    PutBack(file, copy);
+                    Program.Log("Settings file put back from " + copy);
+                    RestartWhenUp();
+                }
+                catch (Exception e) { Program.Log(e); MacBox.Show("Could not put back the settings file:\n" + e.Message, "MacDock", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning); }
             }) { IsBackground = true };
             show.SetApartmentState(System.Threading.ApartmentState.STA);
             show.Start();
+        }
+
+        // The question can be answered while the dock is still starting; the quit event exists once it can be closed properly.
+        static void RestartWhenUp()
+        {
+            System.Threading.EventWaitHandle up;
+            while (!System.Threading.EventWaitHandle.TryOpenExisting("MacDockQuitEvent", out up)) System.Threading.Thread.Sleep(200);
+            up.Dispose();
+            DockForm.Instance.BeginInvoke((Action)SetUi.RestartApp);
         }
 
         static void BeforeUpdate()
@@ -178,8 +256,9 @@ namespace MacDock
                             if (to.Exists && to.Length == from.Length && to.LastWriteTimeUtc == from.LastWriteTimeUtc) continue;
                             if (!Readable(f)) continue;
                             // An empty list can be real (everything removed) or what a crash left behind: either way it
-                            // must not wipe the last copy that had content.
-                            if (from.Length == 0 && to.Exists && to.Length > 0) continue;
+                            // must not wipe the last copy that had content. Clipboard pins are the exception: a deleted
+                            // text (a password, say) must not stay readable in the copy.
+                            if (from.Length == 0 && to.Exists && to.Length > 0 && from.Name != "island-clip-pins.txt") continue;
                             File.Copy(f, to.FullName + ".tmp", true);
                             if (to.Exists) File.Replace(to.FullName + ".tmp", to.FullName, null); else File.Move(to.FullName + ".tmp", to.FullName);
                         }

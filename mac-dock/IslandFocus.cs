@@ -1,5 +1,5 @@
 // Focus / Do Not Disturb switcher on the island's Focus tab: Off, On, or on for 30 or 60 minutes.
-// Setting (dock.txt): island-dnd-until holds the end time of a timed session (UTC ticks).
+// The end time of a timed session is Control Center's (CcFocus, CcSheet.cs).
 
 using System;
 using System.Drawing;
@@ -9,28 +9,15 @@ namespace MacDock
 {
     static class FocusTimer
     {
-        public static DateTime? Until
-        {
-            get
-            {
-                long t;
-                return long.TryParse(SetCfg.Get("island-dnd-until"), out t) && t > 0 && t < DateTime.MaxValue.Ticks ? new DateTime(t, DateTimeKind.Utc) : (DateTime?)null;
-            }
-        }
+        public static DateTime? Until { get { return CcFocus.UntilUtc; } } // UTC
 
+        // A Focus mode that is on stays; only its end changes.
         public static void Start(bool on, int minutes)
         {
-            DoNotDisturb.Set(on);
-            SetCfg.Set("island-dnd-until", on && minutes > 0 ? DateTime.UtcNow.AddMinutes(minutes).Ticks.ToString() : null, false);
+            CcFocus.Switch(on, on && DoNotDisturb.IsOn() ? CcFocus.Mode : null, minutes > 0 ? DateTime.UtcNow.AddMinutes(minutes).ToLocalTime() : (DateTime?)null);
         }
 
-        public static void Poll()
-        {
-            DateTime? end = Until;
-            if (end == null) return;
-            if (!DoNotDisturb.IsOn()) SetCfg.Set("island-dnd-until", null, false); // switched off elsewhere
-            else if (DateTime.UtcNow >= end.Value) Start(false, 0);
-        }
+        public static void Poll() { CcFocus.Tick(); }
     }
 
     sealed partial class IslandForm

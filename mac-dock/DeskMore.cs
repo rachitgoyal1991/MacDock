@@ -504,7 +504,9 @@ namespace MacDock
         public sealed class TimerState
         {
             public bool Watch, Running, Done;
-            public double Length = 300, Held;       // seconds; Held: elapsed while paused
+            public double Held;                     // seconds elapsed while paused
+            double length = 300;
+            public double Length { get { return length; } set { length = value; TimerStore.Changed(); } }
             public DateTime Since;
             public readonly List<double> Laps = new List<double>();
             public double Elapsed { get { return Held + (Running ? (DateTime.UtcNow - Since).TotalSeconds : 0); } }
@@ -513,12 +515,20 @@ namespace MacDock
             public bool Finished; // ran out and not yet announced by the island
             public void Toggle()
             {
+                TimerStore.Changed();
                 if (Running) { Held = Elapsed; Running = false; return; }
                 if (!Watch && Held >= Length) Held = 0;
                 Done = false; Since = DateTime.UtcNow; Running = true;
                 ShowWatch = Watch;
             }
-            public void Reset() { Running = Done = false; Held = 0; Laps.Clear(); }
+            public void Reset() { Running = Done = false; Held = 0; Laps.Clear(); TimerStore.Changed(); }
+            public void Lap()
+            {
+                if (!Running) return;
+                Laps.Add(Elapsed);
+                if (Laps.Count > 99) Laps.RemoveAt(0);
+                TimerStore.Changed();
+            }
         }
         // One timer and one stopwatch, shared by the desktop widgets and the Island so both show the same activity.
         public static readonly TimerState SharedTimer = new TimerState(), SharedWatch = new TimerState { Watch = true };
@@ -529,7 +539,7 @@ namespace MacDock
         public static void TimerCheck()
         {
             TimerState s = SharedTimer;
-            if (s.Running && s.Elapsed >= s.Length) { s.Running = false; s.Held = s.Length; s.Done = s.Finished = true; AlertSounds.Timer(); }
+            if (s.Running && s.Elapsed >= s.Length) { s.Running = false; s.Held = s.Length; s.Done = s.Finished = true; TimerStore.Changed(); AlertSounds.Timer(); }
         }
 
         public static string Mmss(double v, bool tenths)
@@ -645,7 +655,7 @@ namespace MacDock
             bool focus = DoNotDisturb.IsOn();
             string[] names = { "Wi-Fi", "Bluetooth", "Focus" }, glyphs = { "wifi", "bluetooth.tile", "moon" };
             bool?[] state = { wifi, bt, focus };
-            Action[] act = { () => Radio("WiFi", wifi), () => Radio("Bluetooth", bt), () => { CcFocus.Set(null, null); DoNotDisturb.Set(!focus); } };
+            Action[] act = { () => Radio("WiFi", wifi), () => Radio("Bluetooth", bt), () => CcFocus.Switch(!focus, null, null) };
             for (int k = 0; k < 3; k++)
             {
                 bool on = state[k] == true;
