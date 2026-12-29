@@ -997,7 +997,7 @@ namespace MacDock
                 if (kind == "grid") h = ((IFlowGrid)c).HeightFor(w);
                 if (kind == "card" && c is SetCard) h = ((SetCard)c).HeightFor(w); // other "card" controls keep their own height
                 if (kind == "note")
-                    h =SetText.MeasureText(c.Text, c.Font, new Size(w - SetUi.S(8), 0), TextFormatFlags.NoPadding).Height + SetUi.S(6);
+                    h =SetText.MeasureText(c.Text, c.Font, new Size(w - SetUi.S(8), 0), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak).Height + SetUi.S(6);
                 if (kind == "head") h = Math.Max(h, SetText.MeasureText("Ag", c.Font, new Size(10000, 0), TextFormatFlags.NoPadding).Height + SetUi.S(6)); // a heading never clips
                 c.SetBounds(x, y, w, h);
                 y += h + (kind == "head" ? SetUi.S(12) : SetUi.S(16));

@@ -44,7 +44,7 @@ namespace MacDock
                     c = NewCard();
                     Link(c, "Back up settings...", null, DoBackup);
                     Link(c, "Restore from backup...", null, DoRestore);
-                    Note("A backup is a .zip of your settings, icons, notes and reminders. Keys and web calendar links are left out.");
+                    Note("Includes notes and reminders, but not keys or web calendar links.");
                     break;
 
                 case "advanced":

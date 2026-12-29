@@ -15,6 +15,7 @@
 - Timers and snoozed alarms survive a restart. Reminders, calendar alerts and timers show a banner when the Dynamic Island is off.
 - The menu bar names and quits the right app when a Store app is in front.
 - Opening a file that was moved, or that no app can open, says so.
+- Long notes in Settings wrap instead of being cut off.
 
 ### Fixed
 - Force Quit on a web app could close the whole browser. It now asks first and ends only the app you chose.
