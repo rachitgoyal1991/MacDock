@@ -305,6 +305,7 @@ namespace MacDock
             try
             {
                 Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--wait") { UseShellExecute = false });
+                Program.Restarting = TaskbarControl.Handoff = true;
                 Application.Exit();
             }
             catch (Exception ex) { MacBox.Show("Could not restart MacDock:\n" + ex.Message, "MacDock"); }

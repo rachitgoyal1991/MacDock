@@ -179,7 +179,7 @@ namespace MacDock
                 round("sidebar", "Sidebar", () => WinUtil.Combo(WinUtil.VK_LWIN, (byte)'W')) } });
             l.Add(new CcTile { Id = "nightlight", Build = s => new[] { NightLightTile() } });
             l.Add(new CcTile { Id = "project", Build = s => new[] { PanelRow.Tile("Project", "", "project", false, false, () => WinUtil.Combo(WinUtil.VK_LWIN, (byte)'P')) } });
-            l.Add(new CcTile { Id = "saver", Build = s => new[] { BatterySaverTile() } });
+            l.Add(new CcTile { Id = "saver", Build = s => new[] { BatterySaverTile(s.Panel) } });
             l.Add(new CcTile { Id = "airplane", Build = s => new[] { AirplaneTile(s.Wifi, s.Bluetooth, s.Panel) } });
             l.Add(new CcTile { Id = "shot", Build = s => new[] { CaptureTile(false) } });
             l.Add(new CcTile { Id = "rec", Build = s => new[] { CaptureTile(true) } });

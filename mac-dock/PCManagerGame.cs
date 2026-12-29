@@ -34,6 +34,12 @@ namespace MacDock
             Motion.Refresh();
         }
 
+        // The person chose a Focus during a boost: it is theirs now, and the end of the boost leaves it alone.
+        public static void FocusTaken()
+        {
+            try { File.Delete(DndMark); } catch (Exception ex) { DockLog.Swallowed(ex); }
+        }
+
         static void Focus(bool boosting)
         {
             if (boosting)

@@ -100,6 +100,12 @@ namespace MacDock
             return otherWindows > 0 && Pwa.IsWebAppId(Pwa.IdOfTarget(running));
         }
 
+        // Whether a process still is the program its window was listed under; true when either is not known.
+        internal static bool SameProgram(string running, string path)
+        {
+            return !OnDisk(running) || path == null || string.Equals(DockForm.NormPath(running), DockForm.NormPath(path), StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static string ForceQuitText(IList<string> alsoClosing)
         {
             string text = "It closes at once. Unsaved work in it is lost.";
@@ -250,14 +256,16 @@ namespace MacDock
         // Ends the app's own processes after asking. A web app that shares its browser's process only gets its windows closed.
         void ForceQuit(Item it)
         {
-            string name = ItemNames.Display(it.Target, it.Label), running = MatchRunning(DockScan.RunningCopy(), it.Target);
+            string name = ItemNames.Display(it.Target, it.Label);
+            Dictionary<string, List<IntPtr>> apps = DockScan.RunningCopy();
+            string running = MatchRunning(apps, it.Target);
             List<IntPtr> live = OwnWindows(it, running);
             if (live.Count == 0) return;
             HashSet<uint> pids = PidsOf(live, running);
             List<IntPtr> others = OtherWindows(live, pids, running);
             if (DockMenu.OnlyCloseWindows(it.Target, running, others.Count)) { CloseShared(name, live); return; }
             List<string> also = NamesOf(others);
-            also.AddRange(items.Where(x => x.Kind == Kind.App && x.Handles.Count > 0 && DockMenu.InsideBrowser(x.Target, running)).Select(x => ItemNames.Display(x.Target, x.Label)));
+            also.AddRange(items.Where(x => x.Kind == Kind.App && x.Handles.Count > 0 && DockMenu.InsideBrowser(x.Target, running) && MatchRunning(apps, x.Target) == running).Select(x => ItemNames.Display(x.Target, x.Label)));
             // A pinned "--app=" shortcut stands for the whole browser: its windows can't be told apart.
             if (it.Target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && DockMenu.IsBrowser(running) && Pwa.IsWebApp(it.Target, it.Label))
                 also.Insert(0, ItemNames.Display(running, DefaultLabel(Kind.App, running)));
@@ -281,6 +289,7 @@ namespace MacDock
             Program.Log("FORCECLOSE " + name + " pids=" + string.Join(",", pids));
             foreach (uint pid in pids)
             {
+                if (!DockMenu.SameProgram(running, ProcessPath(pid))) { Program.Log("FORCECLOSE skipped pid=" + pid + ": another program"); failed = true; continue; }
                 try
                 {
                     using (var p = Process.GetProcessById((int)pid))

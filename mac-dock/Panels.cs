@@ -2354,7 +2354,7 @@ namespace MacDock
             return rows;
         }
 
-        static PanelRow BatterySaverTile()
+        static PanelRow BatterySaverTile(GlassPanel panel)
         {
             // Windows has no direct switch. Setting the "turn on at" level to 100% makes it engage whenever the PC runs on
             // battery (immediately if already unplugged); off puts the user's own level back (BatterySaver.Set).
@@ -2366,7 +2366,7 @@ namespace MacDock
                 tile.Active = !tile.Active;
                 tile.Sub = tile.Active ? "Saver on" : "Saver off";
                 bool want = tile.Active;
-                Task.Run(() => BatterySaver.Set(want));
+                SwitchRadios(panel, "Battery Saver", () => { BatterySaver.Set(want); return true; }); // then shows what Windows really did
             };
             return tile;
         }

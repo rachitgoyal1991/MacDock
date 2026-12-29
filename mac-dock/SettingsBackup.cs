@@ -39,15 +39,19 @@ namespace MacDock
             return t.StartsWith("@island-ics", StringComparison.OrdinalIgnoreCase) && t.Contains("://") ? "calendar" : null; // a file path is not one
         }
 
-        // Also without what Switch automatically did last on this PC: after a restore it looks afresh.
-        internal static string[] WithoutSecrets(IEnumerable<string> lines) { return lines.Where(l => Secret(l) == null && !l.Trim().StartsWith("@" + AutoTheme.LastKey, StringComparison.OrdinalIgnoreCase)).ToArray(); }
+        // What this PC is in the middle of: a running Focus and its end, and a battery level to put back.
+        static readonly string[] Now = { "@focus-until", "@focus-mode", "@island-dnd-until", "@" + BatterySaver.LevelKey, "@" + BatterySaver.OwedKey };
+        static bool Current(string line) { return Now.Any(k => line.Trim().StartsWith(k, StringComparison.OrdinalIgnoreCase)); }
 
-        // The restored dock.txt with this PC's own secrets where the backup has none.
+        // Also without what Switch automatically did last on this PC: after a restore it looks afresh.
+        internal static string[] WithoutSecrets(IEnumerable<string> lines) { return lines.Where(l => Secret(l) == null && !Current(l) && !l.Trim().StartsWith("@" + AutoTheme.LastKey, StringComparison.OrdinalIgnoreCase)).ToArray(); }
+
+        // The restored dock.txt with this PC's own secrets where the backup has none, and always with this PC's current state.
         internal static string[] KeepSecrets(string[] restored, IEnumerable<string> current)
         {
             var have = new HashSet<string>(restored.Select(Secret));
             if (restored.Any(l => l.Trim().StartsWith("@island-ics", StringComparison.OrdinalIgnoreCase))) have.Add("calendar"); // the backup has a file there
-            return current.Where(l => Secret(l) != null && !have.Contains(Secret(l))).Concat(restored).ToArray();
+            return current.Where(l => Current(l) || (Secret(l) != null && !have.Contains(Secret(l)))).Concat(restored.Where(l => !Current(l))).ToArray();
         }
 
         // ---- making one ----

@@ -16,6 +16,7 @@ namespace MacDock
         System.Windows.Forms.Timer alertTimer;
         DateTime bannerUntil, lastEventCheck;
         bool eventWaiting;
+        readonly Queue<DateTime> rang = new Queue<DateTime>(); // timers that ended with the Island off: they made their sound, the banner is still to come
 
         void StartAlerts()
         {
@@ -29,7 +30,12 @@ namespace MacDock
             if (closing) return;
             DeskArt.TimerCheck(); // also rings a timer that no widget or Island is watching
             CheckExtraTimers();
-            if (!Enabled) { Tm.Finished = false; extraDone.Clear(); } // they rang; no old pop-ups when the Island is turned on again
+            if (Enabled) rang.Clear(); // no old pop-ups when the Island is turned on again
+            else
+            {
+                if (Tm.Finished) { Tm.Finished = false; rang.Enqueue(DateTime.Now); }
+                for (; extraDone.Count > 0; extraDone.Dequeue()) rang.Enqueue(DateTime.Now);
+            }
             TimerStore.Flush(false);
             CheckReminders();
             CheckEventAlerts();
@@ -90,9 +96,10 @@ namespace MacDock
 
         void CheckLateTimers()
         {
-            if (TimerStore.Late.Count == 0 || !CanAlert()) return;
-            DateTime at = TimerStore.Late.Dequeue();
-            AlertSounds.Timer();
+            if (TimerStore.Late.Count + rang.Count == 0 || !CanAlert()) return;
+            bool late = rang.Count == 0;
+            DateTime at = late ? TimerStore.Late.Dequeue() : rang.Dequeue();
+            if (late) AlertSounds.Timer();
             Announce("Timer ended", "at " + TimeText.Of(at, "h:mm tt"), SysOrange, 8, null, null, () => { });
         }
     }

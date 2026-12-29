@@ -979,14 +979,30 @@ namespace MacDock
             targetSnap = snap;
             string key = GroupOf(snap.Running, target);
             if (key == null) return false;
-            ShowTarget(key);
+            string web = StoreWebApp(key, target);
+            ShowTarget(web == null ? key : Pwa.TargetFor(web));
             return true;
+        }
+
+        // The id of a Store web app that runs in a browser and is listed with the browser's windows, or null.
+        static string StoreWebApp(string key, IntPtr window)
+        {
+            if (!DockMenu.IsBrowser(key)) return null;
+            string id = Pwa.AumidOfWindow(window);
+            return id != null && id.IndexOf('!') > 0 ? id : null;
+        }
+
+        // The windows that belong with this one: for such a web app only its own, not the browser's.
+        static List<IntPtr> Together(string key, List<IntPtr> group, IntPtr window)
+        {
+            string web = StoreWebApp(key, window);
+            return web == null ? group : group.Where(h => string.Equals(Pwa.AumidOfWindow(h), web, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         void ShowTarget(string key)
         {
             targetKey = key;
-            targetExe = FileOf(key);
+            targetExe = DockMenu.FileToShow(key, key);
             appName = FriendlyName(key);
         }
 
@@ -1442,7 +1458,7 @@ namespace MacDock
                 System.Threading.Tasks.Task.Delay(220).ContinueWith(t => WinUtil.Combo(0x0D));
                 MoveOverflowUnderChevron(); // Windows opens it above the taskbar, at the bottom of the screen
             }
-            else if (act == TrayAct.Close) WinUtil.Combo(0x1B); // Esc closes the flyout
+            else if (act == TrayAct.Close) RecEscape.Press(() => WinUtil.Combo(0x1B)); // Esc closes the flyout
             Redraw();
         }
 
@@ -1520,7 +1536,7 @@ namespace MacDock
                         uint pid; NativeMethods.GetWindowThreadProcessId(fg, out pid);
                         string exe = pid == self ? null : DockForm.ProcessPath(pid);
                         clockWasOpen = exe != null && exe.EndsWith("ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase);
-                        if (clockWasOpen) { WinUtil.Combo(0x1B); clockClosedAt = DateTime.UtcNow; }
+                        if (clockWasOpen) { RecEscape.Press(() => WinUtil.Combo(0x1B)); clockClosedAt = DateTime.UtcNow; }
                     }
                     catch (Exception ignoredEx) { DockLog.Swallowed(ignoredEx); }
                 }
@@ -1772,8 +1788,8 @@ namespace MacDock
             key = GroupOf(running, win) ?? key;
             foreach (KeyValuePair<string, List<IntPtr>> app in running)
             {
-                if (string.Equals(app.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (IntPtr h in app.Value) if (h != win) NativeMethods.ShowWindowAsync(h, 6);
+                List<IntPtr> own = string.Equals(app.Key, key, StringComparison.OrdinalIgnoreCase) ? Together(key, app.Value, win) : null;
+                foreach (IntPtr h in app.Value) if (h != win && (own == null || !own.Contains(h))) NativeMethods.ShowWindowAsync(h, 6);
             }
         }
 
@@ -1799,6 +1815,7 @@ namespace MacDock
                 if (!MayClose(cls.ToString(), DockForm.ProcessPath(pid))) return;
                 handles = new List<IntPtr> { win };
             }
+            else handles = Together(key, handles, win);
             foreach (IntPtr h in handles) Win32.PostMessage(h, WinUtil.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         }
 

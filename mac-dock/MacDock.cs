@@ -56,12 +56,15 @@ namespace MacDock
 
         // Handoff (keep the taskbar hidden on exit) is set only once a replacement really started: if both spawns fail, this
         // instance's exit must still bring the taskbar back.
+        internal static volatile bool Restarting; // a replacement is already waiting: a second one would only wait beside it, then bring the taskbar back
+
         internal static bool Relaunch()
         {
+            if (Restarting) return true;
             if (CrashLoop()) { Log("RELAUNCH skipped: " + LoopMax + " restarts within " + LoopWindow.TotalMinutes + " minutes; leaving the taskbar on"); return false; }
             string exe = Application.ExecutablePath;
-            if (SpawnDetached(exe, "--wait")) { TaskbarControl.Handoff = true; return true; }
-            try { Process.Start(new ProcessStartInfo(exe, "--wait --detached") { UseShellExecute = false }); TaskbarControl.Handoff = true; return true; }
+            if (SpawnDetached(exe, "--wait")) { Restarting = TaskbarControl.Handoff = true; return true; }
+            try { Process.Start(new ProcessStartInfo(exe, "--wait --detached") { UseShellExecute = false }); Restarting = TaskbarControl.Handoff = true; return true; }
             catch (Exception ex) { Program.Log(ex); return false; }
         }
 
@@ -315,7 +318,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     }
                     catch (Exception ex) { Program.Log(ex); }
                 };
-                Microsoft.Win32.PowerModeChangedEventHandler onPower = (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) { reassert(); AutoTheme.Check(); } };
+                Microsoft.Win32.PowerModeChangedEventHandler onPower = (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) { reassert(); AutoTheme.Check(); } else if (e.Mode == Microsoft.Win32.PowerModes.StatusChange) System.Threading.Tasks.Task.Run(() => BatterySaver.PutBack()); };
                 Microsoft.Win32.SessionSwitchEventHandler onSession = (s, e) =>
                 {
                     if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock || e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLogon || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect || e.Reason == Microsoft.Win32.SessionSwitchReason.RemoteConnect) reassert();
@@ -365,7 +368,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
                     SettingsForm.PrewarmSoon(9000);
                     TaskMgr.PrewarmFonts(6000);
                     PcAuto.Start();
-                    AutoTheme.Check();
+                    AutoTheme.Check(); System.Threading.Tasks.Task.Run(() => BatterySaver.PutBack());
                     QuickLook.Start();
                     { var obT = new Timer { Interval = 2500 }; obT.Tick += (s4, e4) => { obT.Stop(); obT.Dispose(); OnboardingForm.ShowIfFirstRun(); }; obT.Start(); } // first-run tour, after the dock is up
                     foreach (int ms in new[] { 1500, 3000, 4500, 6000, 8000, 10000, 13000, 16000, 20000, 25000, 30000 }) { var st = new Timer { Interval = ms }; st.Tick += (s2, e2) => { ((Timer)s2).Stop(); MemTrim.Now(true); }; st.Start(); startupTrims.Add(st); }
@@ -1252,7 +1255,7 @@ System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { var unused = Typograp
             Saver.Start(); // screensaver idle check
 #if SELFTEST
             // Test hook: a line in mac-dock\scratch\click.trigger names a dock item (part of its target); the dock clicks it, like the user would.
-            { var trig = new Timer { Interval = 400 }; trig.Tick += (s, e) => { try { string tf = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scratch", "click.trigger"); if (!File.Exists(tf)) return; string want = File.ReadAllText(tf).Trim(); File.Delete(tf); if (want.StartsWith("@panel:")) { Program.Log("TRIGGER panel " + want.Substring(7)); foreach (var tb in Application.OpenForms.OfType<TopBar>().ToList()) { tb.OpenPanel(want.Substring(7)); break; } return; } if (want.StartsWith("@record")) { Program.Log("TRIGGER " + want); ScreenCapture.RecordTrigger(want); return; } if (want.StartsWith("@screensaver")) { Saver.Trigger(want); return; } if (want.StartsWith("@quicklook:")) { Program.Log("TRIGGER quicklook"); QuickLook.Show(want.Substring(11)); return; } if (want == "@pcmanager") { PCManagerApp.OpenWindow(); return; } if (want == "@calculator") { CalculatorApp.OpenWindow(); return; } if (want == "@reminders") { RemindersApp.OpenWindow(); return; } if (want == "@calendarapp") { CalendarApp.OpenWindow(); return; } if (want == "@notes") { NotesApp.OpenWindow(); return; } if (want == "@stage") { StageManager.Set(!StageManager.On); return; } if (want == "@play") { Program.Log("TRIGGER @play"); MediaFeed.TogglePlayPause(); return; } if (want.StartsWith("@gesture:", StringComparison.OrdinalIgnoreCase)) { Program.Log("TRIGGER " + want); GestureActions.Trigger(want.Substring(9)); return; } if (want == "@cclayers") { GlassPanel.LayersSelfTest(); return; } if (want.StartsWith("@ccmedia:")) { GlassPanel.MediaTrigger(want.Substring(9)); return; } if (want == "@whatsnew") { WhatsNewForm.Open(); return; } if (want == "@settings-close") { SettingsForm.CloseForTest(); return; } if (want.StartsWith("@settings:")) { Program.Log("TRIGGER settings page " + want.Substring(10)); SettingsForm.ShowSettings(want.Substring(10)); return; } if (want == "@settings") { Program.Log("TRIGGER settings"); SettingsForm.ShowSettings(); Program.Log("TRIGGER settings done"); return; } Item hit = items.FirstOrDefault(x => x.Target != null && x.Target.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0); Program.Log("TRIGGER click " + want + " -> " + (hit == null ? "none" : hit.Target)); if (hit != null) { var tsw = Stopwatch.StartNew(); Activate(hit); Program.Log("TRIGGER activate took " + tsw.ElapsedMilliseconds + " ms"); } } catch (Exception ex) { Program.Log(ex); } }; trig.Start(); }
+            { var trig = new Timer { Interval = 400 }; trig.Tick += (s, e) => { try { string tf = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scratch", "click.trigger"); if (!File.Exists(tf)) return; string want = File.ReadAllText(tf).Trim(); File.Delete(tf); if (want.StartsWith("@panel:")) { Program.Log("TRIGGER panel " + want.Substring(7)); foreach (var tb in Application.OpenForms.OfType<TopBar>().ToList()) { tb.OpenPanel(want.Substring(7)); break; } return; } if (want.StartsWith("@record")) { Program.Log("TRIGGER " + want); ScreenCapture.RecordTrigger(want); return; } if (want.StartsWith("@screensaver")) { Saver.Trigger(want); return; } if (want.StartsWith("@quicklook:")) { Program.Log("TRIGGER quicklook"); QuickLook.Show(want.Substring(11)); return; } if (want == "@pcmanager") { PCManagerApp.OpenWindow(); return; } if (want == "@calculator") { CalculatorApp.OpenWindow(); return; } if (want == "@reminders") { RemindersApp.OpenWindow(); return; } if (want == "@calendarapp") { CalendarApp.OpenWindow(); return; } if (want == "@notes") { NotesApp.OpenWindow(); return; } if (want == "@stage") { StageManager.Set(!StageManager.On); return; } if (want == "@play") { Program.Log("TRIGGER @play"); MediaFeed.TogglePlayPause(); return; } if (want.StartsWith("@gesture:", StringComparison.OrdinalIgnoreCase)) { Program.Log("TRIGGER " + want); GestureActions.Trigger(want.Substring(9)); return; } if (want == "@cclayers") { GlassPanel.LayersSelfTest(); return; } if (want.StartsWith("@ccmedia:")) { GlassPanel.MediaTrigger(want.Substring(9)); return; } if (want == "@whatsnew") { WhatsNewForm.Open(); return; } if (want.StartsWith("@menu:")) { MenuTrigger(want.Substring(6)); return; } if (want == "@settings-close") { SettingsForm.CloseForTest(); return; } if (want.StartsWith("@settings:")) { Program.Log("TRIGGER settings page " + want.Substring(10)); SettingsForm.ShowSettings(want.Substring(10)); return; } if (want == "@settings") { Program.Log("TRIGGER settings"); SettingsForm.ShowSettings(); Program.Log("TRIGGER settings done"); return; } Item hit = items.FirstOrDefault(x => x.Target != null && x.Target.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0); Program.Log("TRIGGER click " + want + " -> " + (hit == null ? "none" : hit.Target)); if (hit != null) { var tsw = Stopwatch.StartNew(); Activate(hit); Program.Log("TRIGGER activate took " + tsw.ElapsedMilliseconds + " ms"); } } catch (Exception ex) { Program.Log(ex); } }; trig.Start(); }
 #endif
 
             Program.T("ctor-a"); LoadConfig(); Program.T("ctor-config");
@@ -4594,7 +4597,7 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
         internal static Dictionary<string, List<IntPtr>> EnumerateRunningWindows()
         {
             var result = new Dictionary<string, List<IntPtr>>(StringComparer.OrdinalIgnoreCase);
-            var pathByPid = PathCache; // persists across refreshes; MainModule lookups are the expensive part
+            var pids = new HashSet<uint>();
             uint self;
             using (Process me = Process.GetCurrentProcess()) self = (uint)me.Id;
             var className = new StringBuilder(256);
@@ -4657,10 +4660,12 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                     }
                     if (childPid != 0) pid = childPid;
                 }
-                if (!pathByPid.TryGetValue(pid, out exe) || exe == null)
+                pids.Add(pid);
+                lock (PathCache) PathCache.TryGetValue(pid, out exe);
+                if (exe == null)
                 {
                     exe = ProcessPath(pid);
-                    if (exe != null) pathByPid[pid] = exe; // a failed lookup (elevated / protected process) is retried next refresh
+                    if (exe != null) lock (PathCache) PathCache[pid] = exe; // a failed lookup (elevated / protected process) is retried next refresh
                 }
                 if (exe == null) exe = "elevated:" + cls; // access denied: still list the window, grouped by class
                 // A pending UAC prompt waits as this minimized window until its taskbar button is clicked. The dock hides the
@@ -4703,6 +4708,10 @@ Program.Mark = "RebuildItems:layout"; items = list; Program.Slow("RebuildItems.A
                 return true;
             }, IntPtr.Zero);
 
+            // Windows gives the numbers of ended processes to new ones, and a window filed under the wrong program could be closed for it.
+            lock (PathCache) foreach (uint gone in PathCache.Keys.Where(p => !pids.Contains(p)).ToArray()) PathCache.Remove(gone);
+            lock (CmdCache) foreach (uint gone in CmdCache.Keys.Where(p => !pids.Contains(p)).ToArray()) CmdCache.Remove(gone);
+            lock (FramePid) foreach (IntPtr gone in FramePid.Keys.Where(h => !NativeMethods.IsWindow(h)).ToArray()) FramePid.Remove(gone);
             return result;
         }
 

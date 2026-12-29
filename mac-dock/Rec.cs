@@ -221,6 +221,20 @@ namespace MacDock
             if (!Native.RegisterHotKey(sink.Handle, 1, 0x4000, 0x1B)) Program.Log("Esc is taken by another app: it won't cancel this recording");
         }
 
+        // For MacDock's own Esc presses (closing the hidden icons, say): the hotkey would take them and end the recording.
+        public static void Press(Action esc)
+        {
+            DockForm dock = DockForm.Instance;
+            if (sink == null || dock == null) { esc(); return; }
+            if (dock.InvokeRequired) { dock.Invoke((Action)(() => Press(esc))); return; }
+            Sink mine = sink;
+            Native.UnregisterHotKey(mine.Handle, 1);
+            esc();
+            var back = new System.Windows.Forms.Timer { Interval = 300 };
+            back.Tick += (s, e) => { back.Dispose(); if (mine == sink) Native.RegisterHotKey(mine.Handle, 1, 0x4000, 0x1B); };
+            back.Start();
+        }
+
         // Destroying the window also drops its hotkey.
         public static void Off() { if (sink != null) { sink.DestroyHandle(); sink = null; } }
     }

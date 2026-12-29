@@ -412,7 +412,7 @@ namespace MacDock
         // Turns Do Not Disturb on or off, and replaces or clears the end time in the same step.
         public static void Switch(bool on, string mode, DateTime? local)
         {
-            lock (gate) { DoNotDisturb.Set(on); Set(on ? mode : null, on ? local : null); }
+            lock (gate) { PcGame.FocusTaken(); DoNotDisturb.Set(on); Set(on ? mode : null, on ? local : null); }
         }
 
         static void Set(string mode, DateTime? local)

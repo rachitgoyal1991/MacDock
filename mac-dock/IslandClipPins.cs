@@ -29,7 +29,8 @@ namespace MacDock
                 {
                     string text = ClipPinText(line);
                     if (text == null) continue;
-                    if (clips.Any(c => c.Text == text)) continue;
+                    ClipEntry same = clips.Find(c => c.Text == text); // copied again before the pins were read
+                    if (same != null) { if (!same.Removing) same.Pinned = true; continue; }
                     string label = System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", " ");
                     if (label.Length > 120) label = label.Substring(0, 120);
                     clips.Add(new ClipEntry { Text = text, Label = Typography.Safe(label), Sub = "Text", Key = "t:" + text, Pinned = true });
